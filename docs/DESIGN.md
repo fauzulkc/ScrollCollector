@@ -5,12 +5,12 @@ and citable patterns for the side panel and its views; a ruling binds whoever bu
 Browser-extension engineer implements). Each ruling is a dated entry with the measurement and render that
 forced it, its reproduction command, and the escalation outcome; a correction fixes the operative line in
 place and appends the record. Only Design edits the operative text; others propose. A decision in
-`docs/DECISIONS.md` outranks this file. **State (2026-10-11 01:50):** patterns P-1 to P-3, rulings D-1 to
-D-5 (the prompt spec for DEC-6 as amended, the preview spec for DEC-7, the card time in the release).
-Open with ⚙️ Engineering (as of 01:40): whether user-added prompts stay in tag classification (D-1), and
-the measured image size (D-4). Answered: the user-prompt data (D-1) and the score's unit (D-3).
-Next free numbers: **P-4, D-8** (D-6 is the Design team's draft, awaiting adoption; D-7, the wide panel,
-was ruled 2026-10-11).
+`docs/DECISIONS.md` outranks this file. **State (2026-10-21):** patterns P-1 to P-3, rulings D-1 to D-8
+(prompts, chips, previews, card time, the collect switch, the wide panel, the hidden card) and D-9, a
+draft (how each prompt is doing). D-6 was adopted with amendments on 2026-10-21 against the 0.11.0 build
+(`origin/main` `debe9da`); D-7 passed its render there. Open with ⚙️ Engineering: the near-miss band
+(D-9). Open with the owner, through 🧭 CEO: the words listed in D-6 and D-9.
+Next free numbers: **P-4, D-10**.
 
 ## How these were measured (2026-10-11, at `9bfb189`, `dist/ext` built 2026-10-10 22:24 after the last source edit)
 
@@ -66,9 +66,11 @@ Settings shows the prompts as one list, each row with its name and its text. No 
 control sits beside that list. The tags keep their own list.
 **A prompt with no name** is shown by its own text, cut with an ellipsis at the pill's maximum width, with
 the full text in its title. No invented name and no "Untitled".
-**A prompt the user added as a tag (`isLens`) appears only as a prompt** (the prompt row, the prompt
-chips, the prompts list in Settings). It never appears as a pill in the tag row or as a label in the card
-footer, even when the code files a post under it as `assignedTag`. (Added 2026-10-11 01:40.)
+**A prompt the user added as a tag (`isLens`) is one object in two roles** (rewritten 2026-10-21; the
+owner's collect switch, DEC-6 02:27, has user tags label again). As a **prompt** it is a pill in the prompt
+row and a chip on the card, with a score. As a **tag** it can be a post's footer label and a tag-row pill,
+with no number and no "labels only" marker. The two can disagree on one card, and neither is hidden to
+look consistent (D-6, 2).
 **Measured.** Today the same idea appears under three names: the search placeholder says "tags", Settings
 says "Prompt filter" (`sidepanel.html:244`) and "Add custom tag…" (`:279`), and each of the 25 default tags
 already carries a prompt ("Identify posts related to …", `scratchpad/design/renders/tags.json`). The owner's
@@ -99,6 +101,9 @@ and it is sent to them.
 **Record, 2026-10-11 (Design team, DRAFT).** The `isLens` paragraph above is superseded by the owner's
 collect switch (DEC-6 02:27): user tags label again. See D-6 (draft); the seat is to fix the operative
 paragraph in place when it adopts D-6.
+**Record, 2026-10-21.** Done: the `isLens` paragraph was rewritten in place from "appears only as a
+prompt" to "one object in two roles", when D-6 was adopted. The 0.11.0 render shows both roles on one
+card (`1-stream-dark-400.png`: chip "AI coding tools 92" and footer label "AI coding tools").
 
 ### D-2 · The prompt row and the prompt view (2026-10-11, amended 01:20)
 **Ruling.** The prompts get **their own row, above the tag row** (`#filter-pills`). It holds one pill per
@@ -107,7 +112,10 @@ user prompt:
 - each pill carries the prompt's colour dot, its name (D-1), and its count (P-2). A user-added prompt
   keeps its tag colour. The match prompt (`main`) has none, so it uses `--accent`;
 - pills are outlined, not filled, so they never read as the tag row's selected "All";
-- `max-width` is 160 px; when there are more pills than fit, the row scrolls sideways like the rows below;
+- the **name** is capped at 112 px (`.prompt-name`), with an ellipsis and the full text in the title; the
+  pill itself has no cap, so a marker (D-6) adds to its width and never takes the name's room (fixed in
+  place 2026-10-21; it read "`max-width` is 160 px" on the pill). When there are more pills than fit, the
+  row scrolls sideways like the rows below;
 - **no prompts, no row:** no empty box and no placeholder;
 - **at most one prompt is selected.** The pill is a toggle (`aria-pressed`): selecting it again clears it.
 With **no prompt selected**, the list is newest first **with** the day dividers (Today, Yesterday, a date).
@@ -194,7 +202,8 @@ make. The operative text was fixed in place: list order, and a bar only on the s
 - **No stored image, no box:** no placeholder and no empty frame. The card is the same card it is today.
 - It grows on **pointer hover and keyboard focus** (the thumbnail is a focusable button). It grows to
   `min(240px, panel width − 48px)` wide, in a layer above the list, anchored to the thumbnail. It closes on
-  pointer leave, blur and Esc. It is never open by default and never shifts the layout.
+  pointer leave, blur, Esc **and any scroll in the panel** (added 2026-10-21). It is never open by default
+  and never shifts the layout.
 **Measured.** At 320 px the thumbnail leaves the title about 214 px. The title wrapped to 4 lines and the
 chips stayed on their row (`proto-lens-dark-320.png`). Grown, at 320 px, it covers the card's own chips
 (`proto-thumb-hover-dark-320.png`). That is acceptable only because the user called it up and it closes
@@ -204,6 +213,18 @@ grown: a defect of the mock, which left out the hover rule, not of the ruling.)
 image's pixel size and byte cap. The grown view is 240 CSS px wide, so a sharp image on a 2× screen needs
 about 480 px. Below that it upscales soft. That trade-off is theirs (DEC-7). **Handed to the 🧷 extension
 seat:** the thumbnail's accessible name (words).
+**Record, 2026-10-21. Closing on scroll, adopted.** The image-previews trial (`b13a446`, built on
+`feat/image-previews`) also closes the grown image on any scroll: `ui/thumb.js` adds a capture-phase
+`scroll` listener on the document (line 101 at `caa202d`). ⚙️ Engineering asked for a ruling. The grown
+image is anchored to its thumbnail. If it stayed open while the list moved, it would sit over another
+card, and the eye would read it as that card's image, which is a claim the system does not make. Closing
+it is the only form that keeps the image on its own post, so the operative list above now includes scroll.
+It reopens on the next hover or focus. Render read: `scratchpad/team/runs/engineering/2026-10-11-previews-hover.png`
+(1280 px, dark: the grown image covers its own card's title and body, as this ruling accepts). **Not
+rendered by Design:** the scroll itself (a behaviour, not a frame); the pin is 🧪 Testing's: after a
+scroll of `#stream-list`'s scroller, no grown layer is in the DOM. The accessible name "Image from this
+post" is the 🧷 extension seat's words; Design notes it names no claim beyond the image.
+**Escalation test.** Form: taken. Nothing handed up.
 
 ### D-5 · The card time is readable (2026-10-11)
 **Ruling.** `.card-time` moves from `--text-muted` to `--text-secondary` (P-1: in "All" it is the sort key).
@@ -220,8 +241,8 @@ measured **7.24:1 dark (161,161,170 on 19,19,22) and 4.83:1 light (113,113,122 o
 and 560 px. The image was read: `card-light-320.png` shows the time at body-text weight. **Still open:** the
 real-browser pin, which 🧪 Testing owns, and the live look in the owner's Chrome.
 
-### D-6 · The collect switch (DEC-6, owner 02:27 and 02:58) (2026-10-11 DRAFT, PROPOSAL: written by the 📐 Design team while Design is away; not binding until the seat adopts it)
-**Ruling (draft).**
+### D-6 · The collect switch (DEC-6, owner 02:27 and 02:58) (drafted 2026-10-11 by the 📐 Design team; adopted by the seat with amendments 2026-10-21)
+**Ruling.**
 1. **Where it lives: Settings only, on the prompt's own row; never in the prompt bar.** Each user prompt
    (an `isLens` tag) is a `.tag-row` in `#tag-list` (Settings, "Tracked Categories"). Its row header gets a
    second switch beside the existing "Track" toggle: a visible text label **"Collect"** (the owner's own
@@ -231,7 +252,11 @@ real-browser pin, which 🧪 Testing owns, and the live look in the owner's Chro
    without opening anything. Built-in tags (D-1) get **no** collect switch. The prompt bar's pills (D-2)
    stay toggles for *selecting*; a second meaning on the same control would let one stray tap change what
    is collected. When "Track" is off the prompt is no lens (no pill, no chip) and its collect switch is
-   `disabled` with its value kept; its On/Off text keeps full contrast (P-1), no opacity. **The master
+   `disabled` with its value kept; its On/Off text keeps full contrast (P-1), no opacity. **On a prompt
+   row both switches carry a visible label** (amended 2026-10-21): two identical switches with one named
+   leave the other to be guessed, so the Track switch gets its own visible word in the same form as
+   "Collect". A built-in tag's row has one switch and stays as it is. At 380 px and narrower, Collect takes
+   its own line under the row header (the header is full at 320 px); it stays on the row. **The master
    prompt is one prompt like the others** (DEC-6, 02:58): its existing `#match-prompt-toggle` is its collect
    switch, same On/Off pattern; it is the only one whose row is the "Prompt filter" section, and its label
    wording is for the owner (below).
@@ -239,10 +264,12 @@ real-browser pin, which 🧪 Testing owns, and the live look in the owner's Chro
    chip of a user prompt whose collect is Off carry a trailing text marker (recommended wording **"labels
    only"**). A prompt that collects carries none, because collecting is the default and only the exception
    is marked. Everything else is identical: same dot, name, count (D-2), score and bar (D-3), outline and
-   position (list order, P-3). The marker is `--text-secondary` or darker at **at least 4.5:1** on its
-   actual ground in both themes (P-1: no opacity, no dashed border, no lighter token to say "weaker"); it
-   does not shrink or truncate, so at 320 px the **name** gives way first (ellipsis, full text in the title,
-   D-1); its full sentence goes in the element title. A selected non-collecting prompt sorts by its score
+   position (list order, P-3). The marker is `--text-primary` (amended 2026-10-21: `--text-secondary`
+   measured 4.40:1 on the hovered light pill) at **at least 4.5:1** on its actual ground in both themes
+   (P-1: no opacity, no dashed border, no lighter token to say "weaker"), set off from the count by a 1 px
+   rule; it does not shrink or truncate. It **adds to the pill's width and never takes the name's room**
+   (amended 2026-10-21): the name keeps the same 112 px budget on every pill (D-2), then ellipsis, full
+   text in the title (D-1); its full sentence goes in the element title. A selected non-collecting prompt sorts by its score
    like any other (DEC-6). Its count is P-2 as ever, the posts in the list it opens; those are posts
    collected by other prompts (or by the gate-off state) that it also matched, so it can read 0, and the 0 is
    shown (the pill is neither hidden nor disabled). **The master prompt never carries the marker**: while
@@ -273,7 +300,9 @@ real-browser pin, which 🧪 Testing owns, and the live look in the owner's Chro
    **The empty states do not change**: `emptyFeedMessage()` ("No items collected yet. Start scrolling
    feeds!" for an empty collection; "No posts match these filters." when filters empty a list) are both
    true here; a selected pill with 0 shows the second. **One new line in Settings** (the `.prompt-hint`
-   above) in this state only: no prompt is set to collect, so every post is collected, because "off" is
+   above) in this state only, and only while at least one prompt exists (amended 2026-10-21, as the 🧷
+   extension seat built it; a fresh install has no prompt and nothing to explain): no prompt is set to
+   collect, so every post is collected, because "off" is
    otherwise read as "collects nothing", the opposite of what happens. Wording is words (below).
 **Measured / checked.** At `1b9bdfd` of `feat/prompt-lenses`: `sidepanel.html:244-253` is the master
 switch (label "Prompt filter", `#match-prompt-toggle`, help "When the filter is on, only posts that match
@@ -307,6 +336,44 @@ and it is gone once any switch is On. Weak pin: a test that reads the stylesheet
 only that the switch exists.
 **Done when** the built `dist/ext` panel is rendered at 320, 400 and 560 px in both themes with one
 collecting and one labels-only prompt, the image read, and the marker's contrast measured on both grounds.
+**Record, 2026-10-21. Adopted with three amendments, against what shipped.** 0.11.0 shipped D-6 as built
+while it was still a draft (DEC-10). Design rendered the released code: a clean `git archive` of
+`origin/main` `debe9da` built in `~/scratch/design-main` (outside the repo), seeded with one collecting
+prompt (AI coding tools), one labels-only prompt (Remote ML jobs), the master prompt Off, five posts.
+Command: `node scratchpad/design/look-main.mjs` (from the 🧷 extension team's `look.mjs`, repointed),
+renders in `scratchpad/design/renders/main-debe9da/`. **Holds as built:** marker on the labels-only pill
+and chip only; `#collect-summary` "Collecting posts that match: AI coding tools" present exactly while a
+prompt collects, gone when none does; P-2 counts equal the lists (2/2 and 1/1); chips in list order with
+the bar only on the selected prompt; the all-off Settings line; no console errors; no sideways page
+scroll at 320 to 1100 px. Contrast, dark / light: marker on pill 18.1 / 19.06 (selected), 15.11 / 18.1
+(hovered); marker on chip 16.87 / 19.9; chip name and score 16.87 / 19.9; summary line 7.76 / 4.63; the
+tag labels, no longer faded, 7.24 / 4.83. **Amended:**
+(1) *The marker took the name's room.* Under the 160 px pill cap the labels-only pill showed
+"Remote …" at every width, 1100 px included, with the row half empty (`w-stream-light-1100.png`; name
+shown 54 px of the 80 px it needs; a collecting pill shows its name in full). The name is which prompt this
+is: cut to six characters, the reader supplies their own. The cap now sits on the name (112 px), not on
+the pill. Prototype `node scratchpad/design/proto-pill.mjs` (CSS
+`.prompt-pill{max-width:none}.prompt-name{max-width:112px}` injected into the built panel): "Remote ML
+jobs" shown in full (80 of 80 px, pill 186 px) at 320, 400 and 1100 px in both themes; a 40-character name
+still cuts at 112 px; at 320 and 400 px the row scrolls sideways, as D-2 allows
+(`pill-asis-*`/`pill-fix-*` in `renders/proto-pill/`). D-2's cap line is fixed in place to match.
+(2) *Two switches, one named.* `8-settings-prompt-rows-dark-400.png` reads "AI coding tools ✎ [switch]
+Collect [switch] On ×": the Track switch has only a hover title ("Tracking", `sidepanel.js` ~2411 at
+`debe9da`). The Track switch on a prompt row now gets a visible label; the word is handed up (below).
+(3) *The extension team's deviations, adopted:* the marker in `--text-primary` (`--text-secondary`
+measured 4.40:1 on the hovered light pill); Collect on its own line at 380 px and narrower
+(`8b-settings-prompt-row-dark-320.png` read: on the row, not in the editor); the all-off line only while a
+prompt exists. **Not rendered:** the owner's real side panel width (still UNVERIFIED); a transient light
+reading of 1.73:1 on chips at opacity 0.24 is the card's entrance animation, measured mid-fade, not a
+settled state. **Escalation test.** The three amendments are form: taken. **Handed up to 🧭 CEO for the
+owner's read (words, no copy seat):** the 13 strings the extension team listed
+(`scratchpad/team/runs/extension/2026-10-11-lenses-panel.md`, "User-facing strings"), which shipped in
+0.11.0 unread by the owner, and the new visible word for the Track switch (Design's recommendation:
+"Track", the word the rows already use for this switch in this ruling and the code's own title). The 🧷
+extension seat builds (1) and (2); clear it with ⚙️ Engineering. **Pin (for 🧪 Testing, real browser):**
+a labels-only pill's `.prompt-name` shows its full text (`scrollWidth` = `clientWidth`) for a name under
+112 px, at 320 and 1100 px; on a prompt row both switches have a visible text label. Weak pin: reading the
+stylesheet for `max-width`.
 
 ### D-7 · The panel fills any width it is given (2026-10-11, owner's ask)
 **Ruling.**
@@ -351,6 +418,57 @@ spans the full row, and `scrollWidth` equals the viewport. At 400 px there is on
 that reads the stylesheet for `max-width`.
 **Done when** the built `dist/ext` panel is re-rendered at 400, 770 and 1100 px with the image read, the
 pin is green, and the owner sees it fill the panel in their own Chrome.
+**Record, 2026-10-21. Render PASS on the 0.11.0 build** (`origin/main` `debe9da`, built clean; `node
+scratchpad/design/look-main.mjs`, the "wide" lines). Both themes: body equals the viewport at 320, 400,
+560, 770 and 1100 px; `scrollWidth` equals the viewport at every width; one column (296, 376, 536 px) up
+to 560, two of 367 px at 770, three of 351 px at 1100; the first cards of a row share a `top` and their
+`left` rises (12, 375, 737 at 1100); the day divider spans the row (746 at 770, 1076 at 1100); Settings
+is held at 560 px at 770 (`w-settings-dark-770.png`, read). Image read: `w-stream-light-1100.png` (time
+order 4m, 41m, 3h runs left to right; "Yesterday" spans the row). **Still open:** 🧪 Testing's pin, and the
+owner's look in their own Chrome.
+
+### D-8 · A hidden post is not faded (2026-10-21)
+**Ruling.** A post hidden by a prompt (shown only while "Hidden by prompt" is on) is drawn **like any
+other card: full opacity, solid border.** Its one mark is the "Hidden" badge, which carries the claim and
+so follows P-1: at least **10 px**, `--text-secondary` or darker, at **4.5:1 or better** on its own
+ground in both themes. Nothing else on the card changes: the card time keeps D-5's reading.
+**Measured.** `sidepanel.css` `.item-row.is-hidden-by-prompt { opacity: 0.62; border-style: dashed }`
+(around line 2868 at `debe9da`). Command: `node scratchpad/design/probe-hidden.mjs` (same seed; the
+hidden post a5, "Hidden by prompt" on, list scrolled so the virtualiser draws it). Composited through the
+0.62 opacity: the 8 px "Hidden" badge **3.56:1 dark, 2.38:1 light**; the card time **3.56:1 dark, 2.38:1
+light**, which undoes D-5 on these cards; the title 7.07 / 5.64. Image read:
+`renders/hidden-card/screenshots/hidden-card-light-400.png`: the whole card is washed out, and "HIDDEN" is
+the faintest text on it. The fade says "weaker", a claim the system does not make: the post is hidden
+from the feed, and every line on it is as true as on any other card. The dashed border is on P-1's
+forbidden list by name.
+**Escalation test.** Form: taken. What "hidden" means and when a post is hidden are ⚙️ Engineering's,
+unchanged. The badge's word and its hover sentence ("No longer matches your prompt. Hidden, not deleted.")
+are words; Design notes the hover sentence is wrong when a post was hidden by a collecting **user** prompt
+while the master is off ("your prompt" reads as the master prompt): handed to 🧭 CEO with D-6's strings.
+**Pin (for 🧪 Testing, real browser).** With "Hidden by prompt" on, the hidden card's resolved opacity is
+1, its border is solid, and its badge and time resolve to 4.5:1 or better in both themes. Weak pin:
+reading the stylesheet for `opacity`.
+**Done when** the built panel re-renders the hidden card with those values, the image read.
+
+### D-9 · How each prompt is doing (DEC-6 04:26, candidate 3) (2026-10-21 DRAFT: the seat's own; not binding until a prototype render is read)
+**Draft ruling.** In a **selected prompt's view** (D-2), after the last card that matched, one full-row
+control (D-7, 4): **"Just under the line"** with its count, collapsed by default, an `aria-expanded`
+button. Opened, it lists the posts whose score for this prompt sits just under the match line, strongest
+first, drawn as ordinary cards (D-8: hidden ones carry only their badge). On those cards the selected
+prompt's chip shows its true score and the bar on the 0-100 axis (D-3), never a faded or dashed chip
+(P-1). The count is the list it opens (P-2), under the same search, tag, site and author filters. With
+none just under the line, no control and no "0". No prompt selected: nothing (P-3 forbids a comparison
+of prompts, so there is no all-prompts table). Settings gets no number: one count, in one place, that
+opens its list.
+**Why this form.** ⚙️ Engineering's evidence (ENG-3 Record, inbox 2026-10-11): recall per prompt runs
+0.11 to 0.90 and does not follow prompt length, so the user can only reword well by seeing which posts a
+prompt nearly took. The posts just under the line are those posts.
+**Escalation test.** The place, the collapse and the card form are form: taken, as a draft. **Handed to ⚙️
+Engineering:** how wide the band under the line is, and the one function that decides it (like
+`isLensMatch`), since what a score near the line means is theirs. **Handed to 🧭 CEO for the owner:** the
+words ("Just under the line"), and where this rides in the queue (DEC-6 queued it in lenses; lenses
+shipped without it).
+**Before it binds:** a prototype in the built panel at 320 and 1100 px, both themes, read by Design.
 
 ## Observed, not ruled (read from source 2026-10-10 at `44f04d3`; rendered 2026-10-11 at `9bfb189`)
 
