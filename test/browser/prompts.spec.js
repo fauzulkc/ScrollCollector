@@ -1,7 +1,9 @@
 /** The Prompts page in a real browser: the keyboard, the numbers and their speed, sizes and colours. */
 import { expect, test as base } from '@playwright/test';
+import { BUDGETS } from '../../scripts/perf/budgets.mjs';
 import { startExtension } from './helpers/extension.js';
 import { manyPosts, seed } from './helpers/seed.js';
+import { middle } from './helpers/speed.js';
 
 const DESIGN = 'remote jobs for designers';
 /** A name of one word, as long as a name can be. */
@@ -274,7 +276,7 @@ test('with 10,000 posts the numbers are there within 150 ms after the answer of 
   }
   await expect(panel.locator('.prompt-found')).toHaveText('50 of your 10,000 posts match');
   console.log(`numbers for 10,000 posts and 5 prompts after ${times.map(Math.round).join(', ')} ms`);
-  expect(Math.min(...times)).toBeLessThan(150);
+  expect(middle(times)).toBeLessThan(BUDGETS.changedPrompt);
 });
 
 test('the first start and the Prompts page fit and can be read from 320 to 1400 px, in light and dark', async ({ extension }) => {

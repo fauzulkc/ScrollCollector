@@ -1,25 +1,25 @@
 /** How to use version 0.12.0 and later for measuring. */
 import { seed } from '../../test/browser/helpers/seed.js';
 import { MESSAGE, POST_STATUS } from '../../lib/messages.js';
-import { storedPosts, SUBJECTS } from './posts.mjs';
+import { OTHER_PROMPTS, storedPosts, SUBJECTS } from './posts.mjs';
 import { Running } from './running.mjs';
 
 /** Clearly a match, whatever the words say (test/browser/helpers/seed.js). */
 const LIKE = 0.72;
 
 export class Current extends Running {
-  static most = 10_000;
+  static most = { posts: 10_000, prompts: 50 };
   search = 'input[type="search"]';
   /** The subject whose prompt is set. */
   subject = 0;
   offered = Date.now();
 
-  /** @param {string} folder @param {{ posts: number, hasPrompt: boolean }} wish */
-  static async start(folder, { posts, hasPrompt }) {
+  /** @param {string} folder @param {{ posts: number, prompts: number }} size   of the collection */
+  static async start(folder, { posts, prompts }) {
     return new Current(await Running.restarted(folder, async (extension) => {
       const panel = await extension.openPanel();
-      await extension.change(panel, { type: 'set', name: 'hasStarted', value: true });
-      if (hasPrompt) await extension.change(panel, { type: 'add-prompt', prompt: { id: 'measured', text: SUBJECTS[0].prompt } });
+      const texts = [SUBJECTS[0].prompt, ...OTHER_PROMPTS].slice(0, prompts);
+      await extension.change(panel, { type: 'set', name: 'hasStarted', value: true }, ...texts.map((text, i) => ({ type: 'add-prompt', prompt: { id: i ? `other ${i}` : 'measured', text } })));
       if (posts) await seed(panel, storedPosts(posts).map(({ subject, ...post }) => ({ ...post, like: { prompt: subject.prompt, cosine: LIKE } })));
     }));
   }
@@ -46,6 +46,14 @@ export class Current extends Running {
   /** The same for posts the model does not have to read: there are no words in them. @param {number} count */
   decideWithoutModel(count) {
     return this.decide(Array.from({ length: count }, (_, i) => Array.from({ length: 30 }, (_unused, k) => (this.offered + i) * 31 + k).join(' ')));
+  }
+
+  /** Makes a stored post a favourite. @param {number} number   the oldest is 0 */
+  mark(number) {
+    return this.panel.evaluate(async (message) => {
+      const answer = await chrome.runtime.sendMessage(message);
+      if (!answer.ok) throw new Error(answer.error);
+    }, { type: MESSAGE.SET_FAVOURITE, rows: [number + 1], favourite: true });
   }
 
   /** Changes the prompt to the other subject. @returns {Promise<number>} milliseconds until its newest post is on the screen */

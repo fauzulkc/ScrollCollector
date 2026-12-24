@@ -36,6 +36,13 @@ describe('without a prompt', () => {
     expect(rows(view().list)).toEqual([5, 2, 3, 1]);
     expect(view()).toMatchObject({ all: 4, possible: [], earlier: [] });
   });
+
+  it('puts a post where it belongs when it has taken the place of another one of the same moment', async () => {
+    const { facts, studied } = await look([{ text: 'one', at: 5 }, { text: 'two', at: 5 }, { text: 'three', at: 5 }]);
+    expect(studied.newestFirst).toEqual([2, 1, 0]);
+    const posts = [{ ...facts.posts[0], row: 4 }, ...facts.posts.slice(1)];
+    expect(study({ ...facts, posts }, { study: studied, changed: new Set([0]) }).newestFirst).toEqual([0, 2, 1]);
+  });
 });
 
 describe('with prompts', () => {

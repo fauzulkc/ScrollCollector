@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { startExtension } from '../../test/browser/helpers/extension.js';
+import { computingOf } from '../../test/browser/helpers/speed.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('@playwright/test').CDPSession} CDPSession */
@@ -10,8 +11,6 @@ import { startExtension } from '../../test/browser/helpers/extension.js';
 
 /** Nothing here should take this long; it means that something did not happen at all. */
 const TOO_LONG = 40_000;
-/** After a key: longer than any panel waits for the next one, so that all its work is done. */
-const UNTIL_QUIET = 250;
 
 /** What differs from version to version is in current.mjs and version-0.11.mjs. */
 export class Running {
@@ -102,18 +101,9 @@ export class Running {
     return this.panel.evaluate(() => /** @type {any} */ (window).opened);
   }
 
-  /** Milliseconds the panel's main thread computes because of one key. @param {string} key */
-  async press(key) {
-    const session = await this.extension.context.newCDPSession(this.panel);
-    // Time of the processor, not of the clock: other programs that are busy do not count.
-    await session.send('Performance.enable', { timeDomain: 'threadTicks' });
-    const worked = async () => 1000 * ((await session.send('Performance.getMetrics')).metrics.find(({ name }) => name === 'TaskDuration')?.value ?? NaN);
-    const before = await worked();
-    await this.panel.keyboard.press(key);
-    await wait(UNTIL_QUIET);
-    const milliseconds = (await worked()) - before;
-    await session.detach();
-    return milliseconds;
+  /** Milliseconds the panel's main thread computes because of something. @param {() => Promise<unknown>} act */
+  computing(act) {
+    return computingOf(this.panel, act);
   }
 
   /** Scrolls the list of the panel down by some screens. */

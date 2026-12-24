@@ -14,7 +14,7 @@ export function AuthorMenu({ store }) {
   const [isOpen, setOpen] = useState(false);
   const button = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const { study, choices: { author } } = store;
-  const name = useMemo(() => study.posts[study.newestFirst.find((position) => study.authors[position] === author) ?? -1]?.author ?? '', [study, author]);
+  const name = useMemo(() => (author === null ? '' : study.posts[study.newestFirst.find((position) => study.authors[position] === author) ?? -1]?.author ?? ''), [study, author]);
   const label = author === null ? 'Author' : `Author: ${name}`;
   return (
     <>

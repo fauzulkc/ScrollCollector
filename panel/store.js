@@ -148,7 +148,8 @@ export class Store {
 
   /** @param {Settings} settings */
   rulesOf({ ignored }) {
-    return JSON.stringify(ignored) === JSON.stringify(this.settings.ignored) ? this.rules : compileIgnoreRules(ignored);
+    const { ignored: known } = this.settings;
+    return ignored === known || JSON.stringify(ignored) === JSON.stringify(known) ? this.rules : compileIgnoreRules(ignored);
   }
 
   /** @param {Post[]} posts   the whole collection */

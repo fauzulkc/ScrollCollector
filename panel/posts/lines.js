@@ -114,7 +114,10 @@ export class Lines {
 
   /** @param {Item['key']} key @returns {number} -1 when it is not in the list */
   indexOf(key) {
-    this.indexes ??= new Map(this.items.map((item, i) => [item.key, i]));
+    if (!this.indexes) {
+      this.indexes = new Map();
+      for (let i = 0; i < this.items.length; i++) this.indexes.set(this.items[i].key, i);
+    }
     return this.indexes.get(key) ?? -1;
   }
 

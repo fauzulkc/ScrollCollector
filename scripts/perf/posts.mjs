@@ -7,6 +7,11 @@ export const SUBJECTS = Object.freeze([
   Object.freeze({ prompt: 'software engineering jobs', newest: 'We are hiring a backend software engineer for our payments team.', others: 'Our company is looking for a developer.' })
 ]);
 
+const KINDS = ['news about', 'questions about', 'photographs of', 'books about', 'the history of', 'clubs for people who like', 'museums with'];
+const THINGS = ['harbours and ferries', 'birds', 'night trains', 'chess', 'volcanoes', 'old pianos', 'space flight'];
+/** Prompts about neither of the subjects: with one of them, as many as a person can have. */
+export const OTHER_PROMPTS = Object.freeze(KINDS.flatMap((kind) => THINGS.map((thing) => `${kind} ${thing}`)));
+
 /** Stored posts, oldest first: the subjects take turns, and no two posts have the same words. @param {number} count */
 export function storedPosts(count) {
   return manyPosts(count).map((post, i) => {

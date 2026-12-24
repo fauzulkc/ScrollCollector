@@ -6,7 +6,7 @@ import { newText, storedPosts, SUBJECTS } from './posts.mjs';
 import { Running, until } from './running.mjs';
 
 export class Version011 extends Running {
-  static most = 2_000;
+  static most = { posts: 2_000, prompts: 1 };
   search = '#global-search';
   /** The subject whose prompt is set. */
   subject = 0;
@@ -14,8 +14,8 @@ export class Version011 extends Running {
   /** Texts it has decided about. It remembers those answers. @type {string[]} */
   known = [];
 
-  /** @param {string} folder @param {{ posts: number, hasPrompt: boolean }} wish */
-  static async start(folder, { posts, hasPrompt }) {
+  /** @param {string} folder @param {{ posts: number, prompts: number }} size   of the collection */
+  static async start(folder, { posts, prompts }) {
     const stored = storedPosts(posts);
     return new Version011(await Running.restarted(folder, async (extension) => {
       const { context, root, worker } = extension;
@@ -23,8 +23,8 @@ export class Version011 extends Running {
       await worker.evaluate(async ({ stack, prompt }) => {
         const { configuration } = /** @type {any} */ (await chrome.storage.local.get('configuration'));
         await chrome.storage.local.set({ schemaVersion: 3, stack, configuration: { ...configuration, matchPrompt: prompt, isMatchPromptEnabled: prompt !== '', promptVersion: 1 } });
-      }, { stack: stored.map(itemOf).reverse(), prompt: hasPrompt ? SUBJECTS[0].prompt : '' });
-      if (hasPrompt && posts) await rememberReadings(await context.newPage(), root, stored.map(({ text }) => text));
+      }, { stack: stored.map(itemOf).reverse(), prompt: prompts ? SUBJECTS[0].prompt : '' });
+      if (prompts && posts) await rememberReadings(await context.newPage(), root, stored.map(({ text }) => text));
     }));
   }
 
@@ -62,6 +62,11 @@ export class Version011 extends Running {
   async decideWithoutModel(count) {
     if (this.known.length !== count) await this.decide(Array.from({ length: count }, () => newText(40)));
     return this.decide(this.known);
+  }
+
+  /** Makes a stored post a favourite. @param {number} number   the oldest is 0 */
+  mark(number) {
+    return this.panel.evaluate(async (payload) => { await chrome.runtime.sendMessage({ type: 'FAVORITE_TOGGLED', payload }); }, { itemId: `measured-${number}`, isFavorite: true });
   }
 
   /** Changes the prompt to the other subject. @returns {Promise<number>} milliseconds until every post was decided again */
