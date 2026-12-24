@@ -200,8 +200,12 @@ test('a word of sixty letters is broken, not cut off, wherever a name can stand'
     await panel.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Author' }).click();
     expect(await misfits('.menu'), 'the menu of authors').toEqual([]);
     await panel.keyboard.press('Escape');
-    // A site whose posts cannot be read is named above the pages.
-    const { status } = await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_STATUS' }));
+    // A site whose posts cannot be read is named above the pages. The worker tells everybody its real state soon after
+    // it was asked: an invented one stays only after that.
+    const status = await panel.evaluate(async () => {
+      await chrome.runtime.sendMessage({ type: 'GET_STATUS' });
+      return new Promise((resolve) => { chrome.runtime.onMessage.addListener((message) => { if (message.type === 'STATUS') resolve(message.status); }); });
+    });
     await extension.worker.evaluate((given) => chrome.runtime.sendMessage({ type: 'STATUS', status: given }), { ...status, troubledSites: [LONG_HOST] });
     await expect(panel.locator('.attention')).toContainText(LONG_HOST);
     expect(await misfits('.attention'), 'the line above the pages').toEqual([]);

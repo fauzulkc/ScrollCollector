@@ -6,6 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { answerOf, transact } from '../lib/collection/database.js';
 import { MESSAGE } from '../lib/messages.js';
 import { App } from '../panel/App.jsx';
 import { Store } from '../panel/store.js';
@@ -48,7 +49,17 @@ async function open(settings, openFile) {
     store.status = { ...store.status, ...status };
     store.changed();
   });
-  return { store, report };
+  /** Replaces a stored post, as no part of the extension would, and lets the panel know. @param {string} text   of the post */
+  const damage = (text, changes) => act(async () => {
+    await transact(app.database, ['posts'], 'readwrite', async (transaction) => {
+      const posts = transaction.objectStore('posts');
+      const post = (await answerOf(posts.getAll())).find((one) => one.text === text);
+      posts.put({ ...post, ...changes });
+      app.tell({ type: MESSAGE.CHANGED, rows: [post.row] });
+    });
+    await store.last;
+  });
+  return { store, report, damage };
 }
 
 const button = (name) => [...document.querySelectorAll('button')].find((element) => element.textContent.trim() === name);
@@ -167,6 +178,7 @@ it('shows after an update what is different, above everything else, until that w
 });
 
 it('names an update that is under way or has failed, and asks nobody to begin meanwhile', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { store, report } = await open({});
   await report({ upgrade: { state: 'running', error: '' } });
   expect([tabs(), document.querySelector('.attention').textContent]).toEqual([4, 'Bringing your posts over from the last version…']);
@@ -177,6 +189,7 @@ it('names an update that is under way or has failed, and asks nobody to begin me
   expect(button('Collecting'), 'nothing is collected').toBe(undefined);
   await act(() => store.fail(new Error('IO error: 000005.ldb')));
   expect(alert()).toBe(failure);
+  expect(logged).toHaveBeenCalledOnce();
 });
 
 it('says in plain words that the collection cannot be opened', async () => {
@@ -198,29 +211,20 @@ const restore = (store, ...texts) => act(() => store.command(MESSAGE.RESTORE_POS
 
 it('shows every other post when one cannot be drawn, and that one can be removed', async () => {
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const { store } = await open({ hasStarted: true });
+  const { store, damage } = await open({ hasStarted: true });
   await restore(store, 'robots', 'gardens', 'music');
   await until(() => expect(document.querySelectorAll('.card')).toHaveLength(3));
   const texts = () => [...document.querySelectorAll('.card .text')].map(({ textContent }) => textContent);
-  const broken = store.posts.find(({ text }) => text === 'gardens');
-  await act(() => {
-    Object.assign(broken, { at: 'nonsense' });
-    store.choose({ favourites: false });
-  });
-  expect(texts()).toEqual(['music', 'robots']);
+  await damage('gardens', { at: 'nonsense' });
+  await until(() => expect(texts().sort()).toEqual(['music', 'robots']));
   expect(document.querySelector('[aria-label="Post that cannot be shown"]').textContent).toMatch(/^This post cannot be shown\. The others are not affected/);
   expect(logged).toHaveBeenCalled();
 
   // As soon as it can be drawn, it is.
-  await act(() => {
-    store.posts[store.posts.indexOf(broken)] = { ...broken, at: 6 };
-    store.choose({ favourites: false });
-  });
-  expect(texts()).toEqual(['music', 'gardens', 'robots']);
-  await act(() => {
-    store.posts[store.posts.findIndex(({ text }) => text === 'gardens')] = { ...broken, at: 'nonsense' };
-    store.choose({ favourites: false });
-  });
+  await damage('gardens', { at: 6 });
+  await until(() => expect(texts()).toEqual(['music', 'gardens', 'robots']));
+  await damage('gardens', { at: 'nonsense' });
+  await until(() => expect(button('Remove it')).toBeTruthy());
   await press('Remove it');
   await until(() => expect(document.querySelectorAll('.card')).toHaveLength(2));
 });
