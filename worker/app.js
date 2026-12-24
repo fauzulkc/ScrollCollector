@@ -116,7 +116,7 @@ export function createApp(environment = {}) {
       resolve(undefined);
     } catch (error) {
       reject(error);
-      app.status.set({ upgrade: { state: 'failed', error: `The collection could not be opened: ${error instanceof Error ? error.message : error}` } });
+      app.status.set({ upgrade: { state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' } });
       throw error;
     }
     if (app.status.current.upgrade.state === 'failed') return;

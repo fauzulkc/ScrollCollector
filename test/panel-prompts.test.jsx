@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import { readFile } from 'node:fs/promises';
 import { IDBFactory } from 'fake-indexeddb';
 import { render } from 'preact';
+import { useRef } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MESSAGE } from '../lib/messages.js';
 import { PromptsPage } from '../panel/pages/PromptsPage.jsx';
@@ -50,9 +51,12 @@ async function start({ Page = Prompts, changes = [], posts = [], engine = create
   return { app, store, engine, asked, world, shown, draw, reads: () => asked.filter(({ type }) => type === MESSAGE.READ_PROMPT).map(({ text }) => text) };
 }
 
+/** Like panel/App.jsx, which does not draw a page again until somebody can see it. */
 function Prompts({ store, isShown, show }) {
   useStore(store);
-  return <><PromptsPage store={store} isShown={isShown} show={show} /><Notices store={store} /></>;
+  const drawn = useRef();
+  if (isShown) drawn.current = <PromptsPage store={store} show={show} />;
+  return <>{drawn.current}<Notices store={store} /></>;
 }
 function FirstStart({ store }) {
   useStore(store);

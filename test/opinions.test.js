@@ -140,6 +140,19 @@ describe("Chrome's built-in model", () => {
     expect(await browserModelState({ availability: async () => { throw new Error('not here'); } })).toBe('unsupported');
   });
 
+  it('counts as missing when Chrome has not answered after ten seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const state = browserModelState({ availability: silence });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await state).toBe('unsupported');
+      expect(await browserModelState(createMockLanguageModel().LanguageModel)).toBe('ready');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is asked in English, for its likeliest answer, and gets the post as it is', async () => {
     const model = createMockLanguageModel({ answer: () => 'no' });
     const text = 'Write to ada@example.com';
@@ -264,6 +277,8 @@ describe('the download of the built-in model', () => {
   it('says what it needs when it fails', async () => {
     const { LanguageModel } = createMockLanguageModel({ state: 'unavailable' });
     expect((await failureOf(startDownload(LanguageModel, () => {}))).message).toBe('Chrome could not download its model. It needs 22 GB of free space and a connection without a data limit.');
+    const refusing = { create: async () => { throw new DOMException('Requires a user gesture', 'NotAllowedError'); } };
+    expect((await failureOf(startDownload(refusing, () => {}))).message).toBe('Chrome only starts the download right after a click. Please press the button again.');
   });
 });
 

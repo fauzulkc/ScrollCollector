@@ -86,6 +86,6 @@ describe('answers', () => {
     const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
     await expect(app.start()).rejects.toThrow('disk full');
     expect(await send(app, { type: MESSAGE.GET_STATUS })).toMatchObject({ ok: false });
-    await vi.waitFor(() => expect(told.at(-1)?.status.upgrade).toEqual({ state: 'failed', error: 'The collection could not be opened: disk full' }));
+    await vi.waitFor(() => expect(told.at(-1)?.status.upgrade).toEqual({ state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' }));
   });
 });

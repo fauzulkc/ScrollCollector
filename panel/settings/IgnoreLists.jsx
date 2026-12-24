@@ -5,7 +5,6 @@ import { UNDO_SECONDS } from '../../lib/messages.js';
 import { foldText } from '../../lib/text.js';
 import { count, counted } from '../format.js';
 import { Button, Icon, IconButton, Menu } from '../ui.jsx';
-import { changeAndShow } from './change.js';
 import { readAuthor, readLink, readSite, readWord } from './entries.js';
 import { countHidden, hiddenPosts } from './hidden.js';
 import { Fold, Section, TextForm } from './parts.jsx';
@@ -64,7 +63,7 @@ function IgnoreList({ store, list, title, nameOf = (value) => value, children })
   /** @param {string} value @returns {Promise<string|undefined>} why it was not added */
   const ignore = async (value) => {
     const before = hiddenPosts(store.study).length;
-    const answer = await changeAndShow(store, { type: 'ignore', list, value });
+    const answer = await store.change({ type: 'ignore', list, value });
     if (!answer.ok) return answer.error;
     if (answer.settings.ignored[list].length === entries.length) return `“${nameOf(value)}” is on this list already.`;
     const more = hiddenPosts(store.study).length - before;
@@ -73,7 +72,7 @@ function IgnoreList({ store, list, title, nameOf = (value) => value, children })
   /** @param {string} value */
   const stop = async (value) => {
     const before = hiddenPosts(store.study).length;
-    if (!(await changeAndShow(store, { type: 'stop-ignoring', list, value })).ok) return;
+    if (!(await store.change({ type: 'stop-ignoring', list, value })).ok) return;
     const back = before - hiddenPosts(store.study).length;
     store.notify(`No longer ignoring “${nameOf(value)}”.${back > 0 ? ` ${counted(back, 'post is', 'posts are')} back.` : ''}`, { label: 'Undo', run: () => store.change({ type: 'ignore', list, value }) }, UNDO_SECONDS);
   };

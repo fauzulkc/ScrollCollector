@@ -4,7 +4,7 @@
  * not only in a privacy policy, before anything is collected, and agreed to with an action of its own. So Enter in the
  * box does not start, and nothing is chosen beforehand.
  */
-import { useId, useLayoutEffect, useState } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import { applyChange } from '../../lib/settings/changes.js';
 import { siteName } from '../format.js';
 import { EMPTY, NEW, useDrafts } from '../prompts/drafts.js';
@@ -23,9 +23,6 @@ export function Welcome({ store }) {
   const agreement = useId();
   const { text } = drafts[NEW] ?? EMPTY;
   const sites = store.settings.sites.filter(({ enabled }) => enabled).map(({ host }) => siteName(host));
-
-  // When this page has made way for the others, the focus is on the first of them.
-  useLayoutEffect(() => () => { setTimeout(() => document.getElementById('tab-posts')?.focus()); }, []);
 
   /** @param {string} words */
   const write = (words) => {

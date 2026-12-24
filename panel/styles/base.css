@@ -32,7 +32,7 @@
   --text-secondary: #a8a8b3;
   --line: #2a2a31;
   --line-strong: #6d6d79;
-  --accent: #6366f1;
+  --accent: #6063f0;
   --accent-text: #a5a8ff;
   --on-accent: #ffffff;
   --accent-ground: #1e1e3a;
@@ -79,8 +79,8 @@ a { color: var(--accent-text); }
 .empty { margin: auto; padding: 32px 20px; max-width: 420px; text-align: center; color: var(--text-secondary); }
 
 /* frame */
-.header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
-.header h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+.header h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reading-state { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; background: none; }
 .reading-state:hover { background: var(--surface-hover); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }

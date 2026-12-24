@@ -64,9 +64,8 @@ export async function switchIgnored(store, { list, value, name, isIgnored }) {
   // Not every stored post is shown: some are only remembered for a new prompt.
   const countShown = () => store.study.places.filter((place) => place !== IGNORED && place !== PLACE.NOWHERE).length;
   const before = countShown();
-  const answer = await store.change({ type: 'ignore', list, value });
-  await store.last;
-  if (!answer.ok) return;
+  if (!(await store.change({ type: 'ignore', list, value })).ok) return;
   const hidden = before - countShown();
-  store.notify(`Ignoring ${name}. ${hidden ? `${counted(hidden, 'post')} ${hidden === 1 ? 'is' : 'are'} hidden.` : 'New posts are left out.'}`, { label: 'Undo', run: stop }, UNDO_SECONDS);
+  const all = list === 'authors' ? `everybody called ${name}` : name;
+  store.notify(`Ignoring ${all}. ${hidden ? `${counted(hidden, 'post')} ${hidden === 1 ? 'is' : 'are'} hidden.` : 'None of your posts had to be hidden.'}`, { label: 'Undo', run: stop }, UNDO_SECONDS);
 }

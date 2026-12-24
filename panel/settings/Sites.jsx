@@ -5,7 +5,6 @@ import { DEFAULT_SITES, EVERY_PAGE, isReadable, isWithin, pagesOf, siteOf } from
 import { siteName } from '../format.js';
 import { Button, Dialog, IconButton } from '../ui.jsx';
 import { askFor, EVERYWHERE, giveSiteBack, useAccess } from './access.js';
-import { changeAndShow } from './change.js';
 import { readSite } from './entries.js';
 import { serviceName } from './opinion-words.js';
 import { Section, Setting, TextForm } from './parts.jsx';
@@ -26,7 +25,7 @@ export function Sites({ store }) {
     const listed = settings.sites.find((site) => site.host === host);
     if (listed) return `${siteName(host)} is on the list already${listed.enabled ? '' : ', but switched off'}.`;
     if (!(await askFor(store, pagesOf(host)))) return `${host} was not added, because Chrome did not get your permission. Press Add to be asked again.`;
-    const answer = await changeAndShow(store, { type: 'set-site', host, enabled: true });
+    const answer = await store.change({ type: 'set-site', host, enabled: true });
     if (!answer.ok) {
       await giveSiteBack(store, host);
       return answer.error;
@@ -61,10 +60,10 @@ function Site({ store, host, enabled, isBlocked, hasPosts }) {
   };
   const allow = async () => {
     if (!(await askFor(store, pagesOf(host)))) store.notify(`${name} is still not read, because Chrome did not get your permission.`);
-    else store.notify(`ScrollCollector may read ${name} now.${isAdded ? '' : ' Reload its pages that are open.'}`);
+    else store.notify(`ScrollCollector may read ${name} now.`);
   };
   const remove = async () => {
-    if (!(await changeAndShow(store, { type: 'remove-site', host })).ok) return;
+    if (!(await store.change({ type: 'remove-site', host })).ok) return;
     await giveSiteBack(store, host);
     store.notify(`${host} was removed from the list. ${isReadable(host, store.settings) ? 'It is still read, because another switch here covers it.' : 'Posts you collected there stay.'}`, { label: 'Undo', run: undo }, UNDO_SECONDS);
   };

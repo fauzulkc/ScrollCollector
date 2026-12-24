@@ -6,7 +6,8 @@
  */
 import { Component, createRef } from 'preact';
 import { TOPICS, topicName } from '../../lib/matching/topics.js';
-import { fullDate, siteColour, siteName } from '../format.js';
+import { isShortened, MAXIMUM_TEXT } from '../../lib/text.js';
+import { count, fullDate, siteColour, siteName } from '../format.js';
 import { Icon, IconButton, Menu } from '../ui.jsx';
 import { copyLink, removePost, setTopic, switchFavourite, switchIgnored, switchKept } from './actions.js';
 import { Picture } from './Picture.jsx';
@@ -139,6 +140,7 @@ export class Card extends Component {
         <div class="card-main">
           <div class="text-box">
             <div id={`text-${post.row}`} class="text" dir="auto">{isOpen ? post.text : post.text.replace(/\n{2,}/g, '\n')}</div>
+            {isOpen && isShortened(post.text) && <p class="quiet">Only the first {count(MAXIMUM_TEXT)} characters of a post are kept.</p>}
             {(isCut || isOpen) && <button type="button" class="show-more" aria-expanded={isOpen} tabIndex={tabIndex} onClick={this.toggle}>{isOpen ? 'Show less' : 'Show more'}</button>}
           </div>
           <Picture store={store} post={post} tabIndex={tabIndex} />

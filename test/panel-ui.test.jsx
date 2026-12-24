@@ -139,6 +139,14 @@ describe('messages', () => {
   }
   const Panel = ({ store }) => <><button>before</button><input aria-label="words" /><Notices store={useStore(store)} /></>;
 
+  it('are read out by a screen reader, and go away with their button', async () => {
+    const store = createMessages({ id: 1, text: 'Link copied.' });
+    await show(<Panel store={store} />);
+    expect(document.querySelector('[role="status"]').textContent).toBe('Link copied.');
+    await act(() => button('Close this message').click());
+    expect(document.querySelector('[role="status"]').textContent).toBe('');
+  });
+
   it('are answered with Ctrl+Z, the last one first, but not while somebody types', async () => {
     const [first, second] = [vi.fn(), vi.fn()];
     const store = createMessages({ id: 1, text: 'Removed one.', action: { label: 'Undo', run: first } }, { id: 2, text: 'Removed two.', action: { label: 'Undo', run: second } }, { id: 3, text: 'Link copied.' });

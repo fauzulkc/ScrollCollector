@@ -86,10 +86,13 @@ export function createPages(app) {
       await register();
       await startIn([...DEFAULT_PAGES, ...(await allowedPages())]);
     },
-    /** The person allowed a site or took it back, here or in Chrome's own settings. */
-    async accessChanged() {
+    /** The person allowed a site or took it back, here or in Chrome's own settings. @param {string[]} [origins]   which ones */
+    async accessChanged(origins = []) {
       await app.ready;
       await settingsChanged();
+      // On a default site, Chrome starts the reader itself, but only when a page is loaded. '' = every website.
+      const hosts = origins.map(siteOf);
+      await startIn(DEFAULT_SITES.filter(({ host }) => hosts.includes(host) || hosts.includes('')).flatMap(({ pages }) => pages));
       app.tell({ type: MESSAGE.CHANGED, settings: true });
     },
     handlers: {}

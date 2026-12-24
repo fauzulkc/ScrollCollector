@@ -32,6 +32,7 @@
 .prompts-list > li + li { border-top: 1px solid var(--line); }
 .prompt { display: grid; gap: 4px; justify-items: start; }
 .prompt-title, .prompt-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.prompt-title .prompt-dot { display: inline-block; margin-inline-end: 6px; vertical-align: 2px; }
 .prompt-link { padding: 2px 0; border: 0; background: none; color: var(--accent-text); font-variant-numeric: tabular-nums; text-align: start; }
 .prompt-link:hover { text-decoration: underline; }
 .prompt-unread { color: var(--caution); }
@@ -48,6 +49,3 @@
 .strictness-choices label:has(:checked) { outline: 1.5px solid var(--accent-text); outline-offset: -1.5px; background: var(--surface); font-weight: 600; }
 .strictness-choices label:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .strictness-count { min-height: 1lh; color: var(--text-secondary); font-weight: 400; font-variant-numeric: tabular-nums; }
-
-/* White on the dark theme's own accent has 4.47:1. */
-:root[data-theme='dark'] :is(.prompts, .welcome) { --accent: #6063f0; }

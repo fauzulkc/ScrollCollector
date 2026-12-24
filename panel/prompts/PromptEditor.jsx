@@ -1,7 +1,7 @@
 /** Writing a prompt: its words, what they would find among the posts that are there, and a name if it needs one. */
 import { useEffect, useId, useMemo, useState } from 'preact/hooks';
 import { collectingPrompts } from '../../lib/matching/matching.js';
-import { MESSAGE } from '../../lib/messages.js';
+import { MESSAGE, UNDO_SECONDS } from '../../lib/messages.js';
 import { RefusedChange } from '../../lib/settings/changes.js';
 import { MAXIMUM_NAME_LENGTH } from '../../lib/settings/settings.js';
 import { Button } from '../ui.jsx';
@@ -9,7 +9,6 @@ import { EMPTY } from './drafts.js';
 import { findsOf } from './finds.js';
 import { fieldId } from './focus.js';
 import { useReading } from './reading.js';
-import { UNDO_SECONDS } from './undoable.js';
 import { calledPrompt, foundText } from './words.js';
 
 /** @typedef {import('../store.js').Store} Store */

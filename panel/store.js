@@ -25,7 +25,6 @@ export class Store {
     this.openFile = openFile;
     /** @type {'opening'|'open'|'failed'} */
     this.state = 'opening';
-    this.error = '';
     /** @type {PanelPost[]} a post stays at its position until it, or the last one, is removed */
     this.posts = [];
     /** @type {Map<number, number>} row -> position */
@@ -45,6 +44,8 @@ export class Store {
     this.notices = [];
     /** @type {Set<() => void>} */
     this.listeners = new Set();
+    /** What was computed from the posts as they are now (panel/view.js): changing a prompt does not repeat it. @type {Map<string, any>} */
+    this.known = new Map();
     /** What was computed last; undefined = compute again. */
     this.studied = /** @type {import('./view.js').Study|undefined} */ (undefined);
     this.arranged = /** @type {import('./view.js').View|undefined} */ (undefined);
@@ -82,13 +83,13 @@ export class Store {
   fail(error) {
     console.error('[ScrollCollector]', error);
     this.state = 'failed';
-    this.error = error instanceof Error ? error.message : String(error);
     this.changed();
   }
 
   /** @param {{ rows?: number[], removed?: number[], settings?: boolean, everything?: boolean }} message */
   async follow({ rows = [], removed = [], settings, everything }) {
-    if (this.state === 'failed') return; // the person reads why, until they open the panel again
+    if (this.state === 'failed') return; // the person reads it until they open the panel again
+    if (everything) this.readings = {};
     if (settings || everything) await this.readSettings();
     if (everything) await this.readEverything();
     if (rows.length) {
@@ -98,6 +99,7 @@ export class Store {
       for (const row of rows) if (!found.has(row)) this.take(row);
     }
     for (const row of removed) this.take(row);
+    if (everything || rows.length || removed.length) this.known = new Map();
     this.studied = undefined;
     this.changed();
   }
@@ -109,10 +111,15 @@ export class Store {
 
   async readSettings() {
     const stored = await this.browser.storage.local.get(SETTINGS_KEY);
+    const settings = readSettings(stored[SETTINGS_KEY]);
+    // Only when a prompt is new here: while the worker tidies, the database answers after half a second.
+    const isNew = settings.prompts.some(({ text }) => !this.readings[fingerprint(text)]);
+    const readings = isNew ? (await readNote(this.requireDatabase(), NOTE.PROMPTS)) ?? {} : this.readings;
     const before = JSON.stringify(this.settings.ignored);
-    this.settings = readSettings(stored[SETTINGS_KEY]);
-    if (JSON.stringify(this.settings.ignored) !== before) this.rules = compileIgnoreRules(this.settings.ignored);
-    this.readings = (await readNote(this.requireDatabase(), NOTE.PROMPTS)) ?? {};
+    // Both at once: a prompt is never drawn with the readings from before it.
+    this.settings = settings;
+    this.readings = readings;
+    if (JSON.stringify(settings.ignored) !== before) this.rules = compileIgnoreRules(settings.ignored);
   }
 
   async readEverything() {
@@ -159,7 +166,8 @@ export class Store {
         prompts,
         knowsPrompts: active.filter((prompt) => prompt.collects).every((prompt) => prompts.some(({ id }) => id === prompt.id)),
         settings: this.settings,
-        rules: this.rules
+        rules: this.rules,
+        known: this.known
       });
       this.arranged = undefined;
     }
@@ -208,9 +216,11 @@ export class Store {
     return answer;
   }
 
-  /** @param {import('../lib/settings/changes.js').Change} change */
-  change(change) {
-    return this.command(MESSAGE.CHANGE_SETTINGS, { change });
+  /** Resolves when the panel shows the result, so that what is said about it next is true. @param {import('../lib/settings/changes.js').Change} change */
+  async change(change) {
+    const answer = await this.command(MESSAGE.CHANGE_SETTINGS, { change });
+    await this.last;
+    return answer;
   }
 
   /** Shows a short message. @param {string} text @param {Notice['action']} [action] @param {number} [seconds] */

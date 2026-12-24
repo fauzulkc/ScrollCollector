@@ -3,11 +3,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { MESSAGE } from '../../lib/messages.js';
 import { startDownload } from '../../lib/opinions/browser.js';
 import { originOf } from '../../lib/opinions/opinion.js';
-import { CLOUD_PROVIDERS, defaultSettings, serviceAddress } from '../../lib/settings/settings.js';
+import { CLOUD_PROVIDERS, defaultSettings, MAXIMUM_PER_DAY, serviceAddress } from '../../lib/settings/settings.js';
 import { count, counted } from '../format.js';
 import { Button, Dialog, Icon, Menu } from '../ui.jsx';
 import { askFor, giveBack } from './access.js';
-import { changeAndShow } from './change.js';
 import { describeBrowserModel, describeService, serviceName } from './opinion-words.js';
 import { Fold, Problem, Section, Setting, TextForm } from './parts.jsx';
 
@@ -16,8 +15,6 @@ import { Fold, Problem, Section, Setting, TextForm } from './parts.jsx';
 /** @typedef {import('../../lib/messages.js').Status} Status */
 
 const BROWSER_MODEL = "Chrome's built-in model";
-/** The largest limit readSettings() accepts. */
-const MOST_PER_DAY = 100_000;
 /** Chrome tells nobody that its download is done, so it is looked up again after this many milliseconds. */
 const LOOK_AGAIN = 10_000;
 
@@ -129,7 +126,7 @@ function ServiceSettings({ store, service, status }) {
   // Each of these answers with the reason why something was not saved.
   /** @param {Partial<import('../../lib/settings/settings.js').SecondOpinion>} value */
   const save = async (value) => {
-    const answer = await changeAndShow(store, { type: 'set-second-opinion', value });
+    const answer = await store.change({ type: 'set-second-opinion', value });
     if (!answer.ok) return answer.error;
     store.notify('Saved.');
   };
@@ -144,7 +141,7 @@ function ServiceSettings({ store, service, status }) {
   /** @param {string} text */
   const savePerDay = async (text) => {
     const perDay = Number(text.replace(/[,\s]/g, ''));
-    if (!text || !Number.isInteger(perDay) || perDay < 0 || perDay > MOST_PER_DAY) return `Type a whole number from 0 to ${count(MOST_PER_DAY)}.`;
+    if (!text || !Number.isInteger(perDay) || perDay < 0 || perDay > MAXIMUM_PER_DAY) return `Type a whole number from 0 to ${count(MAXIMUM_PER_DAY)}.`;
     return save({ perDay });
   };
   /** @param {string} text   '' = the address of the service itself */

@@ -11,8 +11,8 @@ self.addEventListener('install', () => /** @type {any} */ (self).skipWaiting());
 chrome.runtime.onMessage.addListener(app.onMessage);
 chrome.runtime.onInstalled.addListener(() => app.pages.reachOpenTabs());
 for (const event of [chrome.permissions.onAdded, chrome.permissions.onRemoved]) {
-  event.addListener(() => {
-    app.inBackground(app.pages.accessChanged());
+  event.addListener(({ origins }) => {
+    app.inBackground(app.pages.accessChanged(origins));
     app.inBackground(app.ready.then(() => app.opinions.refresh()));
   });
 }

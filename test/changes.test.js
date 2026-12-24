@@ -36,6 +36,7 @@ describe('prompts', () => {
     expect(added.prompts.at(-1)).toEqual({ id: 'trains', name: '', text: 'Night\n trains', enabled: true, collects: true });
     expect(idsOf(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains' }, at: 1 }))).toEqual(['robots', 'trains', 'gardens', 'music']);
     expect(changed({ type: 'add-prompt', prompt: { id: 'trains', name: ' Trains ', text: 'trains', collects: false } }).prompts.at(-1)).toMatchObject({ name: 'Trains', collects: false });
+    expect(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains', enabled: false } }).prompts.at(-1)).toMatchObject({ enabled: false, collects: true });
   });
 
   it('are changed one field at a time', () => {

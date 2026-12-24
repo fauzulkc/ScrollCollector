@@ -152,6 +152,11 @@ describe('ignore lists', () => {
     expect([view().ignored, view({ words: 'trains' }).ignored]).toEqual([1, 0]);
   });
 
+  it('count only what was collected: a possible match or a skipped post was in no list', async () => {
+    const posts = [{ text: 'robots', author: 'Bob' }, { text: 'nearly robots', author: 'Bob', collected: false }, { text: 'gardens', author: 'Bob', collected: false }];
+    expect((await look(posts, [{ text: 'robots' }], { ignored: { authors: ['bob'] } })).view()).toMatchObject({ list: [], possible: [], ignored: 1 });
+  });
+
   it('do not let an ignored topic hide a match', async () => {
     const posts = [{ text: 'robots', topic: 't3' }, { text: 'gardens', topic: 't3' }];
     expect((await look(posts, [{ text: 'robots' }], { ignored: { topics: ['t3'] } })).view()).toMatchObject({ list: [0], ignored: 1 });

@@ -11,6 +11,7 @@ import { fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 import { defaultSettings } from '../lib/settings/settings.js';
 import { PostsPage } from '../panel/pages/PostsPage.jsx';
+import { Card } from '../panel/posts/Card.jsx';
 import { whyEmpty } from '../panel/posts/Empty.jsx';
 import { factsOf } from '../panel/posts/facts.js';
 import { itemsOf } from '../panel/posts/items.js';
@@ -246,6 +247,37 @@ describe('the page', () => {
     await until(() => expect(listed().sort()).toEqual(['gardens', 'robots']));
   });
 
+  it('says which prompt only sorts, among the filters and on a card', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'sorts', text: 'robots', collects: false } }));
+    await offer({ text: 'robots' });
+    await until(() => expect(document.querySelector('.pill .only-sorts')).toBeTruthy());
+    expect(card('robots').querySelector('.chip').textContent).toMatch(/^robots.*only sorts$/);
+    await act(() => store.change({ type: 'edit-prompt', id: 'sorts', collects: true }));
+    await until(() => expect(document.querySelector('.only-sorts')).toBe(null));
+  });
+
+  it('keeps a question open while posts arrive, and removes only those it named', async () => {
+    const { offer } = await open();
+    await offer({ text: 'robots' }, { text: 'gardens' });
+    await click('Remove these 2 posts');
+    await offer({ text: 'music' });
+    const question = document.querySelector('dialog');
+    expect(question.textContent).toContain('Remove these 2 posts?');
+    await click('Remove', question);
+    await until(() => expect(listed()).toEqual(['music']));
+  });
+
+  it('says on an open card that a long post is not kept completely', async () => {
+    const { store, offer } = await open();
+    await offer({ text: 'robots' }, { key: 'x:long', text: `gardens ${'and more '.repeat(600)}` });
+    for (const [position, isWhole] of [[0, true], [1, false]]) {
+      const item = { kind: 'post', key: 1, post: store.posts[position], position, group: 'list', number: 1, of: 1 };
+      await act(() => render(<Card store={store} item={item} facts={factsOf(store, item)} time="now" isOpen isStop onToggle={() => {}} />, root));
+      expect(document.querySelector('.text-box').textContent.includes('Only the first 4,000 characters of a post are kept.')).toBe(!isWhole);
+    }
+  });
+
   it('has no button to remove posts when only favourites are listed', async () => {
     const { offer } = await open();
     await offer({ text: 'robots' }, { text: 'gardens' });
@@ -271,7 +303,7 @@ describe('the page', () => {
     await until(() => expect(button('Only favourites: 1')).toBeTruthy());
     await click('More actions', card('robots'));
     await click('Ignore Ada Kim');
-    await until(() => expect(messages()).toEqual(['Ignoring Ada Kim. 2 posts are hidden.']));
+    await until(() => expect(messages()).toEqual(['Ignoring everybody called Ada Kim. 2 posts are hidden.']));
     expect(listed().sort()).toEqual(['music', 'trains']);
     await click('Undo');
     await until(() => expect(listed()).toHaveLength(4));

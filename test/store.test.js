@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE, transact } from '../lib/collection/database.js';
+import { VectorTable } from '../lib/engine/vectors.js';
 import { MESSAGE } from '../lib/messages.js';
 import { Store } from '../panel/store.js';
 import { createApp } from '../worker/app.js';
@@ -260,6 +261,40 @@ describe('a large collection', () => {
     expect(texts()).toHaveLength(3);
   });
 
+  it('is compared only with a prompt that is new, as long as the posts stay the same', async () => {
+    const { store, offer, texts } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots', 'gardens', 'music');
+    await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } });
+    const comparing = vi.spyOn(VectorTable.prototype, 'products');
+    /** How often every post is compared with something. @param {() => Promise<unknown>} step */
+    const comparisons = async (step) => {
+      expect(store.view.list).not.toEqual([]);
+      comparing.mockClear();
+      await step();
+      expect(store.view.list).not.toEqual([]);
+      return comparing.mock.calls.length;
+    };
+    expect(await comparisons(() => store.change({ type: 'add-prompt', prompt: { id: 'q', text: 'gardens' } }))).toBe(1);
+    expect(texts().sort()).toEqual(['gardens', 'robots']);
+    expect(await comparisons(() => store.change({ type: 'edit-prompt', id: 'q', name: 'Gardens' }))).toBe(0);
+    expect(await comparisons(() => store.change({ type: 'edit-prompt', id: 'p', collects: false }))).toBe(0);
+    expect(texts()).toEqual(['gardens']);
+    expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'more' }))).toBe(2);
+    expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'balanced' }))).toBe(0);
+    expect(await comparisons(() => offer('gardens in spring'))).toBeGreaterThanOrEqual(2);
+    expect(texts()).toEqual(['gardens in spring', 'gardens']);
+  });
+
+  it('is shown by a change before the change is reported as done', async () => {
+    const { store, offer, texts } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots', 'gardens');
+    expect(await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } })).toMatchObject({ ok: true });
+    expect(texts()).toEqual(['robots']);
+    expect(await store.change({ type: 'add-prompt', prompt: { id: 'q', text: 'robots' } })).toMatchObject({ ok: false });
+  });
+
   it('is prepared for a search once, not at every key', async () => {
     const { store, offer } = await startBoth();
     await store.change({ type: 'set', name: 'hasStarted', value: true });
@@ -303,11 +338,10 @@ describe('when something does not work', () => {
   it('and still reads it when posts arrive afterwards', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { store, offer } = await startBoth({ openFile: () => Promise.reject(new Error('A file of the extension is missing.')) });
-    const { state, error } = store;
-    expect([state, error]).toEqual(['failed', expect.stringContaining('could not be opened')]);
+    expect(store.state).toBe('failed');
     await store.change({ type: 'set', name: 'hasStarted', value: true });
     await offer('robots');
-    expect([store.state, store.error]).toEqual([state, error]);
+    expect(store.state).toBe('failed');
   });
 
   it('and reads it at once when it happens while the panel is open', async () => {
@@ -317,7 +351,6 @@ describe('when something does not work', () => {
     await store.last;
     store.database?.close();
     await offer('robots');
-    expect(store.error).not.toBe('');
     expect(drawn.at(-1)?.state).toBe('failed');
   });
 

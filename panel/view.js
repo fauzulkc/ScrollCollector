@@ -23,6 +23,7 @@ import { foldForSearch, foldText } from '../lib/text.js';
  * @property {boolean} knowsPrompts                                  false while a collecting prompt has not been read
  * @property {import('../lib/settings/settings.js').Settings} settings
  * @property {import('../lib/matching/ignore.js').IgnoreRules} rules
+ * @property {Map<string, any>} [known]   what was computed from the same posts before, by what else it depends on
  */
 
 /**
@@ -43,10 +44,15 @@ export const IGNORED = 'ignored';
 export const NO_TOPIC = 'none';
 
 /** @param {Facts} facts @returns {Study} */
-export function study({ posts, table, prompts, knowsPrompts, settings, rules }) {
-  const judged = new Map(prompts.map((prompt) => [prompt.id, judgeAll(posts, table, prompt, settings.strictness)]));
+export function study({ posts, table, prompts, knowsPrompts, settings, rules, known = new Map() }) {
+  /** @template T @param {string} name @param {() => T} compute @returns {T} */
+  const once = (name, compute) => {
+    if (!known.has(name)) known.set(name, compute());
+    return known.get(name);
+  };
+  const judged = new Map(prompts.map((prompt) => [prompt.id, once(`${settings.strictness} ${prompt.fingerprint}`, () => judgeAll(posts, table, prompt, settings.strictness))]));
   const collecting = prompts.filter((prompt) => prompt.collects).map((prompt) => /** @type {{ bands: Uint8Array }} */ (judged.get(prompt.id)).bands);
-  const computed = computeTopics(table, settings.hiddenTopics);
+  const computed = once(`topics without ${settings.hiddenTopics}`, () => computeTopics(table, settings.hiddenTopics));
   const topics = posts.map((post, i) => post.topic ?? (post.isRead ? computed[i] : null));
   const places = posts.map((post, i) => {
     const band = collecting.reduce((best, bands) => Math.max(best, bands[i]), BAND.NONE);
@@ -55,7 +61,8 @@ export function study({ posts, table, prompts, knowsPrompts, settings, rules }) 
     // An ignored topic is a guess of the model, so it never outweighs a match with the person's own words.
     return rules.reasonOf(post) || (band < BAND.MATCH && rules.isIgnoredTopic(topics[i])) ? IGNORED : place;
   });
-  return { posts, prompts, judged, topics, places, authors: authorKeys(posts), newestFirst: posts.map((_, i) => i).sort((a, b) => posts[b].at - posts[a].at || posts[b].row - posts[a].row) };
+  const newestFirst = once('newest first', () => posts.map((_, i) => i).sort((a, b) => posts[b].at - posts[a].at || posts[b].row - posts[a].row));
+  return { posts, prompts, judged, topics, places, authors: once('authors', () => authorKeys(posts)), newestFirst };
 }
 
 /**
@@ -109,7 +116,7 @@ export const NO_CHOICES = Object.freeze({ prompt: null, topic: null, site: null,
  * @property {Option[]} topics       most frequent first; every count is the length of the list the option opens
  * @property {Option[]} sites
  * @property {Option[]} authors
- * @property {number} ignored        posts that only an ignore list hides
+ * @property {number} ignored        collected posts that only an ignore list hides
  */
 
 const TOPIC = 1;
@@ -148,7 +155,7 @@ export function arrange({ posts, prompts, judged, topics, places, authors, newes
       | (choices.favourites && !post.favourite ? FAVOURITES : 0)
       | (words.length && !hasWords(post, words) ? WORDS : 0);
     if (place === IGNORED) {
-      if (!failed) view.ignored++;
+      if (!failed && post.collected) view.ignored++;
       continue;
     }
     const isOwned = place === PLACE.LIST || post.collected;

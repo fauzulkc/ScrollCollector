@@ -79,6 +79,20 @@ describe('a site the person added', () => {
     expect([BLOG, LINKEDIN].map((tab) => lastTold(fake, tab)?.enabled), 'no page is told to stop').toEqual([true, true]);
   });
 
+  it('does not start the reader again on the default sites, but one of those that is allowed again gets it at once', async () => {
+    const fake = strictBrowser({ stored: added() });
+    const app = wake(fake);
+    await app.start();
+    await app.pages.accessChanged(pagesOf('example.com'));
+    expect(fake.started).toEqual([]);
+    // The helper for LinkedIn, then the reader.
+    for (const origin of ['https://*.linkedin.com/*', 'https://www.linkedin.com/*', 'https://*/*', '<all_urls>']) {
+      fake.started.length = 0;
+      await app.pages.accessChanged([origin]);
+      await vi.waitFor(() => expect(fake.started, origin).toEqual([LINKEDIN.id, LINKEDIN.id]));
+    }
+  });
+
   it('is not read while it is switched off', async () => {
     const fake = strictBrowser({ stored: added('example.com', 'example.org'), allowed: [...pagesOf('example.com'), ...pagesOf('example.org')] });
     const app = wake(fake);

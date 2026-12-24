@@ -9,6 +9,7 @@ import { SettingsPage } from './pages/SettingsPage.jsx';
 import { Welcome } from './pages/Welcome.jsx';
 import { theme } from './theme.js';
 import { Button, IconButton, Notices, stepInRow, useStore } from './ui.jsx';
+import { WhatChanged } from './WhatChanged.jsx';
 
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {'posts'|'prompts'|'export'|'settings'} PageName */
@@ -39,18 +40,24 @@ export function App({ store }) {
     setShown(page);
     if (!opened.includes(page)) setOpened([...opened, page]);
   };
-  const isNew = store.state === 'open' && !store.settings.hasStarted;
-  const wasNew = useRef(false);
+  // Whoever had the last version is not new, even while their settings have not arrived.
+  const isUpgrading = ['running', 'failed'].includes(store.status?.upgrade.state ?? '');
+  const isNew = store.state === 'open' && !store.settings.hasStarted && !isUpgrading;
+  const hasNews = store.state === 'open' && store.settings.hasNews;
+  // Both go away with the button that was pressed, and the focus with it.
+  const asksFirst = isNew || hasNews;
+  const asked = useRef(false);
   useEffect(() => {
-    if (wasNew.current && !isNew) focusTab(shown);
-    wasNew.current = isNew;
-  }, [isNew]);
+    if (asked.current && !asksFirst) focusTab(shown);
+    asked.current = asksFirst;
+  }, [asksFirst]);
 
   if (isNew) return <><Header store={store} /><Welcome store={store} /><Notices store={store} /></>;
   return (
     <>
       <Header store={store} />
       <Attention store={store} show={show} />
+      {hasNews && <WhatChanged store={store} />}
       <Tabs shown={shown} show={show} posts={store.state === 'open' ? store.view.list.length : undefined} />
       {store.state === 'opening' && <p class="empty opening">Opening your collection…</p>}
       {store.state === 'open' && PAGES.filter(({ name }) => opened.includes(name)).map(({ name, Page }) => (
@@ -86,7 +93,7 @@ function Header({ store }) {
   return (
     <header class="header">
       <h1>ScrollCollector</h1>
-      {hasStarted && (
+      {hasStarted && store.status?.upgrade.state !== 'failed' && (
         <button type="button" id="reading-state" class="reading-state" title={paused ? 'Start reading pages again' : 'Stop reading pages for now'} onClick={() => store.change({ type: 'set', name: 'paused', value: !paused })}>
           <span class={`dot ${paused ? 'is-paused' : 'is-on'}`} aria-hidden="true" />
           {paused ? 'Paused' : 'Collecting'}
@@ -105,10 +112,11 @@ function Attention({ store, show }) {
     document.getElementById('reading-state')?.focus();
     store.change({ type: 'set', name: 'paused', value: false });
   };
-  if (store.state === 'failed') return <p class="attention is-serious" role="alert">Your collection could not be opened: {store.error} Close this panel and open it again.</p>;
+  // First, because the collection cannot be opened either when there is no space for it.
+  if (status?.upgrade.state === 'failed') return <p class="attention is-serious" role="alert">{status.upgrade.error} Nothing was deleted; it is tried again when the browser starts.</p>;
+  if (store.state === 'failed') return <p class="attention is-serious" role="alert">Your collection could not be opened. Close this panel and open it again. If that does not help, see whether this computer has free space left, and restart the browser.</p>;
   if (!status) return null;
   if (status.upgrade.state === 'running') return <p class="attention" role="status">Bringing your posts over from the last version…</p>;
-  if (status.upgrade.state === 'failed') return <p class="attention is-serious" role="alert">{status.upgrade.error} Nothing was deleted; it is tried again when the browser starts.</p>;
   if (status.model.state === 'failed') return <p class="attention is-serious" role="alert">{status.model.error} New posts are not compared with your prompts until it works.</p>;
   if (settings.paused) return <p class="attention" role="status">Paused: nothing is read or collected. <Button onClick={goOn}>Continue</Button></p>;
   if (status.unread >= MANY_UNREAD) return <p class="attention">Reading {counted(status.unread, 'stored post')}. You can use the panel meanwhile.</p>;

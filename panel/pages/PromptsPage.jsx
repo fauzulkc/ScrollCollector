@@ -8,16 +8,8 @@ import { PromptRow } from '../prompts/PromptRow.jsx';
 import { Strictness } from '../prompts/Strictness.jsx';
 import { calledPrompt, collectedNow } from '../prompts/words.js';
 
-/** @param {import('../App.jsx').PageProps} props */
-export function PromptsPage({ store, isShown, show }) {
-  // Counting takes time, so nothing is drawn again while nobody looks at this page.
-  const drawn = useRef(/** @type {import('preact').VNode|null} */ (null));
-  if (isShown) drawn.current = <Prompts store={store} show={show} />;
-  return drawn.current;
-}
-
 /** @param {Pick<import('../App.jsx').PageProps, 'store'|'show'>} props */
-function Prompts({ store, show }) {
+export function PromptsPage({ store, show }) {
   const { study } = store;
   const { prompts } = store.settings;
   const [drafts, keep] = useDrafts();

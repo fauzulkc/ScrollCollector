@@ -39,6 +39,8 @@ export function createPreviews(app) {
   return {
     /** Fetches, shrinks and stores the picture of a post, later and one at a time. @param {number} row @param {string} image */
     add(row, image) {
+      // Pictures are new for people who come from 0.11.0: they read about it first (panel/WhatChanged.jsx).
+      if (app.settings.hasNews) return;
       waiting.set(row, image);
       const [oldest] = waiting.keys();
       if (waiting.size > MAXIMUM_WAITING) waiting.delete(oldest);

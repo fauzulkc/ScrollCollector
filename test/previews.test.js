@@ -64,6 +64,15 @@ describe('the picture of a post', () => {
     expect(JSON.stringify(told)).not.toContain('one.jpg');
   });
 
+  it('waits until a person who has updated knows about pictures', async () => {
+    const { app, collect, fetch } = await start(async () => answer('1200x800'));
+    await send(app, { type: MESSAGE.CHANGE_SETTINGS, change: { type: 'set', name: 'hasNews', value: true } });
+    await collect(PICTURE);
+    await send(app, { type: MESSAGE.CHANGE_SETTINGS, change: { type: 'set', name: 'hasNews', value: false } });
+    await collect(PICTURE);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  });
+
   it('gets the best version that is small enough', async () => {
     const { collect, preview } = await start(async (address) => answer(/** @type {string} */ (address.split('/').at(-1)), { url: address }));
     const from = (/** @type {string} */ size) => collect(`https://media.licdn.com/${size}`);

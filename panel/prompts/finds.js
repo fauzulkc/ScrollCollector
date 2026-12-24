@@ -22,7 +22,7 @@ export const listOf = (study, prompt = null) => arrange({ ...study, prompts: [] 
  */
 export function studyAfter(store, change, readings) {
   // The same store with other settings: whatever is not named here is looked up in the real one.
-  const imagined = Object.assign(Object.create(store), { settings: applyChange(store.settings, change), readings: { ...store.readings, ...readings }, studied: undefined });
+  const imagined = Object.assign(Object.create(store), { settings: applyChange(store.settings, change), readings: { ...store.readings, ...readings }, known: new Map(store.known), studied: undefined });
   return imagined.study;
 }
 

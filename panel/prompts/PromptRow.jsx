@@ -1,5 +1,6 @@
 /** One prompt of the list: what it is called, what it finds, and everything that can be done with it. */
 import { MESSAGE } from '../../lib/messages.js';
+import { promptColour } from '../format.js';
 import { IconButton, Switch } from '../ui.jsx';
 import { NO_CHOICES } from '../view.js';
 import { NEW } from './drafts.js';
@@ -40,7 +41,6 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
   const open = () => {
     store.choose({ ...NO_CHOICES, prompt: id });
     show('posts');
-    document.getElementById('tab-posts')?.focus();
   };
   const readNow = async () => {
     const { ok } = await store.ask(MESSAGE.READ_PROMPT, { text });
@@ -51,7 +51,7 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
 
   return (
     <div class="prompt">
-      <h3 class="prompt-title" title={name ? undefined : text}>{name || text}</h3>
+      <h3 class="prompt-title" title={name ? undefined : text}><span class="prompt-dot" style={{ '--colour': promptColour(at) }} />{name || text}</h3>
       {name && <p class="prompt-text quiet" title={text}>{text}</p>}
       <Finds store={store} called={called} isOn={enabled} finds={finds} open={open} readNow={readNow} />
       <div class="prompt-controls">
