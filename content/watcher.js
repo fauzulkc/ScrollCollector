@@ -9,10 +9,18 @@ import { isSameText, isWeakKey } from '../lib/identity.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
 import { isTyped } from './closed.js';
 import { watchEditors } from './editors.js';
+import { noticeTransparent } from './text.js';
 
 /** @typedef {import('./site.js').PageSite} PageSite */
 /** @typedef {import('./site.js').PostParts} PostParts */
-/** @typedef {{ parts: PostParts|null, isSeen: boolean }} Mark   what an element of the page shows at the moment */
+/**
+ * @typedef {object} Mark   what an element of the page shows at the moment
+ * @property {PostParts|null} parts
+ * @property {boolean} isSeen
+ * @property {boolean} hasTransparent   something in it cannot be seen yet
+ * @property {number} looks             how often it was looked at again because of that
+ * @property {number} nextLook          the timer
+ */
 /** @typedef {{ parts: PostParts, element: WeakRef<Element>, status: string }} Sent   '' until the answer is there */
 
 /** A copy that starts says so on the document, and an older one in the same page stops. They share nothing else. */
@@ -26,6 +34,8 @@ const LONGEST_WORK = 4;
 /** Milliseconds until posts are offered again that could not be taken; the last wait repeats. */
 const RETRY_WAITS = [5_000, 30_000, 120_000];
 const MAXIMUM_RETRIES = 200;
+/** Milliseconds until a post on the screen is looked at again, while something in it is transparent. The wait doubles, up to the last one. */
+const APPEARING_WAIT = { first: 250, last: 8_000 };
 /** How often a page without a readable post is looked at, in milliseconds. Twice in a row is trouble. */
 const TROUBLE_WAIT = 10_000;
 /** Shares of a post at which the browser reports it. They are close enough to notice half a window of a very long one. */
@@ -115,14 +125,15 @@ export function watch(site) {
   /** Reads what an element shows now. @param {Element} post @returns {Mark} */
   function take(post) {
     const before = marks.get(post);
-    const now = readPost(post);
+    const { result: now, hasTransparent } = noticeTransparent(() => readPost(post));
     if (now) hasRead = true;
-    if (before?.parts && now && isSamePost(before.parts, now)) {
-      before.parts = completed(before.parts, now);
-      if (before.isSeen) sender.offer(before.parts, post);
+    if (before && (before.parts && now ? isSamePost(before.parts, now) : before.parts === now)) {
+      before.hasTransparent = hasTransparent;
+      if (before.parts && now) before.parts = completed(before.parts, now);
+      if (before.parts && before.isSeen) sender.offer(before.parts, post);
       return before;
     }
-    const mark = { parts: now, isSeen: false };
+    const mark = { parts: now, isSeen: false, hasTransparent, looks: 0, nextLook: 0 };
     marks.set(post, mark);
     // What cannot be read now is read once more when it is on the screen: only then does its page show it.
     if (now || !before) observe(post);
@@ -153,9 +164,27 @@ export function watch(site) {
       onScreen.delete(post);
       visibility.unobserve(boxOf(post));
       const mark = post.isConnected ? take(post) : marks.get(post);
+      if (mark?.hasTransparent) lookAgain(post, mark);
       if (!mark?.parts) continue;
       mark.isSeen = true;
       sender.offer(mark.parts, post);
+    }
+  }
+
+  /** Something transparent may be about to appear, and no page says when it can be seen. @param {Element} post @param {Mark} mark */
+  function lookAgain(post, mark) {
+    clearTimeout(mark.nextLook);
+    const wait = Math.min(APPEARING_WAIT.first * 2 ** mark.looks++, APPEARING_WAIT.last);
+    mark.nextLook = setTimeout(() => marks.get(post) === mark && observe(post), wait);
+  }
+
+  /** Some pages show words only while the mouse is over them, or a key has moved there. @param {PointerEvent|FocusEvent} event */
+  function lookThere({ target, relatedTarget }) {
+    for (let around = target instanceof Element ? target : null; around; around = around.parentElement) {
+      const mark = marks.get(around);
+      if (!mark?.hasTransparent || around.contains(/** @type {Element|null} */ (relatedTarget))) continue;
+      mark.looks = 0;
+      lookAgain(around, mark);
     }
   }
 
@@ -207,6 +236,8 @@ export function watch(site) {
   document.addEventListener('click', editors.noteClick, { signal: life.signal, capture: true, passive: true });
   // "See more" may only uncover what is in the page already, which changes nothing in it.
   document.addEventListener('click', ({ target }) => isReading && noteChange(target), { signal: life.signal, capture: true, passive: true });
+  document.addEventListener('pointerover', lookThere, { signal: life.signal, capture: true, passive: true });
+  document.addEventListener('focusin', lookThere, { signal: life.signal, capture: true, passive: true });
   // Some kinds of fields send only the first of these.
   for (const type of ['beforeinput', 'input']) document.addEventListener(type, editors.noteKey, { signal: life.signal, capture: true, passive: true });
   for (const type of ['blur', 'focus']) addEventListener(type, editors.noteFocus, { signal: life.signal });

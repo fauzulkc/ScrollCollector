@@ -95,12 +95,61 @@ test('the words of a post are those on the screen', async () => {
     'Tea 3\nSoup 5': '<table><tr><td>Tea</td><td>3</td></tr><tr><td>Soup</td><td>5</td></tr></table>',
     '#soup and bread': '<p><span aria-hidden="true">#soup</span><span class="for-screen-readers">hashtag soup</span> and bread<span class="for-print">, page 1</span></p>',
     'Soup with rye bread': '<p>Soup with <a href="/bread" role="button">rye bread</a> <a href="#share" role="button">Share</a></p>',
-    'Ask Ada, she knows.': '<p>Ask <span style="display: inline-flex"><b>Ada</b></span>, she knows.</p>'
+    'Ask Ada, she knows.': '<p>Ask <span style="display: inline-flex"><b>Ada</b></span>, she knows.</p>',
+    'Soup of the day\nHow?': '<p>Soup of the day</p><details><summary>How?</summary>UNSEEN words <p>UNSEEN words</p></details>',
+    ...Object.fromEntries(['opacity: 0', 'color: transparent', '-webkit-text-fill-color: rgb(10 20 30 / 0)', 'color: transparent; text-shadow: 0 0 9px red', 'clip-path: inset(50%)', 'clip-path: circle(0)', 'max-height: 0; overflow: hidden', 'position: absolute; clip: rect(0 0 0 0)', 'position: fixed; top: -9999px']
+      .map((style, i) => [`Soup number ${i}`, `<p>Soup number ${i}</p><p style="${style}">UNSEEN words</p>`])),
+    'Soup in a component': '<p>Soup in a component</p><blind-box><p>UNSEEN words</p></blind-box>',
+    'Colours that shine through': '<h3 style="color: transparent; background: linear-gradient(red, blue); -webkit-background-clip: text"><span>Colours</span></h3><p style="color: transparent; -webkit-text-stroke: 1px red">that shine</p><p style="color: transparent"><b style="color: red">through</b></p>'
   };
   const styles = '<style>.for-screen-readers { position: absolute; width: 1px; height: 1px; overflow: hidden } .for-print { display: none }</style>';
-  await withPages({ [FEED]: feedOf(styles + Object.values(words).map((html, i) => postOf(`letter-${i}`, html)).join('')) }, async ({ open, recorded }) => {
-    await open(FEED);
-    await expect.poll(async () => (await recorded.posts()).map(({ text }) => text).sort()).toEqual(Object.keys(words).sort());
+  const component = 'customElements.define("blind-box", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "A box"; } });';
+  await withPages({ [FEED]: feedOf(styles + Object.values(words).map((html, i) => postOf(`letter-${i}`, html)).join(''), component) }, async ({ open, recorded }) => {
+    await readThrough(await open(FEED));
+    const texts = async () => (await recorded.posts()).map(({ text }) => text.replace(/\n+/g, '\n')).sort();
+    await expect.poll(texts).toEqual(Object.keys(words).map((text) => text.replace('Colours that shine through', 'Colours\nthat shine\nthrough')).sort());
+  });
+});
+
+test('a post that a page lets appear slowly is sent once it can be seen', async () => {
+  const fade = '<style>.fades { opacity: 0; transition: opacity 0.6s } .is-there { opacity: 1 }</style>';
+  const show = (/** @type {string} */ selector) => `function show() { for (const part of document.querySelectorAll('${selector}')) part.classList.add('is-there'); }`;
+  const text = '<p>One writes an answer with care, and looks at it before anybody else does.</p>';
+  const pages = {
+    // As pages do until their letters have been loaded.
+    'https://all.example/': feedOf(fade + postOf('one', 'A letter from the lighthouse') + postOf('two', 'A letter from the harbour'), `document.body.className = 'fades'; ${show('body')}`),
+    'https://article.example/letter': `<!doctype html><html lang="en"><head><title>A letter</title>${fade}</head><body class="fades"><article><h1>A letter</h1>${text.repeat(3)}</article><script>${show('body')}</script></body></html>`,
+    // As they do when somebody scrolls to a post, and with the words of one that is there already.
+    'https://each.example/': feedOf(fade + (postOf('one', 'A letter from the lighthouse') + postOf('two', 'A letter from the harbour')).replaceAll('class="post"', 'class="post fades"'), show('.post')),
+    'https://words.example/': feedOf(fade + (postOf('one', 'A letter from the lighthouse') + postOf('two', 'A letter from the harbour')).replaceAll('class="text"', 'class="text fades"'), show('.text')),
+    // A site that is described, and a script that changes the style itself.
+    'https://x.com/ada': `<!doctype html><html lang="en"><body><main>${['one', 'two'].map((name, i) => `<article data-testid="tweet" style="opacity: 0"><div data-testid="User-Name"><a href="/ada"><span>Ada Quill</span></a><a href="/ada">@ada</a><a href="/ada/status/${i + 1}"><time datetime="2026-11-03T09:14:00Z">3 Nov</time></a></div><div data-testid="tweetText">Letter ${name} from the lighthouse</div></article>`).join('')}</main>
+      <script>function show() { let step = 0; const run = setInterval(() => { step += 1; for (const post of document.querySelectorAll('article')) post.style.opacity = step / 20; if (step === 20) clearInterval(run); }, 30); }</script></body></html>`
+  };
+  await withPages(pages, async ({ open, recorded }) => {
+    await Promise.all(Object.keys(pages).map(async (address) => {
+      const texts = async () => (await recorded.posts(new URL(address).host)).map((post) => post.text);
+      const page = await open(address);
+      await page.waitForTimeout(2500);
+      expect.soft(await texts(), address).toEqual([]);
+      await page.evaluate(() => /** @type {any} */ (window).show());
+      await expect.poll(async () => (await texts()).length, { message: address, timeout: 15_000 }).toBe(address.includes('article') ? 1 : 2);
+    }));
+  });
+});
+
+test('the title of a picture that shows only while the mouse is over it is read then', async () => {
+  const tile = (/** @type {string} */ name) => `<li><img src="/${name}.jpg" alt="" width="300" height="300"><h3><a href="/stories/${name}">The keeper of the ${name} and all who came after</a></h3></li>`;
+  const pages = {
+    'https://tiles.example/': `<!doctype html><html lang="en"><head><style>li { display: inline-block; position: relative } a { position: absolute; inset: 0; opacity: 0; transition: opacity 0.4s } li:hover a { opacity: 1 }</style></head>
+      <body><main><ul>${['lighthouse', 'harbour', 'mill'].map(tile).join('')}</ul></main></body></html>`
+  };
+  await withPages(pages, async ({ open, recorded }) => {
+    const page = await open('https://tiles.example/');
+    await page.waitForTimeout(9000);
+    expect(await recorded.posts()).toEqual([]);
+    await page.locator('li').nth(1).hover();
+    await expect.poll(async () => (await recorded.posts()).map(({ text }) => text)).toEqual(['The keeper of the harbour and all who came after']);
   });
 });
 

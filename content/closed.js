@@ -29,8 +29,20 @@ const kinds = new WeakMap();
 let hasClosed = false;
 /** The editors of the page; one of them may have no field any more. @type {Set<WeakRef<Node>>} */
 const editors = new Set();
-/** Whether parts of the page are typed, as long as our own code runs: the page cannot change in that time. @type {Map<Element, boolean>|null} */
-let answers = null;
+/** Milliseconds for which an answer about the page holds, if nothing is heard of a change. */
+const ANSWERS_HOLD = 250;
+/** What was found out about the page as it is now. A long page is read in many short turns, which would ask the same again. */
+let known = { typed: /** @type {WeakMap<Element, boolean>} */ (new WeakMap()), fields: /** @type {Element[]|null} */ (null), until: 0 };
+
+/** Forgets the answers: the page has changed. */
+export function forgetAnswers() {
+  known = { typed: new WeakMap(), fields: null, until: performance.now() + ANSWERS_HOLD };
+}
+
+function knownNow() {
+  if (performance.now() > known.until) forgetAnswers();
+  return known;
+}
 
 /** @param {Node} part @param {Kind} kind */
 export function close(part, kind) {
@@ -39,12 +51,12 @@ export function close(part, kind) {
   if (before !== 'editor' && kind === 'editor') editors.add(new WeakRef(part));
   kinds.set(part, kind);
   hasClosed = true;
-  answers = null;
+  forgetAnswers();
 }
 
 /** A post that comes in shows that a guess has reached too far: what holds the post is open again, the rest is not. @param {Node} post */
 export function openAround(post) {
-  answers = null;
+  forgetAnswers();
   for (let around = /** @type {Node|null} */ (post); around; around = around.parentNode) {
     const kind = kinds.get(around);
     if (!kind || kind === 'editor') continue;
@@ -73,17 +85,27 @@ export function isInClosed(part) {
  * @returns {boolean}
  */
 export function isTyped(element) {
-  if (!answers) {
-    answers = new Map();
-    queueMicrotask(() => {
-      answers = null;
-    });
-  }
-  const known = answers.get(element);
-  if (known !== undefined) return known;
-  const answer = (element.parentElement !== null && isTyped(element.parentElement)) || isClosed(element) || element.matches(TYPED) || isEditable(getComputedStyle(element));
-  answers.set(element, answer);
+  const { typed } = knownNow();
+  const before = typed.get(element);
+  if (before !== undefined) return before;
+  const answer = (element.parentElement !== null && isTyped(element.parentElement)) || isClosed(element) || isInSlotOfField(element) || element.matches(TYPED) || isEditable(getComputedStyle(element));
+  typed.set(element, answer);
   return answer;
+}
+
+/**
+ * Whether a part of the page was given to a component that shows it in a field of its own. The style of the part says so
+ * at first, and forgets it later.
+ * @param {Element|Text} part
+ */
+export function isInSlotOfField(part) {
+  let slot = part.assignedSlot;
+  if (!slot && part.parentElement?.localName.includes('-')) {
+    // Only an extension can look into a component that is closed.
+    const inside = globalThis.chrome?.dom?.openOrClosedShadowRoot(part.parentElement);
+    slot = Array.from(inside?.querySelectorAll('slot') ?? []).find((one) => one.assignedNodes().includes(part)) ?? null;
+  }
+  return Boolean(slot && isTyped(slot));
 }
 
 /** Whether somebody can write in an element, however the page has arranged that. isContentEditable knows only one of the ways. @param {CSSStyleDeclaration} style */
@@ -94,7 +116,9 @@ export function isEditable(style) {
 
 /** The fields for more than one line that a person can see. */
 export function fieldsInSight() {
-  return Array.from(document.querySelectorAll(LONG_FIELD)).filter((field) => field.checkVisibility());
+  const now = knownNow();
+  now.fields ??= Array.from(document.querySelectorAll(LONG_FIELD)).filter((field) => field.checkVisibility());
+  return now.fields;
 }
 
 /** Whether there is an editor on the page, if only one whose field has gone. */

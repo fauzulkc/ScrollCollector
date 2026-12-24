@@ -4,7 +4,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { EVERY_PAGE } from '../../lib/sites.js';
-import { EDITORS, OPEN_PAGES } from '../fixtures/pages/editors.js';
+import { DESIGN_PAGE, EDITORS, FIELD_PAGE, OPEN_PAGES, PUBLIC_WORDS } from '../fixtures/pages/editors.js';
 import { startExtension } from './helpers/extension.js';
 import { recordMessages, startCollecting, storedPosts } from './helpers/pages.js';
 
@@ -72,6 +72,30 @@ for (const part of [0, 1, 2]) {
     });
   });
 }
+
+test('words in a field of any kind are not read, nor a copy that stands in for them', async () => {
+  await onEachPage([FIELD_PAGE], async ({ authors }, { page, sent }) => {
+    const posts = async () => (await sent()).flatMap((message) => message.posts ?? []);
+    await lookAround(page);
+    const before = await posts();
+    for (const field of await page.locator('[data-field]').all()) {
+      await field.click();
+      await page.keyboard.type('DRAFT');
+    }
+    expect(await page.locator('.css-7').innerText()).toContain('DRAFT');
+    await page.waitForTimeout(3000);
+    await lookAround(page);
+    expect(Object.fromEntries((await posts()).map(({ author, text }) => [author, text]))).toEqual(Object.fromEntries(authors.map((author) => [author, PUBLIC_WORDS])));
+    expect(before.map(({ author }) => author).sort()).toEqual([...authors].sort());
+  });
+});
+
+test('a page that can be changed as a whole gives nothing', async () => {
+  await onEachPage([DESIGN_PAGE], async (_, { page, sent }) => {
+    await lookAround(page);
+    expect(authorsIn(await sent())).toEqual(new Set());
+  });
+});
 
 test('what others have written is read, although somebody could write there', async () => {
   await onEachPage(OPEN_PAGES, async ({ name, change, authors }, { page, sent }) => {

@@ -164,8 +164,7 @@ function newLook() {
     address: addressOfPage(),
     titles: /** @type {Map<Element, Title|null>} */ (new Map()),
     signed: /** @type {Map<Element, boolean>} */ (new Map()),
-    outside: /** @type {Map<Element, boolean>} */ (new Map()),
-    fields: /** @type {Element[]|null} */ (null)
+    outside: /** @type {Map<Element, boolean>} */ (new Map())
   };
 }
 
@@ -273,7 +272,7 @@ function titleAt(element) {
 /** Whether the text of a link is more than a name, a date, an address or "Read the full article". @param {Element} link */
 function saysWhatItIs(link) {
   const isSomethingElse = link.matches(MARKED_AUTHOR) || ADDRESS.test(link.textContent) || READ_MORE.test(link.textContent);
-  return !isSomethingElse && hasWords(textOf(link, { without: MOMENT }), HEADLINE);
+  return !isSomethingElse && hasWords(textOf(link, { without: MOMENT, evenTransparent: true }), HEADLINE);
 }
 
 /** The link of a heading: around it, in it, laid over its card, "Read more" below it, or in the line above an entry. @param {Element} heading @returns {HTMLAnchorElement|null} */
@@ -318,7 +317,7 @@ function hasWordsBeside(piece, side, count) {
     place = /** @type {Node} */ (place[side]);
     if (place instanceof Element && (place.tagName === 'BR' || !isInLine(place))) return false;
     if (place instanceof Text) text += ` ${place.data}`;
-    else if (place instanceof Element && place.tagName !== 'A') text += ` ${textOf(place)}`;
+    else if (place instanceof Element && place.tagName !== 'A') text += ` ${textOf(place, { evenTransparent: true })}`;
     if (hasWords(text, count)) return true;
   }
   return false;
@@ -506,12 +505,13 @@ function isNoArticle() {
 /** @param {Element} root */
 function titleOfPage(root) {
   const names = foldText(`${document.title} ${metaOf('og:title')}`);
+  const wordsOf = (/** @type {Element} */ heading) => textOf(heading, { evenTransparent: true });
   const titles = Array.from(root.querySelectorAll('h1')).filter((heading) => {
     const link = /** @type {HTMLAnchorElement|null} */ (heading.closest('a[href]') ?? heading.querySelector('a[href]'));
     const isLogo = link?.pathname === '/' && location.pathname !== '/';
-    return !isLogo && textOf(heading) !== '';
+    return !isLogo && wordsOf(heading) !== '';
   });
-  return titles.find((heading) => names.includes(foldText(textOf(heading)))) ?? titles[0] ?? null;
+  return titles.find((heading) => names.includes(foldText(wordsOf(heading)))) ?? titles[0] ?? null;
 }
 
 /** @param {Element} element @returns {PostParts|null} */
@@ -522,6 +522,7 @@ function readArticle(element) {
   const { title, body, isCertain } = article;
   const address = cleanUrl(location.href);
   const lines = linesOf(body, address, (part) => part === title || isBesideArticle(part, isCertain));
+  if (!lines.some(Boolean)) return null;
   // Above its first sentence stand the author, the date and buttons.
   const start = Math.max(0, lines.findIndex(isSentence));
   const above = linesOf(element, address, (part) => part === title || !isBefore(part, body) || isNotOwn(part));
@@ -695,8 +696,8 @@ function isSurrounding(part) {
 /** Whether a part shows a draft. Lists of stories may be full of "previews", but nobody writes there, or there is one of its kind only. @param {Element} part */
 function isPreview(part) {
   if (!PREVIEW.test(`${part.getAttribute('class') ?? ''} ${part.id}`) || part.matches('html, body')) return false;
-  look.fields ??= fieldsInSight();
-  if (look.fields.length > 0) return !look.fields.some((field) => part.contains(field));
+  const fields = fieldsInSight();
+  if (fields.length > 0) return !fields.some((field) => part.contains(field));
   const name = Array.from(part.classList).find((one) => PREVIEW.test(one));
   const isOneOfMany = name !== undefined && document.querySelectorAll(`${part.localName}.${CSS.escape(name)}`).length > 2;
   return !isOneOfMany && hasEditor();

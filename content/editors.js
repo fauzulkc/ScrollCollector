@@ -3,7 +3,8 @@
  * its place: what belongs to a field is decided when the field is first seen, and stays closed (closed.js) as long as
  * the page is open, also when a preview has taken the field away.
  */
-import { close, EDITOR, FIELD, holds, isClosed, isInClosed, kindOf, LONG_FIELD, openAround, TYPED } from './closed.js';
+import { close, EDITOR, FIELD, forgetAnswers, holds, isClosed, isInClosed, kindOf, LONG_FIELD, openAround, TYPED } from './closed.js';
+import { isUnseen } from './text.js';
 
 /** @typedef {import('./closed.js').Kind} Kind */
 
@@ -188,6 +189,7 @@ export function watchEditors(posts) {
      * @param {MutationRecord[]} records
      */
     noteChanges(records) {
+      forgetAnswers();
       for (const { type, target, addedNodes } of records) {
         for (const part of type === 'attributes' ? [target] : addedNodes) if (part instanceof Element) noteFields(part);
       }
@@ -278,8 +280,7 @@ function editorFrame() {
 
 /** Whether a field is drawn on the page, and is not one that only a script uses. @param {Element} field */
 function isOnPage(field) {
-  const { left, top } = getComputedStyle(field);
-  return field.checkVisibility({ opacityProperty: true }) && ![left, top].some((place) => parseFloat(place) < -900);
+  return field.checkVisibility({ opacityProperty: true }) && !isUnseen(field);
 }
 
 /** @param {Node|null} part */

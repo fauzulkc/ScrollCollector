@@ -358,6 +358,43 @@ export const EDITORS = [
   }
 ];
 
+const WRITTEN = 'DRAFT of an answer that was there when the page was opened.';
+/**
+ * Every other way to make a field, and the copies that stand in for one. The words are there from the beginning; what
+ * has data-field receives the keys.
+ * @type {Record<string, string>}
+ */
+const FIELDS = {
+  'an editable element for plain text': `<div data-field contenteditable="plaintext-only">${WRITTEN}</div>`,
+  'a name in an editable element that can only be deleted as a whole': `<div data-field contenteditable><p>To <span contenteditable="false">DRAFT of a name</span> and nobody else</p></div>`,
+  'an element that only says that it is a field': `<div data-field role="textbox" tabindex="0">${WRITTEN}</div>`,
+  'words in the slot of an editable shadow root': `<open-field data-field><p>${WRITTEN}</p></open-field>`,
+  'words in the slot of a shadow root that nobody can look into': `<closed-field data-field>${WRITTEN}</closed-field>`,
+  'an element that a style makes editable': `<div data-field style="-webkit-user-modify: read-write"><p>${WRITTEN}</p></div>`,
+  'an element that a style makes editable for plain text': `<div data-field style="-webkit-user-modify: read-write-plaintext-only">${WRITTEN}</div>`,
+  'an element with an EditContext': `<div data-field class="context" tabindex="0">${WRITTEN}</div>`,
+  'an EditContext whose words are drawn beside it': `<div style="position: relative"><div data-field class="context beside" tabindex="0" style="position: absolute; width: 9px; height: 18px; outline: 0"></div><div class="css-7"></div></div>`,
+  'a copy in colour under a field whose own words are transparent': `<div style="position: relative"><pre aria-hidden="true" style="margin: 0">${WRITTEN}</pre><textarea data-field class="over">${WRITTEN}</textarea></div>`,
+  'such a copy that does not say what it is': `<div style="position: relative"><div class="css-3">${WRITTEN}</div><textarea data-field class="over">${WRITTEN}</textarea></div>`,
+  'a copy that gives a field its height': `<div style="display: grid"><textarea data-field style="grid-area: 1 / 1">${WRITTEN}</textarea><div style="grid-area: 1 / 1; visibility: hidden">${WRITTEN}</div></div>`
+};
+const FIELD_SCRIPT = `<style>.over { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; background: none; -webkit-text-fill-color: transparent }</style><script>
+for (const mode of ['open', 'closed']) customElements.define(mode + '-field', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode }).innerHTML = '<div contenteditable="true"><slot></slot></div>'; } });
+for (const element of document.querySelectorAll('.context')) {
+  element.editContext = new EditContext({ text: element.textContent });
+  const shown = element.matches('.beside') ? element.nextElementSibling : element;
+  element.editContext.addEventListener('textupdate', () => { shown.textContent = element.editContext.text; });
+}</script>`;
+export const PUBLIC_WORDS = 'Everybody can read these words, and the field below them is empty for others.';
+/** A discussion in which each answer has one of these fields below its words: its author is the kind of field. */
+export const FIELD_PAGE = {
+  address: 'https://fields.example/t/flour',
+  html: thread(FIELD_SCRIPT, Object.entries(FIELDS).map(([name, field], i) => `<div class="reply" id="answer-${i}"><a class="author" href="/u/person-${i}">${name}</a> <a href="#answer-${i}"><time datetime="2026-11-03T09:14:00Z">3 Nov</time></a><div class="body"><p>${PUBLIC_WORDS}</p>${field}</div></div>`).join('\n')),
+  authors: Object.keys(FIELDS)
+};
+/** A page that can be changed as a whole, like the window of an old editor. */
+export const DESIGN_PAGE = { address: 'https://design.example/t/flour', html: thread('<script>document.designMode = "on"</script>', THREAD.replaceAll('<p>', '<p>DRAFT ')) };
+
 /**
  * @typedef {object} OpenPage   somebody can write on it, but what comes in was written by others
  * @property {string} name

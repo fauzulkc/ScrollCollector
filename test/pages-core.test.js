@@ -38,6 +38,11 @@ describe('the words of a post are those a person sees', () => {
     ['an emoji that is a picture is a character, a photo is not', 'Soup <img alt="🍲"> today<img alt="A bowl of soup">', 'Soup 🍲 today'],
     ['words for screen readers are not doubled', '<span aria-hidden="true">#soup</span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden">hashtag soup</span>', '#soup'],
     ['nor are those that are hidden', 'Soup<span style="display: none"> salad</span><span hidden> bread</span>', 'Soup'],
+    ['of a box that is folded up there is only its headline', 'Soup<details><summary>How?</summary>With salt<p>and pepper</p><summary>and time</summary></details>', 'Soup\nHow?'],
+    ['and everything when it is open', 'Soup<details open><summary>How?</summary>With salt<p>and pepper</p></details>', 'Soup\nHow?\nWith salt\n\nand pepper'],
+    ['nothing is read that is transparent', 'Soup<p style="opacity: 0">salad <b>and bread</b></p>', 'Soup'],
+    ['or cut out of the page', `Soup${['inset(50%)', 'inset(0px 100% 0px 0px)', 'inset(60% 0px 40%)', 'circle(0px)', 'polygon(0px 0px, 0px 0px, 0px 0px)'].map((shape) => `<p style="clip-path: ${shape}">salad</p>`).join('')}<p style="position: absolute; clip: rect(1px, 1px, 1px, 1px)">bread</p>`, 'Soup'],
+    ['but what only has another shape is', '<p style="clip-path: inset(10% 20px round 4px)">Soup</p><p style="clip-path: polygon(0px 0px, 100% 0px, 50% 100%)">salad</p><p style="clip: rect(1px, 1px, 1px, 1px); left: -9999px">bread</p>', 'Soup\n\nsalad\n\nbread'],
     ['buttons and counters are not text', 'Soup<button>Like</button><div role="button">12 replies</div><svg><title>Share</title></svg>', 'Soup'],
     ['but a card with a headline is, although it can be pressed', '<div role="button"><h3>Soup</h3><p>With rye bread</p></div>', 'Soup\n\nWith rye bread'],
     ['nor is "see more"', 'Soup<span>…see more</span><a>Show less</a><a>(more)</a><p>Read more recipes</p>', 'Soup\n\nRead more recipes']
@@ -290,6 +295,57 @@ describe('when a post is sent', () => {
     expect(sent()).toEqual(['one']);
     scrollTo(second);
     await wait(1000);
+    expect(sent()).toEqual(['one', 'two']);
+  });
+
+  test('once it can be seen, when the page lets it appear slowly', async () => {
+    const [whole, half] = [add('one'), add('two <i style="opacity: 0">and all that follows a moment later</i>')];
+    whole.style.opacity = '0';
+    watch(site);
+    scrollTo(whole, half);
+    await wait(3000);
+    expect(sent()).toEqual(['two']);
+    whole.style.opacity = '0.2';
+    half.querySelector('i').style.opacity = '0.2';
+    await wait(5000);
+    expect(sent()).toEqual(['two', 'one', 'two and all that follows a moment later']);
+    await wait(60_000);
+    expect(sent()).toHaveLength(3);
+  });
+
+  test('one that stays transparent is looked at every eight seconds, and not at all when it is out of the window', async () => {
+    const post = add('one <i style="opacity: 0">and more</i>');
+    const read = vi.fn(site.read);
+    watch({ ...site, read });
+    scrollTo(post);
+    await wait(15_000);
+    read.mockClear();
+    await wait(80_000);
+    expect(read).toHaveBeenCalledTimes(10);
+    inWindow.clear();
+    await wait(10_000);
+    read.mockClear();
+    await wait(80_000);
+    expect(read).not.toHaveBeenCalled();
+    scrollTo(post);
+    await wait(1000);
+    expect(read).toHaveBeenCalled();
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('and when its words can be seen only while the mouse is over it, or a key has moved there', async () => {
+    const posts = [add('one'), add('two'), add('three')];
+    const words = posts.map((post) => post.querySelector('p'));
+    for (const part of words) part.style.opacity = '0';
+    watch(site);
+    scrollTo(...posts);
+    await wait(61_000);
+    for (const [i, type] of ['pointerover', 'focusin'].entries()) {
+      words[i].style.opacity = '1';
+      words[i].dispatchEvent(new Event(type, { bubbles: true }));
+      await wait(1000);
+      words[i].style.opacity = '0';
+    }
     expect(sent()).toEqual(['one', 'two']);
   });
 

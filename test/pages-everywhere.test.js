@@ -64,6 +64,15 @@ describe('the posts of a page, each with its own address and author, and nothing
     expect(shown(postsIn())).toEqual(posts);
   });
 
+  test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s: they are found while the whole page is still transparent, and read once it can be seen', (name) => {
+    const posts = openFixture(name);
+    document.body.style.opacity = '0';
+    const found = everywhere.find(document.documentElement);
+    expect(shown(readAll(found))).toEqual([]);
+    document.body.style.opacity = '';
+    expect(shown(readAll(found))).toEqual(posts);
+  });
+
   test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s: also when they come one after the other', async (name) => {
     const posts = openFixture(name);
     const cards = inOrder(everywhere.find(document.documentElement));
@@ -364,11 +373,12 @@ describe('what is on a page beside its posts', () => {
     expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben']);
   });
 
-  test.each(['preview', 'wikiPreview', 'Composer_preview__3fa'])('what a page calls "%s", where somebody writes', (name) => {
+  test.each(['preview', 'wikiPreview', 'Composer_preview__3fa'])('what a page calls "%s", where somebody writes', async (name) => {
     const thread = `${replyOf({ author: 'ada', text: 'Who has the key?' })}${replyOf({ author: 'ben', text: 'I do.' })}`;
     const preview = `<div class="${name}">${replyOf({ author: 'me', text: 'DRAFT of an answer' })}</div>`;
     open('https://board.example/t/7', `<main><h1>Gates</h1><div>${thread}</div>${preview}<textarea></textarea></main>`);
     expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben']);
+    await startReader();
     open('https://board.example/t/8', `<main><h1>Gates</h1><div>${thread}</div>${preview}</main>`);
     expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben', 'me']);
   });
