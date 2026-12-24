@@ -416,6 +416,52 @@ describe('a discussion, whatever it calls itself', () => {
   });
 });
 
+describe('the page of a post that has a title', () => {
+  const comment = (/** @type {string} */ author) => `<li class="answer"><article><div><a class="person" href="/u/${author}">${author}</a> <span class="moment-time">1 hour ago</span></div><div class="content"><p>${author} would never open that gate. ${PARAGRAPH}</p></div></article></li>`;
+  const page = (/** @type {string} */ link, /** @type {string} */ box) => `<head><title>Which gate is yours? - Gate Chatter</title></head><main><div class="post"><div class="post-listing"><article>
+    <h1><a href="${link}">Which gate is yours?</a></h1><div><a class="person" href="/u/ada">ada</a> to <a href="/c/gates">Gates</a> · <time>17 hours ago</time></div></article></div>
+    <div class="alert">You must <a href="/login">log in</a> or <a href="/signup">register</a> to comment.</div><ul class="${box}">${comment('ben')}${comment('cleo')}</ul></div></main>`;
+
+  test.each([
+    ['a picture', '/pictures/image/9682066f.png', 'comments'],
+    ['another site', 'https://gates.example/stories/12', 'comments'],
+    ['a picture, and no box is named after the comments', '/pictures/image/9682066f.png', 'list'],
+    ['another site, and no box is named after the comments', 'https://gates.example/stories/12', 'list']
+  ])('has the address of the page and only its own words, where the title leads to %s', (_, link, box) => {
+    open('https://chatter.example/post/63652586', page(link, box));
+    expect(postsIn()).toMatchObject([{ url: 'https://chatter.example/post/63652586', author: 'ada', text: 'Which gate is yours?' }]);
+  });
+});
+
+describe('what stands around the words of a post', () => {
+  const status = (/** @type {number} */ number, /** @type {string} */ author, /** @type {string} */ html, above = '') => `<article class="status">${above}<header><a href="/@${author}"><strong>${author}</strong></a> <a href="/@${author}/${number}"><time datetime="2026-11-02">2 Nov</time></a><div class="badge"><span>Pinned</span></div></header><div class="content">${html}</div></article>`;
+
+  test('who has passed it on, a badge, and what kind of picture it shows', () => {
+    const boosted = '<div class="prepend"><span><a href="/@dora"><bdi>dora</bdi></a> boosted <time datetime="2026-11-03">1h</time></span></div>';
+    open('https://pond.example/@dora', `<main>${status(1, 'ada', '<p>The gate is open.</p><div class="gallery"><div class="gallery__badges"><span>GIF</span></div></div>', boosted)}${status(2, 'dora', `<p>${PARAGRAPH}</p>`)}</main>`);
+    expect(postsIn()).toMatchObject([
+      { author: 'ada', url: 'https://pond.example/@ada/1', text: 'The gate is open.' },
+      { author: 'dora', url: 'https://pond.example/@dora/2', text: PARAGRAPH }
+    ]);
+  });
+
+  test('a post that is only a link has the words of the link, and one that is only an address has none', () => {
+    open('https://pond.example/@dora', `<main>${status(1, 'ada', '<p><a href="https://gates.example/stories/12">The gate opens for the first time in years</a></p>')}${status(2, 'dora', '<p><a href="https://gates.example/stories/12">https://gates.example/stories/12</a></p>')}${status(3, 'ben', '<p>Who has the key?</p>')}</main>`);
+    expect(postsIn().map(({ author, text }) => ({ author, text }))).toEqual([{ author: 'ada', text: 'The gate opens for the first time in years' }, { author: 'ben', text: 'Who has the key?' }]);
+  });
+});
+
+test.each([
+  ['Dec 11, 2026 - ', 'The gate opens for the first time'],
+  ['2026年12月11日 » ', '科技爱好者周刊：大门第一次打开了'],
+  ['11.12.2026: ', 'Das Tor geht zum ersten Mal auf']
+])('a list that begins every line with a date like "%s" is a list of stories', (date, title) => {
+  open('https://gates.example/', `<main><article class="entry"><h2><a href="/stories/9">The newest story of all of them</a></h2><p>${PARAGRAPH}</p></article><div class="older"><h3>Older</h3><ul>${[1, 2, 3].map((number) => `<li><span>${date}</span><a href="/stories/${number}">${title} ${number}</a></li>`).join('')}</ul></div></main>`);
+  const [newest, ...older] = postsIn();
+  expect(newest).toMatchObject({ url: 'https://gates.example/stories/9', text: `The newest story of all of them\n\n${PARAGRAPH}` });
+  expect(older.map(({ url }) => url)).toEqual([1, 2, 3].map((number) => `https://gates.example/stories/${number}`));
+});
+
 describe('Flarum, where the author and the date of a post stand in a list', () => {
   test('every answer is read, however short', () => {
     const posts = openFixture('forum-flarum');

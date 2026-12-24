@@ -172,6 +172,24 @@ export const EVERYWHERE = [
     ]
   },
   {
+    file: 'forum-punbb.html',
+    address: 'https://bbs.creak.example/viewtopic.php?id=77',
+    posts: [
+      post('https://bbs.creak.example/viewtopic.php?pid=501#p501', 'noor', '', 'Ours sings one low note at sunrise, and nobody has touched it.\n\nDoes wood do that?'),
+      post('https://bbs.creak.example/viewtopic.php?pid=502#p502', 'tomas', '', 'Sunrise warms one side first.'),
+      post('https://bbs.creak.example/viewtopic.php?pid=503#p503', 'ilse', '', 'tomas wrote:\n\nSunrise warms one side first.\n\nAnd the hinge is steel, which moves more than the wood does.')
+    ]
+  },
+  {
+    // Every card is there twice: for narrow windows and for wide ones.
+    file: 'lemmy.html',
+    address: 'https://gatechatter.example/',
+    posts: [
+      post('https://gatechatter.example/post/6301', 'Noor Hale', 'https://gatechatter.example/u/noor', 'Old hinges, new paint'),
+      post('https://gatechatter.example/post/6288', 'Tomas Reed', 'https://gatechatter.example/u/tomas@other.example', 'Who still counts the visitors by hand?')
+    ]
+  },
+  {
     file: 'microblog.html',
     address: 'https://pond.example/profile/ada.example',
     posts: [
