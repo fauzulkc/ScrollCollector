@@ -212,6 +212,19 @@ test('a prompt in another language says that the model reads English best, an En
   await expect(panel.getByText(/of your 12 posts match/)).toBeVisible();
 });
 
+test('words such as “but not” get a hint that leads to the ignore lists, and the draft is still there afterwards', async ({ open }) => {
+  const panel = await open();
+  await newPrompt(panel).fill('remote jobs but not in sales');
+  await expect(panel.getByText('The model also looks for what comes after “but not”. To keep something out, use the ignore lists in Settings.')).toBeVisible();
+  await panel.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'ignore lists in Settings' })).toBeFocused();
+  await panel.keyboard.press('Enter');
+  await expect(panel.getByRole('tab', { name: 'Settings', selected: true })).toBeFocused();
+  await expect(panel.getByRole('heading', { name: 'Ignored' })).toBeVisible();
+  await panel.getByRole('tab', { name: 'Prompts' }).click();
+  await expect(newPrompt(panel)).toHaveValue('remote jobs but not in sales');
+});
+
 test('with 10,000 posts the numbers are there within 150 ms after the answer of the model', async ({ open }) => {
   const panel = await open({ prompts: ['gardening', 'open source databases', 'climate policy', 'marathon training', 'jazz concerts'].map((text) => ({ id: text, text })), posts: [...manyPosts(9_950), ...matches(DESIGN, 50)] });
   const times = [];
@@ -236,16 +249,17 @@ test('the first start and the Prompts page fit and can be read from 320 to 1400 
   await checkLooks(panel, 15);
 
   await extension.change(panel, { type: 'set', name: 'hasStarted', value: true },
-    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60), text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }].map((prompt) => ({ type: 'add-prompt', prompt })),
+    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60), text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }, { id: 'foreign', text: 'einfache Rezepte für die ganze Familie' }, { id: 'garden', text: 'Tipps für den Garten' }].map((prompt) => ({ type: 'add-prompt', prompt })),
     { type: 'edit-prompt', id: 'edited', enabled: false });
   await seed(panel, [...manyPosts(20), ...matches(DESIGN, 14), ...possible(DESIGN, 9)]);
   await panel.getByRole('tab', { name: 'Prompts' }).click();
   await newPrompt(panel).fill(DESIGN.toUpperCase());
   await panel.getByRole('button', { name: 'Add prompt' }).click();
   await expect(panel.locator('.prompt-refusal').first()).toHaveText('You already have a prompt with these words.');
-  await panel.getByRole('button', { name: /^Edit “Pneumono/ }).click();
+  for (const words of ['Pneumono', 'news about visas', 'Tipps']) await panel.getByRole('button', { name: new RegExp(`^Edit “${words}`) }).click();
   await expect(panel.getByText('14 of your 43 posts match, 9 more possibly')).toBeVisible();
-  await checkLooks(panel, 35);
+  for (const words of [/^The model also looks for what comes after “but not”/, /^The model on your computer reads English best/, /^The model reads English best/]) await expect(panel.getByText(words)).toBeVisible();
+  await checkLooks(panel, 50);
 });
 
 /**

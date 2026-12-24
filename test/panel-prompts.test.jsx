@@ -196,6 +196,26 @@ describe('words in another language', () => {
   });
 });
 
+describe('words that are meant to keep something out', () => {
+  it('have a hint that names them and leads to the ignore lists', async () => {
+    const { shown } = await start({ posts: repeated('robots', 2) });
+    type(box(), 'robots but not in hospitals');
+    await seen(() => expect(text('.prompt-preview')).toContain('The model also looks for what comes after “but not”. To keep something out, use the ignore lists in Settings.'));
+    button('ignore lists in Settings').click();
+    expect(shown).toEqual(['settings']);
+    expect(box().value).toBe('robots but not in hospitals');
+    type(box(), 'robots');
+    await seen(() => expect(text('.prompt-preview')).not.toContain('Settings'));
+  });
+
+  it('have none in another language, where they can mean something else', async () => {
+    await start();
+    type(box(), 'suppen no porto');
+    await seen(() => expect(text('.prompt-preview')).toContain('reads English best'));
+    expect(text('.prompt-preview')).not.toContain('Settings');
+  });
+});
+
 it('every number is the length of a list on the Posts page', async () => {
   const { store } = await start({
     posts: [...repeated('robots', 6), ...repeated('nearly robots', 4), ...repeated('gardens', 5), ...repeated('robots and gardens', 2), ...repeated('music', 3)],

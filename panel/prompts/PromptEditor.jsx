@@ -6,6 +6,7 @@ import { RefusedChange } from '../../lib/settings/changes.js';
 import { MAXIMUM_NAME_LENGTH } from '../../lib/settings/settings.js';
 import { Button } from '../ui.jsx';
 import { EMPTY } from './drafts.js';
+import { exclusionIn } from './exclusions.js';
 import { findsOf } from './finds.js';
 import { fieldId } from './focus.js';
 import { useIsForeign } from './language.js';
@@ -44,8 +45,9 @@ export function PromptField({ text, onText, refusal, ...rest }) {
  * @param {(draft: Draft) => void} props.keep
  * @param {() => void} props.close
  * @param {() => void} props.reopen   with this draft
+ * @param {import('../App.jsx').PageProps['show']} props.show
  */
-export function PromptEditor({ store, id, prompt, draft, keep, close, reopen }) {
+export function PromptEditor({ store, id, prompt, draft, keep, close, reopen, show }) {
   const [refusal, setRefusal] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const { name, text } = draft;
@@ -90,7 +92,7 @@ export function PromptEditor({ store, id, prompt, draft, keep, close, reopen }) 
       <PromptField id={fieldId(id)} rows={prompt ? 3 : 1} text={text} placeholder="For example: remote jobs for designers" readOnly={isSaving} refusal={refusal} onText={(words) => write({ text: words })} />
       {(prompt || isChanged) && (
         <>
-          <Preview store={store} id={prompt?.id} text={refusal ? '' : text} />
+          <Preview store={store} id={prompt?.id} text={refusal ? '' : text} show={show} />
           <label>
             Name (optional)
             <input class="field" value={name} maxLength={MAXIMUM_NAME_LENGTH} readOnly={isSaving} placeholder="Shown instead of the words" autocomplete="off" onInput={(event) => write({ name: event.currentTarget.value })} />
@@ -106,12 +108,13 @@ export function PromptEditor({ store, id, prompt, draft, keep, close, reopen }) 
   );
 }
 
-/** What the words would find, said while they are written. @param {{ store: Store, id: string|undefined, text: string }} props */
-function Preview({ store, id, text }) {
+/** What the words would find, said while they are written. @param {{ store: Store, id: string|undefined, text: string, show: import('../App.jsx').PageProps['show'] }} props */
+function Preview({ store, id, text, show }) {
   const { posts, study } = store;
   const answer = useReading(store, text);
   const reading = answer === 'failed' ? undefined : answer;
   const isForeign = useIsForeign(store, reading);
+  const exclusion = reading && !isForeign ? exclusionIn(reading.text) : '';
   const finds = useMemo(() => {
     if (!reading) return;
     try {
@@ -138,6 +141,7 @@ function Preview({ store, id, text }) {
       <div role="status" aria-atomic="false">
         <p class="prompt-found">{found}</p>
         {isForeign && <p>The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.</p>}
+        {exclusion && <p class="quiet">The model also looks for what comes after “{exclusion}”. To keep something out, use the <button type="button" class="prompt-link" onClick={() => show('settings')}>ignore lists in Settings</button>.</p>}
       </div>
       <ol class="prompt-examples" aria-label="The strongest of them">
         {strongest.map((position) => <li key={posts[position].row}>{posts[position].text}</li>)}
