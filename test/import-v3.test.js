@@ -67,6 +67,12 @@ describe('settings', () => {
     expect(from(withTags(older, invented)).prompts).toEqual([{ id: 't1782000000000', name: 'Sailing', text: 'Sailing', enabled: true, collects: false, colour: 0 }]);
   });
 
+  it('switch a prompt off whose name was ignored: its posts were hidden and not collected', () => {
+    const { prompts, ignored } = from({ ignoredTags: ['crypto', 'Health', 7, null], ...withTopic('Health', { prompt: 'sleep' }) });
+    expect([prompts, ignored.topics]).toEqual([[{ id: 't1', name: 'Health', text: 'sleep', enabled: false, collects: false, colour: 0 }], ['t1']]);
+    expect(from({ ignoredTags: ['crypto'], ...withTags(tagV3('Crypto'), tagV3('Trams')) }).prompts.map(({ name, enabled }) => [name, enabled])).toEqual([['Crypto', false], ['Trams', true]]);
+  });
+
   it('hide the topics that were switched off or taken out', () => {
     expect(from(withTopic('Sports', { isEnabled: false })).hiddenTopics).toEqual(['t17']);
     expect(from(without('Weather')).hiddenTopics).toEqual(['t5']);
