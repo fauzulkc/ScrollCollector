@@ -1,0 +1,15 @@
+/**
+ * The service worker. Chrome starts it for an event and stops it after half a minute without one, so every listener
+ * is added here, at once, and everything the worker needs is opened again by app.start().
+ */
+import { createApp } from './app.js';
+
+const app = createApp();
+
+chrome.runtime.onMessage.addListener(app.onMessage);
+chrome.runtime.onInstalled.addListener(() => app.pages.reachOpenTabs());
+chrome.permissions.onAdded.addListener(() => app.pages.accessChanged());
+chrome.permissions.onRemoved.addListener(() => app.pages.accessChanged());
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+app.start();

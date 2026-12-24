@@ -10,7 +10,7 @@ date, never written over.
 | **ENG-1** · lenses data model | DEC-6 | **shipped in 0.11.0** (tag `v0.11.0`, origin/main `dad4faa`): merged leg 842/842 unit, 42/42 e2e (🧭 CEO's run) |
 | **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | trial built: `0ea9017` + `b13a446` on `feat/image-previews`, synced to `D:\code\ScrollCollector-previews-dev`; M1/M2 await the owner's feed |
 | **ENG-3** · meet the System 1 tag gates honestly | DEC-9 | parked 2026-10-11: probe + pre-registered genre cues failed; gates stay red (see Record) |
-| **ENG-4** · the best on-device model for matching prompts | DEC-3, DEC-6 | model chosen on `eval/sets/dev` 2026-12-24 (LEAF-mt); rule amended while the exam was sealed; exam result below |
+| **ENG-4** · the best on-device model for matching prompts | DEC-3, DEC-6 | model chosen on `eval/sets/dev` 2026-12-24 (LEAF-mt); exam passed 2026-12-24: **adopted**, topic layer adopted |
 
 ---
 
@@ -494,3 +494,45 @@ have kept the old model whatever the exam said. It is replaced, by the 🧭 CEO 
   many posts labelled.
 - Reported whatever the result: every number `eval/matching/compare.mjs` prints. One run; no change of model, line or
   layer afterwards.
+
+### EXAM (2026-12-24 14:17 +0600, commit 396af05, one run): model adopted, topic layer adopted
+325 unlabelled pairs judged by two blind readers, agreement 99.1 %: 11 `yes`, 11 `borderline` (`eval/sets/exam/judged.jsonl`).
+
+```
+exam: 46 prompts, 785 posts, 374 wanted pairs
+
+mean average precision      0.11.0      now   prompts
+all prompts                  0.444     0.537      45
+English prompts              0.466     0.564      41
+other languages              0.212     0.257       4
+at most 4 words              0.437     0.521      18
+more than 4 words            0.448     0.547      27
+
+all pairs together        precision   recall   wrong of 100 unwanted
+0.11.0 strict                0.369     0.297     0.534
+0.11.0 balanced              0.339     0.366     0.750
+0.11.0 lenient               0.289     0.452     1.168
+now fewer, match             0.643     0.313     0.183
+now fewer, possible          0.330     0.642     1.370
+now balanced, match          0.513     0.433     0.432
+now balanced, possible       0.225     0.733     2.645
+now more, match              0.340     0.578     1.179
+now more, possible           0.111     0.829     6.995
+
+precision where 0.11.0 balanced finds 37% of the wanted posts: 0.11.0 0.342, now 0.561
+recall at 90% precision: 0.11.0 0.000, now 0.000
+recall at 70% precision: 0.11.0 0.000, now 0.000
+recall at 50% precision: 0.11.0 0.013, now 0.417
+topics 0.11.0: 46% of posts get one, a reader accepts 47.5% of them
+topics now: 69% of posts get one, a reader accepts 83.2% of them
+```
+
+| rule | needed | result |
+|---|---|---|
+| (a) mean average precision, all prompts | +0.03 | +0.093 |
+| (b) precision at the recall of 0.11.0's default | +0.10 | +0.219 |
+| (c) default line: precision not lower, recall at most 0.05 lower | 0.339, 0.316 | 0.513, 0.433 |
+| topic layer: labels a reader accepts, at no lower coverage | +10 points, 46 % | +35.7 points, 69 % |
+
+What it does not show: the posts are invented, few prompts are not English, and no post is longer than about 1,100
+characters. No surface of the product quotes these numbers (DEC-9).
