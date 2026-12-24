@@ -105,13 +105,20 @@ const labelsIn = (part) => Array.from(part?.querySelectorAll(LABEL) ?? [], (labe
 const isMarkedPrivate = (card) => labelsIn(card).some((label) => PRIVATE.test(label)) || card.querySelector('.octicon-lock') !== null;
 
 /** What the head of a page says about its repository, '' when it says nothing. @param {'nwo'|'public'} what   nwo is its name with its owner */
-const headSays = (what) => document.querySelector(`meta[name="octolytics-dimension-repository_${what}"]`)?.getAttribute('content') ?? '';
+const headSays = (what) => document.head.querySelector(`meta[name="octolytics-dimension-repository_${what}"]`)?.getAttribute('content') ?? '';
+
+/** Whether the head of the page says that everybody can read the repository of a post. @param {import('../../lib/identity.js').Identity} identity */
+function isSaidToBePublic(identity) {
+  const { owner, name } = namesOf(identity);
+  return headSays('public') === 'true' && headSays('nwo').toLowerCase() === `${owner}/${name}`.toLowerCase();
+}
 
 /** Whether the page belongs to a repository that not everybody can read: its head says so, or a label beside its name. @param {Location} page */
 function isPrivate(page) {
   if (headSays('public') === 'false') return true;
-  const repository = page.pathname.split('/', 3).join('/').toLowerCase();
-  const isNamedIn = (/** @type {Element|null} */ part) => Array.from(part?.querySelectorAll('a') ?? []).some((link) => link.pathname.toLowerCase() === repository);
+  const repository = identityOfUrl(page.origin + page.pathname.split('/', 3).join('/'));
+  if (!repository || isSaidToBePublic(repository)) return false;
+  const isNamedIn = (/** @type {Element|null} */ part) => Array.from(part?.querySelectorAll('a') ?? []).some((link) => identityOfUrl(link.href)?.key === repository.key);
   return Array.from(document.querySelectorAll(LABEL)).some((label) => PRIVATE.test(label.textContent?.trim() ?? '') && isNamedIn(label.parentElement));
 }
 
@@ -121,7 +128,5 @@ function isPrivate(page) {
  * @param {import('../../lib/identity.js').Identity} identity
  */
 function canBeReadByAll(identity) {
-  const { owner, name } = namesOf(identity);
-  if (headSays('public') === 'true' && headSays('nwo').toLowerCase() === `${owner}/${name}`.toLowerCase()) return true;
-  return document.querySelector('body.logged-in, meta[name="user-login"]:not([content=""])') === null;
+  return isSaidToBePublic(identity) || (!document.body.matches('.logged-in') && document.head.querySelector('meta[name="user-login"]:not([content=""])') === null);
 }

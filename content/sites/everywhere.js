@@ -11,6 +11,7 @@ import { cleanUrl, identityOfPage, identityOfText } from '../../lib/identity.js'
 import { isWithin, normalizeHost } from '../../lib/sites.js';
 import { foldText, shorten } from '../../lib/text.js';
 import { fieldsInSight, hasEditor, holds, isClosed, isTyped, plainTextOf } from '../closed.js';
+import { isPrivateAddress, isPrivateCard, isPrivatePage } from '../private.js';
 import { NOT_TEXT, isInLine, isShown, textOf } from '../text.js';
 
 /** @typedef {import('../site.js').PostParts} PostParts */
@@ -75,8 +76,8 @@ const LIST = 'html, body, main, ul, ol, dl, table, tbody, [role="main"], [role="
 const OTHER_PAGES = [
   /^\/?$/,
   PROFILE,
-  // pages for one person alone
-  /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:(?:log|sign)-?(?:in|up|out)|register|join|(?:my-?)?accounts?|settings|preferences|dashboard|inbox|checkout|cart|basket|orders|billing|subscribe|newsletters?|donate|search)(?:\/|$)/i,
+  // forms, and the results of a search
+  /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:(?:log|sign)-?(?:in|up|out)|register|join|dashboard|subscribe|newsletters?|donate|search)(?:\/|$)/i,
   // lists: of a topic, of a board, of a day
   /^\/categor(?:y|ies)\//i,
   /\/(?:(?:hash)?tag(?:s|ged)?|categor(?:y|ies)|feeds?)\/[^/]+\/?$/i,
@@ -143,10 +144,12 @@ export const everywhere = {
 
   read(post) {
     look = newLook();
+    if (isPrivatePage() || isPrivateCard(post, (part) => belongsTo(part, post))) return null;
     const kind = kinds.get(post);
     if (kind === 'article') return post === page.article?.element ? readArticle(post) : null;
     if (!kind || (page.article && (page.article.title || kind === 'story'))) return null;
     const title = kind === 'story' ? titleOf(post) : null;
+    if (title && isOnThisSite(title.address) && isPrivateAddress(title.address)) return null;
     return title ? readStory(post, title) : readReply(post);
   }
 };
@@ -162,7 +165,6 @@ function newLook() {
     titles: /** @type {Map<Element, Title|null>} */ (new Map()),
     signed: /** @type {Map<Element, boolean>} */ (new Map()),
     outside: /** @type {Map<Element, boolean>} */ (new Map()),
-    typed: /** @type {Map<Element, boolean>} */ (new Map()),
     fields: /** @type {Element[]|null} */ (null)
   };
 }
@@ -264,7 +266,8 @@ function titleAt(element) {
   const isMarked = isHeading || element.matches(MARKED_TITLE);
   if (!isMarked && !(saysWhatItIs(element) && standsAlone(element, 1))) return null;
   const address = cleanUrl((isHeading ? linkOf(element) : /** @type {HTMLAnchorElement} */ (element))?.href ?? '');
-  return isStoryAddress(address) ? { element, address, isMarked } : null;
+  // The title of a draft shows where the story beside it ends.
+  return isStoryAddress(address) || (isMarked && address && isPrivateAddress(address)) ? { element, address, isMarked } : null;
 }
 
 /** Whether the text of a link is more than a name, a date, an address or "Read the full article". @param {Element} link */
@@ -331,7 +334,7 @@ function isStoryAddress(address) {
 /** @param {string} address of this site */
 function isOtherPage(address) {
   const { pathname } = new URL(address);
-  return OTHER_PAGES.some((pattern) => pattern.test(pathname));
+  return isPrivateAddress(address) || OTHER_PAGES.some((pattern) => pattern.test(pathname));
 }
 
 /** The headline of a card. A link that follows an author is what this person wrote. @param {Element} card */
@@ -455,7 +458,7 @@ function articleIn(root) {
   const heading = titleOfPage(root);
   // Posts may have headings of their own.
   const title = heading && !postAround(heading) ? heading : null;
-  if (weight < LABEL || !(title || isPublished) || isPrivate()) return null;
+  if (weight < LABEL || !(title || isPublished) || isNoArticle()) return null;
   const body = bodyOf(root, weights);
   // The title stands above the text, or else the author does.
   let element = /** @type {Element|null} */ (body);
@@ -494,10 +497,10 @@ function paragraphsOf(body, weights) {
   return Array.from(body.children).reduce((sum, part) => sum + (part.matches('p') ? weights.get(part) ?? 0 : 0), 0);
 }
 
-/** Whether a page is for one person alone: it is their account, or it asks for a password. */
-function isPrivate() {
-  const isAccount = location.pathname !== '/' && isOtherPage(location.href);
-  return isAccount || Array.from(document.querySelectorAll('input[type="password"]')).some((field) => field.checkVisibility());
+/** Whether a page is something else than an article, whatever it holds: a list, a search, or one that asks for a password. */
+function isNoArticle() {
+  const isOther = location.pathname !== '/' && isOtherPage(location.href);
+  return isOther || Array.from(document.querySelectorAll('input[type="password"]')).some((field) => field.checkVisibility());
 }
 
 /** @param {Element} root */
@@ -602,7 +605,7 @@ function isOnThisSite(address) {
 /** The part itself, if it matches, and what is in it, but nothing that somebody is typing. @param {Element} part @param {string} selector */
 function within(part, selector) {
   const inside = Array.from(part.querySelectorAll(selector));
-  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !remembered(look.typed, element, () => isTyped(element)));
+  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !isTyped(element));
 }
 
 /** The links of a part that lead somewhere. @param {Element} part @param {string} [condition] */

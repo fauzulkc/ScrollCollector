@@ -29,6 +29,8 @@ const kinds = new WeakMap();
 let hasClosed = false;
 /** The editors of the page; one of them may have no field any more. @type {Set<WeakRef<Node>>} */
 const editors = new Set();
+/** Whether parts of the page are typed, as long as our own code runs: the page cannot change in that time. @type {Map<Element, boolean>|null} */
+let answers = null;
 
 /** @param {Node} part @param {Kind} kind */
 export function close(part, kind) {
@@ -37,10 +39,12 @@ export function close(part, kind) {
   if (before !== 'editor' && kind === 'editor') editors.add(new WeakRef(part));
   kinds.set(part, kind);
   hasClosed = true;
+  answers = null;
 }
 
 /** A post that comes in shows that a guess has reached too far: what holds the post is open again, the rest is not. @param {Node} post */
 export function openAround(post) {
+  answers = null;
   for (let around = /** @type {Node|null} */ (post); around; around = around.parentNode) {
     const kind = kinds.get(around);
     if (!kind || kind === 'editor') continue;
@@ -62,15 +66,30 @@ export function isInClosed(part) {
   return around !== null;
 }
 
-/** Whether an element is, or stands in, what somebody is typing or a copy of it. @param {Element} element */
+/**
+ * Whether an element is, or stands in, what somebody is typing or a copy of it. Parts of a post stand in the same boxes,
+ * and there are many ways to make a field, so each box is asked once.
+ * @param {Element} element
+ * @returns {boolean}
+ */
 export function isTyped(element) {
-  return element.closest(TYPED) !== null || isInClosed(element) || isEditable(getComputedStyle(element));
+  if (!answers) {
+    answers = new Map();
+    queueMicrotask(() => {
+      answers = null;
+    });
+  }
+  const known = answers.get(element);
+  if (known !== undefined) return known;
+  const answer = (element.parentElement !== null && isTyped(element.parentElement)) || isClosed(element) || element.matches(TYPED) || isEditable(getComputedStyle(element));
+  answers.set(element, answer);
+  return answer;
 }
 
-/** Whether somebody can write in an element, however the page has arranged that. @param {CSSStyleDeclaration} style */
+/** Whether somebody can write in an element, however the page has arranged that. isContentEditable knows only one of the ways. @param {CSSStyleDeclaration} style */
 export function isEditable(style) {
-  const modify = /** @type {any} */ (style).webkitUserModify;
-  return Boolean(modify) && modify !== 'read-only';
+  const modify = style.getPropertyValue('-webkit-user-modify');
+  return modify !== '' && modify !== 'read-only';
 }
 
 /** The fields for more than one line that a person can see. */
