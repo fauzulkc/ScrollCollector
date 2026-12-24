@@ -17,7 +17,10 @@ describe('what a prompt is about', () => {
     ['🔥 hot takes 🔥', 'hot takes'],
     ['• rust jobs', 'rust jobs'],
     ['2. rust jobs', 'rust jobs'],
-    ['ﬁnance and 𝗯𝗮𝗻𝗸𝘀', 'finance and banks']
+    ['ﬁnance and 𝗯𝗮𝗻𝗸𝘀', 'finance and banks'],
+    ['# rust jobs', 'rust jobs'],
+    ['#buildinpublic', 'buildinpublic'],
+    ['posts about #RemoteWork and #JavaScript', 'RemoteWork and JavaScript']
   ])('%j is about %j', (prompt, subject) => {
     expect(subjectOf(prompt)).toBe(subject);
   });
@@ -29,7 +32,7 @@ describe('what a prompt is about', () => {
 
   it.each([
     'show jumping', 'Get rich slowly', 'collecting stamps', 'content marketing', 'AI generated content', 'things to do in London', 'news on mortgage rates in Canada', 'posts where people share their salary',
-    'I, Robot', 'i am legend', 'U.S. politics', 'Dr. Who fans', '.NET', 'C++', 'C#', 'Node.js', '#buildinpublic', '100% remote', 'posts', 'বাগানে সবজি চাষের খবর'
+    'I, Robot', 'i am legend', 'U.S. politics', 'Dr. Who fans', '.NET', 'C++', 'C#', 'Node.js', '#1 bestsellers', '100% remote', 'posts', 'বাগানে সবজি চাষের খবর'
   ])('%j is a subject as it stands', (prompt) => {
     expect(subjectOf(prompt)).toBe(prompt);
   });
