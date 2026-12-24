@@ -46,7 +46,27 @@ describe('contacts in a text for a cloud service', () => {
     ['Call (212) 555-0123, 212.555.0123 or 1-800-555-0123.', 'Call [phone], [phone] or [phone].'],
     ['Call (212)555-0123 or 212 555 0123', 'Call [phone] or [phone]'],
     ['Contact 98765 43210 or 98765-43210', 'Contact [phone] or [phone]'],
-    ['Fale com (11) 91234-5678 ou 21 91234 5678', 'Fale com [phone] ou [phone]']
+    ['Fale com (11) 91234-5678 ou 21 91234 5678', 'Fale com [phone] ou [phone]'],
+    ['Call 01712345678, 07911123456 or 0612345678.', 'Call [phone], [phone] or [phone].'],
+    ['9876543210 or 2125550123? 12125550123!', '[phone] or [phone]? [phone]!'],
+    ['+8801712345678, 8801712345678 and 008801712345678', '[phone], [phone] and [phone]'],
+    ['061234567 and 049301234567', '[phone] and [phone]'],
+    ['The hotline 0800000000 is free', 'The hotline [phone] is free'],
+    ['Tel.0612345678, tel:0612345678, (0612345678), “0612345678”, *0612345678*, ☎️0612345678', 'Tel.[phone], tel:[phone], ([phone]), “[phone]”, *[phone]*, ☎️[phone]'],
+    ['Call 01712345678: 24 hours, or 01812345678... 5 of us', 'Call [phone]: 24 hours, or [phone]... 5 of us'],
+    ['01712345678/01812345678 or 9876543210,9876543211 or 01712345678-01812345678', '[phone] or [phone] or [phone]'],
+    ['+8801712345678/01812345678, +1 212 555 0123,2125550124', '[phone]/[phone], [phone],[phone]'],
+    ['https://wa.me/8801712345678 or https://api.whatsapp.com/send?phone=8801712345678&text=Hello', 'https://wa.me/[phone] or https://api.whatsapp.com/send?phone=[phone]&text=Hello'],
+    ['Mobile-01712345678, WhatsApp - 9876543210, TEL.-020 7946 0958, Mobile no -01712-345678, Ph:-9876543210', 'Mobile-[phone], WhatsApp - [phone], TEL.-[phone], Mobile no -[phone], Ph:-[phone]'],
+    ['91-9876543210 or 880-1712345678', '[phone] or [phone]'],
+    ['মোবাইল: ০১৭১২৩৪৫৬৭৮, মোবাইলঃ০১৭১২৩৪৫৬৭৮, মোবাইল-০১৭১২৩৪৫৬৭৮, +৮৮০১৭১২৩৪৫৬৭৮', 'মোবাইল: [phone], মোবাইলঃ[phone], মোবাইল-[phone], [phone]'],
+    ['০১৭১২-৩৪৫৬৭৮ বা ০১৭১২ ৩৪৫ ৬৭৮, ফোন-০১৭১২৩৪৫৬৭৮', '[phone] বা [phone], ফোন-[phone]'],
+    ['اتصل على ٠٥٠١٢٣٤٥٦٧ یا ۰۹۱۲۳۴۵۶۷۸۹', 'اتصل على [phone] یا [phone]'],
+    ['संपर्क करें ९८७६५४३२१०', 'संपर्क करें [phone]'],
+    ['โทร0812345678 หรือ โทร๐๘๑๒๓๔๕๖๗๘', 'โทร[phone] หรือ โทร[phone]'],
+    ['请拨打13812345678联系我，或电话010-12345678', '请拨打[phone]联系我，或电话[phone]'],
+    ['09012345678まで、01012345678로 연락', '[phone]まで、[phone]로 연락'],
+    ['𝟎𝟏𝟕𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖 and ０３１２３４５６７８', '[phone] and [phone]']
   ])('blanks them: %s', (text, blanked) => {
     expect(withoutContacts(text)).toBe(blanked);
   });
@@ -69,19 +89,33 @@ describe('contacts in a text for a cloud service', () => {
     'In 2023 300 teams and 45 000 people joined',
     'version 10.15.7, 192.168.0.1',
     'The silver ratio is 2.414 213 5623',
-    'Order 0123456789 and id 9876543210, ticket 450300 2024',
+    'Order 01234567 and id 98765432, ticket 450300 2024',
+    '20241205, 05122024, 123456789 and 12345678901234',
+    'More than 8000000000 people, 1000000000 views and 2500000000000 stars',
+    '$1234567890, €0123456789, ₹9876543210, ৳১২৩৪৫৬৭৮৯০ and 1234567890€',
+    '1234567890.50, 1234567890,50 and 0123456789:30',
+    'Pi is 3.1415926535 or 3,1415926535, and 0.0123456789',
+    'a0123456789, 0123456789abcdef, id_9876543210, post-9876543210, #0123456789 and v2=1234567890',
+    '550e8400-e29b-41d4-a716-446655440123',
     'ISBN 978-3-16-148410-0 and 0-306-40615-2',
+    'ISBN 9783161484100, 9791034567890, ISBN 0306406152 and ISBN-10: 0306406152, ISBN-13: 978-0306406157',
     'arXiv 2401.12345 and 1706.03762',
     '100-150-200-250 and 10 20 30 40 50',
     'https://example.com/2024-05-12-10-15-30/post-0123-4567-8901',
-    'urn:li:activity:7123456789012345678'
+    'https://example.com/1734567890/a-title-1734567890123?time=1734567890&page_0123456789#0123456789',
+    'https://example.com/0123456789/9876543210,9876543210-0123456789',
+    'https://example.com/new-mobile-1734567890 and https://example.com/mobile-1734567890',
+    'urn:li:activity:7123456789012345678',
+    '২০২৪ সালে ১,২৩,৪৫,৬৭,৮৯০ টাকা, ৩.১৪১৫৯২৬৫৩৫ এবং ১২৩৪৫৬৭৮',
+    '০১-০৩-২০২৪, ০১.০৩.২০২৪ ১০:৩০, ২০১৯-২০২৪ এবং ৫০০০০-৬০০০০ টাকা'
   ])('leaves prices, years, dates and counts alone: %s', (text) => {
     expect(withoutContacts(text)).toBe(text);
   });
 
   it('does not get lost in a long text of digits and signs', () => {
     const started = performance.now();
-    for (const part of ['a.', '0 ', '1-', '+1', '06.', '(212) ', '@a', "a'"]) withoutContacts(part.repeat(4000 / part.length));
+    const parts = ['a.', '0 ', '1-', '+1', '06.', '(212) ', '@a', "a'", '0', '9', '০', '0০', '01712345678,', '01712345678/', '0171234567-', '৯৮৭৬৫৪৩২১০,', 'wa.me/', 'mobile-'];
+    for (const part of parts) for (const end of ['', 'x']) withoutContacts(part.repeat(4000 / part.length) + end);
     expect(performance.now() - started).toBeLessThan(3000);
   });
 });

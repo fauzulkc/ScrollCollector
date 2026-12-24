@@ -129,6 +129,14 @@ describe('ignore lists', () => {
     expect(changed({ type: 'stop-ignoring', list: 'links', value: 'reddit' }, settings).ignored.links).toEqual([]);
   });
 
+  it('refuse a sign by itself as a word, but let go of one that an older version took', () => {
+    for (const value of ['#', '...', '!!!', '— —', '$', '\u200b']) expect(refusal({ type: 'ignore', list: 'words', value }), value).toBe('A word needs at least one letter, digit or emoji.');
+    for (const value of ['#ad', 'c++', '7', '½', 'চাকরি', '求人', '🎉', '❤', '❤️', '☎', '🇧🇩', '#️⃣', '👩‍💻']) expect(changed({ type: 'ignore', list: 'words', value }).ignored.words, value).toEqual([value]);
+    const settings = settingsWith({ ignored: { words: ['#', 'crypto'] } });
+    expect(settings.ignored.words).toEqual(['#', 'crypto']);
+    expect(changed({ type: 'stop-ignoring', list: 'words', value: '#' }, settings).ignored.words).toEqual(['crypto']);
+  });
+
   it('refuse what they could never find', () => {
     for (const list of IGNORE_LISTS) expect(refusal({ type: 'ignore', list, value: '  ' }), list).not.toBe('not refused');
     expect(refusal({ type: 'ignore', list: 'authors', value: '' })).toBe('There is nothing to ignore.');

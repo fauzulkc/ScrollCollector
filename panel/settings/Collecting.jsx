@@ -1,4 +1,4 @@
-/** Which posts are taken from a page that is read, and the topics that are put on them. */
+/** Which posts are taken from a page that is read, and the topic labels that are put on them. */
 import { TOPICS } from '../../lib/matching/topics.js';
 import { MAXIMUM_UNCOLLECTED, UNCOLLECTED_DAYS } from '../../lib/collection/limits.js';
 import { count } from '../format.js';
@@ -24,12 +24,12 @@ export function Collecting({ store }) {
 }
 
 /** @param {{ store: Store }} props */
-export function Topics({ store }) {
+export function TopicLabels({ store }) {
   const { hiddenTopics } = store.settings;
   return (
     <section class="settings-section">
-      <Fold level="h2" title="Topics" summary={`${TOPICS.length - hiddenTopics.length} of ${TOPICS.length} switched on`}>
-        <p class="quiet">Topics are labels. They never decide what is collected. To hide the posts of a topic, leave it on and ignore it above.</p>
+      <Fold level="h2" title="Topic labels" summary={`${TOPICS.length - hiddenTopics.length} of ${TOPICS.length} switched on`}>
+        <p class="quiet">They never decide what is collected. To hide the posts of a topic, leave its label on and add it to “Topics” under “Ignored”.</p>
         <ul class="topics">
           {TOPICS.map(({ id, name }) => (
             <li key={id}><Switch label={name} showLabel checked={!hiddenTopics.includes(id)} onChange={(shown) => store.change({ type: 'show-topic', topic: id, shown })} /></li>

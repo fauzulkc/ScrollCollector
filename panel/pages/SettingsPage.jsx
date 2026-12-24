@@ -1,7 +1,8 @@
 /** The Settings page: short sections, the important first. On a wide panel they stand in two columns. */
 import { useRef } from 'preact/hooks';
 import { About, Keyboard } from '../settings/About.jsx';
-import { Collecting, Topics } from '../settings/Collecting.jsx';
+import { Appearance } from '../settings/Appearance.jsx';
+import { Collecting, TopicLabels } from '../settings/Collecting.jsx';
 import { IgnoreLists } from '../settings/IgnoreLists.jsx';
 import { useFocusKeeper } from '../settings/parts.jsx';
 import { SecondOpinions } from '../settings/SecondOpinions.jsx';
@@ -18,11 +19,12 @@ export function SettingsPage({ store, isShown, show }) {
         <Sites store={store} />
         <Collecting store={store} />
         <IgnoreLists store={store} />
-        <Topics store={store} />
+        <TopicLabels store={store} />
       </div>
       <div>
         <SecondOpinions store={store} />
         <YourData store={store} isShown={isShown} show={show} />
+        <Appearance store={store} />
         <Keyboard />
         <About store={store} />
       </div>

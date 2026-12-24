@@ -1,5 +1,6 @@
 /** What a person typed into a box, the way it is stored, or the reason why it cannot be. Pure. */
 import { typedAddress } from '../../lib/identity.js';
+import { isWord, NO_WORD } from '../../lib/settings/changes.js';
 import { isSharedEnding, siteMeantBy } from '../../lib/sites.js';
 
 /** @typedef {{ value: string, problem?: undefined } | { value?: undefined, problem: string }} Entry */
@@ -23,7 +24,7 @@ export function readSite(text) {
 export function readWord(text) {
   if (!text) return { problem: 'Type a word or a phrase first.' };
   if (/[,;]/.test(text)) return { problem: 'Add one word or phrase at a time, without commas.' };
-  return { value: text };
+  return isWord(text) ? { value: text } : { problem: NO_WORD };
 }
 
 /** @param {string} text @returns {Entry} */

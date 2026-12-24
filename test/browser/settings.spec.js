@@ -1,6 +1,7 @@
 /** The Settings page in a real browser: what Chrome is asked for, the focus, the keyboard, sizes and colours. */
 import { expect, test as base } from '@playwright/test';
 import { TOPICS } from '../../lib/matching/topics.js';
+import { openAIAnswers, startMockService } from '../helpers/mock-services.js';
 import { startExtension } from './helpers/extension.js';
 import { manyPosts, seed } from './helpers/seed.js';
 
@@ -12,8 +13,10 @@ const LONG_HOST = 'a-very-long-name-that-somebody-really-has-given.to-their.foru
  * replaced: `chromeAsked` holds what a person would have been asked, and whether that was inside a click or a key press.
  */
 const test = base.extend({
-  extension: async ({}, use) => {
-    const extension = await startExtension();
+  /** Other pages Chrome lets the extension reach (helpers/extension.js). */
+  allow: [/** @type {string[]} */ ([]), { option: true }],
+  extension: async ({ allow }, use) => {
+    const extension = await startExtension({ allow });
     await use(extension);
     const { errors } = extension;
     await extension.stop();
@@ -152,6 +155,84 @@ test('a service is chosen with the keyboard, and its key is never seen again', a
   await expect(box).toBeFocused();
 });
 
+test.describe('with an invented service on this computer', () => {
+  test.use({ allow: ['http://127.0.0.1/*'] });
+
+  test('a test says once why it failed, and what worked before is forgotten', async ({ extension, panel }) => {
+    const service = await startMockService();
+    try {
+      await extension.change(panel, { type: 'set-second-opinion', value: { cloud: 'openai', perDay: 4, openai: { address: `${service.address}/v1`, model: 'small-model' } } });
+      const box = panel.getByRole('textbox', { name: 'OpenAI key' });
+      await box.fill(KEY);
+      await box.press('Enter');
+      const opinions = section(panel, 'Second opinions');
+      const tryOut = async (reply) => {
+        service.reply = () => reply;
+        await panel.getByRole('button', { name: 'Test OpenAI' }).click();
+      };
+      const refusals = async () => (await opinions.innerText()).split('OpenAI refused the key.').length - 1;
+
+      await tryOut(openAIAnswers('yes'));
+      await expect(opinions).toContainText('It works. OpenAI answered in');
+      await expect(opinions).toContainText('1 question asked today, tests included.');
+
+      await tryOut({ status: 401 });
+      await expect(opinions).toContainText('The last question was not answered. OpenAI refused the key. Enter a new one.');
+      await expect(opinions).toContainText('The test failed.');
+      await expect(opinions).not.toContainText('It works.');
+      expect(await refusals()).toBe(1);
+
+      await tryOut(openAIAnswers('no'));
+      await expect(opinions).toContainText('Ready. OpenAI is asked about new possible matches.');
+      await expect(opinions).toContainText('It works.');
+      expect(await refusals()).toBe(0);
+
+      // The last question of the day: only the result can say that it failed.
+      await tryOut({ status: 401 });
+      await expect(opinions).toContainText('Nothing more is sent today: the 4 questions are used up. Possible matches collected until tomorrow are not asked about later either.');
+      await expect(opinions).toContainText('4 questions asked today, tests included.');
+      expect(await refusals()).toBe(1);
+      expect(service.requests).toHaveLength(4);
+    } finally {
+      await service.close();
+    }
+  });
+});
+
+test('the colours are chosen here or in the header, and can follow the system again', async ({ panel }) => {
+  const colours = (chosen) => panel.getByRole('button', { name: `Colours: ${chosen}` });
+  const isDark = (dark) => expect(panel.locator('body')).toHaveCSS('background-color', dark ? 'rgb(9, 9, 11)' : 'rgb(250, 250, 250)');
+  await panel.emulateMedia({ colorScheme: 'dark' });
+  await isDark(true);
+
+  await colours('Like the system').press('Enter');
+  await expect(panel.getByRole('menuitemradio', { name: 'Like the system' })).toBeFocused();
+  await panel.keyboard.press('ArrowDown');
+  await panel.keyboard.press('Enter');
+  await expect(colours('Light')).toBeFocused();
+  await isDark(false);
+
+  await panel.getByRole('button', { name: 'Use dark colours' }).click();
+  await expect(colours('Dark')).toBeVisible();
+  await isDark(true);
+  await panel.emulateMedia({ colorScheme: 'light' });
+  await isDark(true); // chosen, whatever the system does
+
+  await colours('Dark').press('Space');
+  await expect(panel.getByRole('menuitemradio', { name: 'Dark' })).toBeChecked();
+  await panel.keyboard.press('Home');
+  await panel.keyboard.press('Enter');
+  await expect(colours('Like the system')).toBeFocused();
+  await isDark(false);
+  await panel.emulateMedia({ colorScheme: 'dark' });
+  await isDark(true);
+  await panel.reload();
+  await panel.emulateMedia({ colorScheme: 'light' });
+  await isDark(false);
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  await expect(colours('Like the system')).toBeVisible();
+});
+
 test('entries of the ignore lists are added and removed with the keyboard, and the focus stays there', async ({ extension, panel }) => {
   await fill(extension, panel);
   await panel.getByRole('button', { name: 'Words' }).press('Enter');
@@ -233,7 +314,7 @@ test('every control has a name, and those that remove something name it', async 
   expect(controls.match(/- switch "/g)?.length).toBeGreaterThan(35);
   for (const name of ['Remove example.com', 'Stop ignoring Omar Diaz', 'Stop ignoring conference', 'Stop ignoring medium.com', 'Stop ignoring Politics']) expect(controls).toContain(`button "${name}"`);
   const headings = await panel.locator('.settings').getByRole('heading', { level: 2 }).allTextContents();
-  expect(headings.map((heading) => heading.replace(/(Topics|Keyboard).*/, '$1'))).toEqual(['Sites', 'What is collected', 'Ignored', 'Topics', 'Second opinions', 'Your data', 'Keyboard', 'About']);
+  expect(headings.map((heading) => heading.replace(/(Topic labels|Keyboard).*/, '$1'))).toEqual(['Sites', 'What is collected', 'Ignored', 'Topic labels', 'Second opinions', 'Your data', 'Appearance', 'Keyboard', 'About']);
 });
 
 test('all text has a contrast of at least 4.5 to 1, in light and dark', async ({ extension, panel }) => {
