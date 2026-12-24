@@ -22,7 +22,8 @@ async function open({ width = 420, height = 800 }, changes, entries) {
   panel = await extension.openPanel();
   await extension.change(panel, STARTED, ...changes);
   if (entries.length) await seed(panel, entries);
-  await panel.getByRole('tab', { name: 'Posts' }).waitFor();
+  // The tabs are there before the posts, and the search box is not.
+  await (entries.length ? panel.getByRole('searchbox') : panel.getByRole('tab', { name: 'Posts' })).waitFor();
 }
 
 /** Many posts, half of which match a prompt more or less. @param {number} count */
@@ -213,6 +214,8 @@ test.describe('a collection of 10,000 posts', () => {
       return element.closest('[aria-label="Remove"]') && Number(element.closest('.card').querySelector('.text').id.slice(5));
     }, at);
     const number = await listed();
+    const room = panel.getByText(' are stored. The collection is full: ');
+    const roomBefore = await room.textContent();
     let last = await underPointer();
     for (let i = 0; i < 3; i++) {
       await panel.mouse.click(at.x, at.y);
@@ -222,10 +225,12 @@ test.describe('a collection of 10,000 posts', () => {
       expect(await underPointer()).toBe(last - 1);
       last--;
     }
+    await expect(room, 'how much room is left').toContainText(`${(number - 3).toLocaleString('en')} posts`);
     await panel.keyboard.press('Control+z');
     await expect(panel.locator(`#text-${last + 1}`)).toHaveCount(1);
     for (let i = 0; i < 2; i++) await panel.keyboard.press('Control+z');
     await expect.poll(listed).toBe(number);
+    await expect(room).toHaveText(roomBefore);
   });
 
   test('opens a list as long as the number beside every filter says', async () => {

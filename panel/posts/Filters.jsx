@@ -17,10 +17,11 @@ import { hasFilters, NO_FILTERS } from './choices.js';
  *   `onLeave`: the person goes on to the list; `onGoBelow`: to one of the lists under it
  */
 export function Filters({ store, isShown, onLeave, onGoBelow }) {
-  const { view, choices, posts } = store;
+  const { view, study, choices, posts } = store;
   // Read out after a choice, not whenever a post arrives.
   const found = useMemo(() => counted(view.list.length, 'post'), [choices]);
-  const room = littleRoom(posts.filter((post) => post.collected).length);
+  // The study is another one when posts come or go. While somebody types, it is the same.
+  const room = useMemo(() => littleRoom(posts.filter((post) => post.collected).length), [study]);
   return (
     <div class="filters" onKeyDown={({ key }) => { if (key === 'Escape') onLeave(); }}>
       {posts.length > 0 && <SearchBox store={store} isShown={isShown} onLeave={onLeave} />}
