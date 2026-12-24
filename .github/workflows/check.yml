@@ -1,0 +1,76 @@
+# What BUILD.md describes, on a fresh computer, for every push and pull request.
+name: check
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+# A newer push makes the checks of the one before it pointless.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The model is not in the repository. It is made once and kept under its checksum; the build checks it again.
+      - id: model
+        run: echo "sha256=$(node -p "require('./lib/engine/model.js').MODEL.sha256")" >> "$GITHUB_OUTPUT"
+      - id: kept
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: model-${{ steps.model.outputs.sha256 }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: npm run model
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run release:check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: dist/ext
+          if-no-files-found: error
+          retention-days: 7
+
+  browser:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --no-shell chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: dist/ext
+      - run: npm run test:browser -- --shard=${{ matrix.shard }}/4
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-tests-${{ matrix.shard }}
+          path: test-results
+          retention-days: 7

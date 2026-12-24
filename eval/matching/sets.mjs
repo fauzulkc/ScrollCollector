@@ -1,6 +1,7 @@
 /**
  * The prompt-matching sets, read by the engine the extension ships (lib/engine), plus the truth about every pair.
- * Vectors are kept in .cache/, by model file and set, so a second run starts at once.
+ * Vectors are kept in .cache/readings, by model file and set, so a second run starts at once. After a change to how the
+ * engine reads a text, delete that folder: the names of the files stay the same.
  */
 import fs from 'node:fs';
 import path from 'node:path';

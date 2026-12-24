@@ -13,9 +13,13 @@
     "model": "node scripts/pack-model.mjs",
     "engine": "asc lib/engine/encoder.ts -O3 --noAssert --runtime stub --enable simd,relaxed-simd --importMemory --initialMemory 1 -o lib/engine/encoder.wasm",
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p scripts/perf",
     "test": "vitest run",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "check:pages": "node scripts/check-pages.mjs",
+    "perf": "node scripts/perf.mjs",
+    "release:check": "node scripts/check-release.mjs",
+    "package": "node scripts/build.mjs && node scripts/check-release.mjs && node scripts/package.mjs"
   },
   "dependencies": {
     "preact": "11.3.0"

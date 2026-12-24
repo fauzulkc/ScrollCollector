@@ -1,8 +1,8 @@
 /**
- * Builds the one model file the extension ships, from the published checkpoint.
+ * Makes the one model file the extension ships, from the published checkpoint.
  *
- *   node scripts/pack-model.mjs            download (pinned revision, checked), pack, write lib/engine/model.js
- *   node scripts/pack-model.mjs --check    only check that the packed file is present and is the recorded one
+ *   npm run model              download it (a pinned revision, every file checked), pack it, describe it in lib/engine/model.js
+ *   npm run model -- --check   only check that the packed file is there and is the one lib/engine/model.js describes
  *
  * What it does to the checkpoint:
  *  - every weight matrix becomes 8-bit with one scale per row (lib/engine/encoder.ts explains the arithmetic);
@@ -12,18 +12,19 @@
  *    a'(W'W)b = (RL'a).(RL'b). R is a fixed pseudo-random rotation: it spreads a vector's size evenly over
  *    its numbers, which is what lets one byte per number with one common scale keep the similarities.
  */
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { MODEL } from '../lib/engine/model.js';
+import { megabytes, ROOT, sha256 } from './build.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** @typedef {{ shape: number[], data: Float32Array }} Tensor */
+
 const DOWNLOADS = path.join(ROOT, '.cache/models');
 const RECORD = path.join(ROOT, 'lib/engine/model.js');
 const HEADER_BYTES = 4096;
 const DESCRIPTION_AT = 256;
 
-/** The published checkpoint. Changing it means a new calibration and new evaluation numbers. */
+/** The published checkpoint. Another one needs its own lines and topics: fit and compare again (BUILD.md). */
 const SOURCE = {
   name: 'LEAF multi-task',
   repository: 'MongoDB/mdbr-leaf-mt',
@@ -32,37 +33,40 @@ const SOURCE = {
   promptPrefix: 'Represent this sentence for searching relevant passages: ',
   file: 'models/leaf-mt.bin',
   maximumTokens: 256,
-  files: {
-    'config.json': null,
-    'vocab.txt': null,
-    'model.safetensors': null,
-    '2_Dense/model.safetensors': null
-  }
+  files: ['config.json', 'vocab.txt', 'model.safetensors', '2_Dense/model.safetensors']
 };
+/** What the files of this revision must be; unknown for a revision that was never packed. @type {Readonly<Record<string, string>>} */
+const CHECKSUMS = MODEL.revision === SOURCE.revision ? MODEL.sourceFiles : {};
 
-/** @param {Uint8Array} bytes */
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-
-/** @param {string} name @returns {Promise<Buffer>} */
+/** A file of the checkpoint. It is downloaded once, and kept only if it is the right one. @param {string} name @returns {Promise<Buffer>} */
 async function download(name) {
-  const target = path.join(DOWNLOADS, SOURCE.repository, SOURCE.revision, name);
-  if (!fs.existsSync(target)) {
-    const url = `https://huggingface.co/${SOURCE.repository}/resolve/${SOURCE.revision}/${name}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url}: ${response.status}`);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, Buffer.from(await response.arrayBuffer()));
+  const kept = path.join(DOWNLOADS, SOURCE.repository, SOURCE.revision, name);
+  const isKept = fs.existsSync(kept);
+  const file = isKept ? fs.readFileSync(kept) : await fetchFile(name);
+  if (CHECKSUMS[name] && CHECKSUMS[name] !== sha256(file)) {
+    throw new Error(`${name} is not the file this project was built with: its sha256 is ${sha256(file)}, expected ${CHECKSUMS[name]}.${isKept ? ` Delete ${kept} and run \`npm run model\` again.` : ''}`);
   }
-  return fs.readFileSync(target);
+  if (!isKept) {
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
+    fs.writeFileSync(kept, file);
+  }
+  return file;
 }
 
-/**
- * @param {Buffer} file   a safetensors file with 32-bit floats
- * @returns {Record<string, { shape: number[], data: Float32Array }>}
- */
+/** @param {string} name */
+async function fetchFile(name) {
+  const address = `https://huggingface.co/${SOURCE.repository}/resolve/${SOURCE.revision}/${name}`;
+  console.log(`downloading ${address}`);
+  const response = await fetch(address);
+  if (!response.ok) throw new Error(`${address} answered ${response.status}.`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/** @param {Buffer} file   a safetensors file with 32-bit floats */
 function readTensors(file) {
   const headerBytes = Number(file.readBigUInt64LE(0));
   const header = JSON.parse(file.subarray(8, 8 + headerBytes).toString('utf8'));
+  /** @type {Record<string, Tensor>} */
   const tensors = {};
   for (const [name, info] of Object.entries(header)) {
     if (name === '__metadata__' || info.dtype !== 'F32') continue;
@@ -76,6 +80,7 @@ function readTensors(file) {
 /** Appends arrays to the file at 16-byte boundaries and remembers where they went. */
 class Packer {
   constructor() {
+    /** @type {Uint8Array[]} */
     this.parts = [];
     this.size = HEADER_BYTES;
   }
@@ -91,7 +96,7 @@ class Packer {
     return at;
   }
 
-  /** @param {{ shape: number[], data: Float32Array }} matrix @returns {number[]} offsets of weights, scales and row sums */
+  /** @param {Tensor} matrix @returns {number[]} offsets of weights, scales and row sums */
   putQuantized({ shape: [rows, columns], data }) {
     const weights = new Int8Array(rows * columns);
     const scales = new Float32Array(rows);
@@ -126,9 +131,10 @@ function normalNumbers(seed) {
   return () => Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform());
 }
 
-/** A fixed pseudo-random rotation of `size` dimensions, row by row (Gram-Schmidt, twice for precision). */
+/** A fixed pseudo-random rotation, row by row (Gram-Schmidt, twice for precision). @param {number} size   its dimensions */
 function rotation(size) {
   const next = normalNumbers(20261224);
+  /** @type {Float64Array[]} */
   const rows = [];
   for (let r = 0; r < size; r++) {
     const row = Float64Array.from({ length: size }, next);
@@ -147,7 +153,7 @@ function rotation(size) {
 
 /**
  * The square replacement of a final linear layer (see the top of this file).
- * @param {{ shape: number[], data: Float32Array }} layer   M x H
+ * @param {Tensor} layer   M x H
  * @returns {Float32Array} H x H
  */
 function equivalentProjection({ shape: [outputs, size], data }) {
@@ -181,22 +187,16 @@ function equivalentProjection({ shape: [outputs, size], data }) {
 }
 
 async function pack() {
+  /** @type {Record<string, Buffer>} */
   const files = {};
-  for (const name of Object.keys(SOURCE.files)) files[name] = await download(name);
-  const checksums = Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha256(bytes)]));
-  const recorded = fs.existsSync(RECORD) ? (await import(`${RECORD}?${Date.now()}`)).MODEL.sourceFiles : null;
-  if (recorded) {
-    for (const [name, checksum] of Object.entries(checksums)) {
-      if (recorded[name] && recorded[name] !== checksum) throw new Error(`${name} is not the file this project was built with (${checksum})`);
-    }
-  }
+  for (const name of SOURCE.files) files[name] = await download(name);
 
   const config = JSON.parse(files['config.json'].toString('utf8'));
   if (config.model_type !== 'bert' || config.hidden_act !== 'gelu') throw new Error('the encoder runs BERT checkpoints with GELU only');
   const { hidden_size: hidden, num_hidden_layers: layers, num_attention_heads: heads, intermediate_size: inner } = config;
   const tensors = readTensors(files['model.safetensors']);
   const packer = new Packer();
-  const matrix = (name) => [...packer.putQuantized(tensors[`${name}.weight`]), packer.put(tensors[`${name}.bias`].data)];
+  const matrix = (/** @type {string} */ name) => [...packer.putQuantized(tensors[`${name}.weight`]), packer.put(tensors[`${name}.bias`].data)];
 
   const [tokenWeights, tokenScales] = packer.putQuantized(tensors['embeddings.word_embeddings.weight']);
   const positions = packer.put(tensors['embeddings.position_embeddings.weight'].data.subarray(0, SOURCE.maximumTokens * hidden));
@@ -225,18 +225,20 @@ async function pack() {
     name: SOURCE.name, repository: SOURCE.repository, revision: SOURCE.revision, license: SOURCE.license,
     file: SOURCE.file, bytes: file.length, sha256: sha256(file),
     dimensions: hidden, innerSize: inner, layers, maximumTokens: SOURCE.maximumTokens, promptPrefix: SOURCE.promptPrefix,
-    vocabularyAt, vocabularyBytes: vocabulary.length, sourceFiles: checksums
+    vocabularyAt, vocabularyBytes: vocabulary.length,
+    sourceFiles: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha256(bytes)]))
   };
   fs.writeFileSync(RECORD, `/**\n * The model this build ships. Written by scripts/pack-model.mjs; do not edit by hand.\n */\nexport const MODEL = Object.freeze(${JSON.stringify(record, null, 2)});\n`);
-  console.log(`${SOURCE.file}: ${(file.length / 1e6).toFixed(1)} MB, sha256 ${record.sha256.slice(0, 16)}…`);
+  console.log(`${SOURCE.file}: ${megabytes(file.length)}, sha256 ${record.sha256}`);
+  if (record.sha256 !== MODEL.sha256) console.log('This is another model than before. lib/engine/model.js describes it now; its lines and topics must be fitted again (BUILD.md).');
 }
 
-async function check() {
-  const { MODEL } = await import(RECORD);
+function check() {
   const file = path.join(ROOT, MODEL.file);
-  if (!fs.existsSync(file)) throw new Error(`${MODEL.file} is missing: run npm run model`);
-  if (sha256(fs.readFileSync(file)) !== MODEL.sha256) throw new Error(`${MODEL.file} is not the recorded model: run npm run model`);
-  console.log(`${MODEL.file} is the recorded model`);
+  if (!fs.existsSync(file)) throw new Error(`${MODEL.file} is missing. Run \`npm run model\`.`);
+  if (sha256(fs.readFileSync(file)) !== MODEL.sha256) throw new Error(`${MODEL.file} is not the model of lib/engine/model.js. Run \`npm run model\`.`);
+  console.log(`${MODEL.file} is the model of lib/engine/model.js.`);
 }
 
-await (process.argv.includes('--check') ? check() : pack());
+if (process.argv.includes('--check')) check();
+else await pack();

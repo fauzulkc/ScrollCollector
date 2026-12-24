@@ -3,7 +3,7 @@
  *
  *   node eval/matching/compare.mjs <dev|exam>
  *
- * Prints totals only, never a text of the set. The exam is scored once: see docs/team/engineering-goals.md.
+ * Prints totals only, never a text of the set. The exam is scored once for each candidate: see eval/README.md.
  */
 import fs from 'node:fs';
 import path from 'node:path';

@@ -8,11 +8,12 @@ releases/
 ScrollCollector.zip
 *.exe
 *.lnk
-eval/.cache/
-# the model file is built from pinned downloads by scripts/pack-model.mjs
+# what npm run model downloads and packs
 .cache/
 models/
-eval/golden/*.private.*
+# never leaves this computer
+*.private.*
+.env*
 test-results/
 playwright-report/
 

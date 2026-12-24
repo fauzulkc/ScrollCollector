@@ -7,6 +7,7 @@ export default defineConfig({
   timeout: 60_000,
   workers: process.env.CI ? 2 : 4,
   fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
   reporter: [['list']],
   use: { trace: 'retain-on-failure' }
 });

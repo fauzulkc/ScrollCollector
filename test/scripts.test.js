@@ -1,0 +1,143 @@
+import { randomBytes } from 'node:crypto';
+import { crc32, inflateRawSync } from 'node:zlib';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { MODEL } from '../lib/engine/model.js';
+import { zip } from '../scripts/build.mjs';
+import { auditProblems, problemsOf, readCheckout } from '../scripts/check-release.mjs';
+import { packageOf } from '../scripts/package.mjs';
+
+/** @typedef {import('../scripts/build.mjs').Files} Files */
+/** @typedef {import('../scripts/check-release.mjs').Checkout} Checkout */
+
+/** What this checkout builds, with a short model and notices that are complete. @type {Checkout} */
+let checkout;
+
+beforeAll(async () => {
+  checkout = await readCheckout();
+  checkout.files.set(MODEL.file, Buffer.from('a short stand-in for the model'));
+  checkout.files.set('THIRD_PARTY_NOTICES.md', Buffer.from(checkout.parts.map(({ name, version, licenceText }) => `| ${name} | ${version} | ${licenceText} |\n`).join('')));
+});
+
+/** The built files after a change. @param {(files: Files) => unknown} change @returns {Files} */
+function changed(change) {
+  const files = new Map(checkout.files);
+  change(files);
+  return files;
+}
+
+/** The built files with something added at the end of one. @param {string} name @param {string} text */
+const added = (name, text) => changed((files) => files.set(name, Buffer.concat([/** @type {Buffer} */ (files.get(name)), Buffer.from(text)])));
+
+/** What the check says when the sources themselves build these files. @param {Files} files */
+const problemsOfBuild = (files) => problemsOf(files, { ...checkout, files });
+
+describe('the release check', () => {
+  it('accepts what this checkout builds', async () => {
+    expect(await problemsOf(checkout.files, checkout)).toEqual([]);
+  });
+
+  it.each([
+    ['another model', () => changed((files) => files.set(MODEL.file, Buffer.from('another model'))), /^models\/leaf-mt\.bin is not what this checkout builds: its sha256 is/],
+    ['another encoder', () => added('lib/engine/encoder.wasm', '0'), /^lib\/engine\/encoder\.wasm is not what this checkout builds/],
+    ['another manifest', () => added('manifest.json', ' '), /^manifest\.json is not what this checkout builds/],
+    ['a script that was added by hand', () => added('panel.html', '<script src="https://cdn.example.com/x.js"></script>'), /^panel\.html is not what this checkout builds/],
+    ['a file nobody expects', () => changed((files) => files.set('notes.txt', Buffer.from('hello'))), /^notes\.txt does not belong to the extension/],
+    ['a missing file', () => changed((files) => files.delete('icons/icon-48.png')), /^icons\/icon-48\.png is missing/],
+    ['a missing licence text', () => changed((files) => files.delete('licenses/preact-MIT.txt')), /^licenses\/preact-MIT\.txt is missing/]
+  ])('finds %s in the folder', async (_, build, problem) => {
+    expect(await problemsOf(build(), checkout)).toEqual([expect.stringMatching(problem)]);
+  });
+
+  it.each([
+    ['a script from another address', () => added('panel.html', '<script src="https://cdn.example.com/x.js"></script>'), /^panel\.html loads https:\/\/cdn\.example\.com\/x\.js, which is not in the package/],
+    ['a module from another address', () => added('panel.js', 'import "https://cdn.example.com/x.js";'), /^panel\.js loads https:\/\/cdn\.example\.com\/x\.js, which is not in the package/],
+    ['a style from another address', () => added('panel.css', 'a { background: url(https://cdn.example.com/x.png); }'), /^panel\.css loads https:\/\/cdn\.example\.com\/x\.png/],
+    ['import() of an address', () => added('worker.js', 'import(self.address);'), /^worker\.js uses import\(\)/],
+    ['eval', () => added('content.js', 'eval("1");'), /^content\.js uses eval/],
+    ['new Function', () => added('worker.js', 'new Function("return 1")();'), /^worker\.js uses Function\(\)/],
+    ['a socket', () => added('worker.js', 'new WebSocket(self.address);'), /^worker\.js uses a way to the network other than fetch/]
+  ])('finds %s in the code', async (_, build, problem) => {
+    expect(await problemsOfBuild(build())).toContainEqual(expect.stringMatching(problem));
+  });
+
+  it.each([
+    'https://collect.invalid/posts', 'https://github.com.collect.invalid', 'https://github.com@collect.invalid', 'wss://[2001:db8::1]/posts', 'https://${hosts[0]}/posts'
+  ])('finds %s, which nobody expects', async (address) => {
+    expect(await problemsOfBuild(added('worker.js', `fetch(\`${address}\`);`))).toEqual([expect.stringMatching(/^worker\.js contains the address/)]);
+  });
+
+  it('knows the addresses that belong there', async () => {
+    const code = 'self.known = [`https://www.youtube.com${path}`, `https://*.${host}/*`, "Addresses start with https://, like https://example.com/a-post."];';
+    expect(await problemsOfBuild(added('worker.js', code))).toEqual([]);
+  });
+
+  it('does not mistake a comment for code', async () => {
+    expect(await problemsOfBuild(added('worker.js', '\n// never eval("1") or import("https://example.com/x.js")\n'))).toEqual([]);
+  });
+
+  it('wants a line in the notices for everything that is bundled', async () => {
+    const notices = `${MODEL.repository} ${MODEL.revision} licenses/Apache-2.0.txt\npreact 1.0.0 licenses/preact-MIT.txt`;
+    expect(await problemsOfBuild(changed((files) => files.set('THIRD_PARTY_NOTICES.md', Buffer.from(notices))))).toEqual([expect.stringMatching(/^THIRD_PARTY_NOTICES\.md has no line with preact, 11\./)]);
+  });
+
+  it('wants one version everywhere, and one that Chrome accepts', async () => {
+    expect(await problemsOf(checkout.files, { ...checkout, lockVersions: [checkout.version, '0.11.0'] })).toEqual([expect.stringMatching(/package-lock\.json .*0\.11\.0/)]);
+    expect(await problemsOf(checkout.files, { ...checkout, version: '1.0.0-beta', lockVersions: ['1.0.0-beta'] })).toEqual([expect.stringMatching(/^Chrome does not accept the version 1\.0\.0-beta/)]);
+  });
+
+  it('wants shipped packages without known weaknesses, and an answer from npm', () => {
+    expect(auditProblems({ metadata: { vulnerabilities: { total: 0 } } })).toEqual([]);
+    expect(auditProblems({ metadata: { vulnerabilities: { total: 3 } } })).toEqual([expect.stringMatching(/^The shipped packages have 3 known weaknesses/)]);
+    expect(auditProblems({ message: 'request to https://registry.npmjs.org failed' })).toEqual([expect.stringMatching(/^npm could not say .* request to https:\/\/registry\.npmjs\.org failed$/)]);
+  });
+
+  it('knows the limits of the store', async () => {
+    const manifest = { name: 'n'.repeat(76), description: 'd'.repeat(133), icons: { 16: 'icons/other.png' } };
+    expect(await problemsOfBuild(changed((files) => files.set('manifest.json', Buffer.from(JSON.stringify(manifest)))))).toEqual([
+      'manifest.json names icons/other.png, which is not in the package.',
+      'The name has 76 characters; the store allows 75.',
+      'The description has 133 characters; the store allows 132.'
+    ]);
+  });
+
+  // Packing 24 MB can take some seconds on a computer that is busy.
+  it('wants a package that is not larger than promised', { timeout: 30_000 }, async () => {
+    expect(await problemsOfBuild(changed((files) => files.set(MODEL.file, randomBytes(24_000_000))))).toEqual([expect.stringMatching(/^The package has 24\.\d MB; it may have 24\.0 MB/)]);
+  });
+});
+
+describe('the packager', () => {
+  it.each(['notes.private.md', '.env', '.cache/readings.json', 'worker.js.map', 'test/view.test.js', 'start.spec.js', 'eval/sets/dev/posts.jsonl'])('refuses %s, even if the build lists it', async (name) => {
+    const files = changed((all) => all.set(name, Buffer.from('x')));
+    await expect(packageOf(files, checkout)).rejects.toThrow(`${name} does not belong to the extension`);
+    await expect(packageOf(files, { ...checkout, files })).rejects.toThrow(`${name} must never be released`);
+  });
+
+  it('puts exactly the built files into the zip', async () => {
+    expect(unzipped(await packageOf(checkout.files, checkout))).toEqual(new Map([...checkout.files].sort(([a], [b]) => (a < b ? -1 : 1))));
+  });
+
+  it('gives the same bytes for the same files, whatever their order', () => {
+    expect(zip(new Map([...checkout.files].reverse())).equals(zip(checkout.files))).toBe(true);
+  });
+});
+
+/** Reads a zip the way every other program does: from the directory at its end. @param {Buffer} archive @returns {Files} */
+function unzipped(archive) {
+  const end = archive.length - 22;
+  expect(archive.readUInt32LE(end)).toBe(0x06054b50);
+  const files = new Map();
+  let at = archive.readUInt32LE(end + 16);
+  for (let i = 0; i < archive.readUInt16LE(end + 10); i++) {
+    const [checksum, packedBytes, bytes] = [16, 20, 24].map((field) => archive.readUInt32LE(at + field));
+    const nameBytes = archive.readUInt16LE(at + 28);
+    const name = archive.toString('utf8', at + 46, at + 46 + nameBytes);
+    const entry = archive.readUInt32LE(at + 42);
+    const from = entry + 30 + archive.readUInt16LE(entry + 26) + archive.readUInt16LE(entry + 28);
+    const content = inflateRawSync(archive.subarray(from, from + packedBytes));
+    expect([content.length, crc32(content)]).toEqual([bytes, checksum]);
+    files.set(name, content);
+    at += 46 + nameBytes;
+  }
+  return files;
+}

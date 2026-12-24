@@ -1,0 +1,8 @@
+// The scripts run in Node and the extension does not. They are checked apart from it, so that a name only Node knows
+// is still an error in the extension.
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["chrome", "node"] },
+  "include": ["../*.mjs", ".", "../../test/scripts.test.js", "../../test/browser/start.spec.js", "../../*.config.mjs"],
+  "exclude": []
+}

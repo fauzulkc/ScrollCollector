@@ -47,7 +47,7 @@ const strength = (similarity) => 1 / (1 + Math.exp(-(calibration.slope * similar
 
 const ranking = meanAveragePrecision(truth, similarities);
 console.log(`mean average precision ${ranking.value.toFixed(3)} over ${ranking.prompts} prompts; match from similarity ${lines.match.toFixed(3)}, possible from ${lines.possible.toFixed(3)}`);
-console.log('strength from   precision   recall   wrong of 100 unwanted   (English prompts, posts in a language the model reads)');
+console.log('strength from   precision   recall   wrong of 100 unwanted   (English prompts; a post in a language the model does not read never matches)');
 for (const line of [0.8, 0.7, 0.65, 0.6, 0.5, 0.4, 0.35, 0.25, 0.2, 0.15, 0.1]) {
   const at = countMatches(truth, (p, i) => familiar[i] === 1 && strength(similarities[p][i]) >= line, (p) => english[p]);
   console.log(`${String(Math.round(line * 100)).padStart(8)} ${at.precision.toFixed(2).padStart(13)} ${at.recall.toFixed(2).padStart(10)} ${at.wrongPerHundred.toFixed(2).padStart(12)}`);
