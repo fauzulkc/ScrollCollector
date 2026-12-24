@@ -1,6 +1,11 @@
 /** A browser for the worker's tests: storage, messages, tabs, permissions and content scripts, all in memory. */
+import { readFile } from 'node:fs/promises';
 
 const EXTENSION = 'chrome-extension://scrollcollector/';
+
+/** Chrome serves the files of the extension at these addresses. */
+const openWebsite = globalThis.fetch;
+globalThis.fetch = async (address, options) => (String(address).startsWith(EXTENSION) ? new Response(await readFile(String(address).slice(EXTENSION.length))) : openWebsite(address, options));
 
 export function createFakeBrowser({ stored = {}, allowed = [], tabs = [] } = {}) {
   const local = new Map(Object.entries(structuredClone(stored)));

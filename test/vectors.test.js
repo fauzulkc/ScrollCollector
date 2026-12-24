@@ -94,6 +94,18 @@ describe('VectorTable', () => {
     expect(new Set(similarities)).toEqual(new Set([0]));
   });
 
+  it('compares a prompt with only some of the posts, in the order they are asked for', () => {
+    const posts = Array.from({ length: 9 }, randomVector);
+    posts.forEach((post, position) => table.set(position, post));
+    const prompt = randomVector();
+    for (const positions of [[], [4], [8, 0, 3], [1, 2, 3, 7], [0, 1, 2, 3, 4, 5, 6, 7, 8]]) {
+      const some = table.part(positions);
+      expect(some.length).toBe(positions.length);
+      expect([...some.products(prompt)].map((product) => product * SIMILARITY_UNIT)).toEqual(positions.map((position) => similarity(prompt, posts[position])));
+    }
+    expectToHold(posts);
+  });
+
   it('names the file when it cannot be opened', async () => {
     await expect(VectorTable.create(() => Promise.reject(new TypeError('Failed to fetch')))).rejects.toThrow('lib/engine/encoder.wasm could not be opened');
   });

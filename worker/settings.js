@@ -32,6 +32,7 @@ export function createSettingsCommands(app) {
     if (hasOtherPrompts) app.inBackground(app.tidy.afterChange().then(() => app.opinions.resume()));
     else if (matchesOthers) app.inBackground(app.opinions.resume());
     if (before.rememberSkipped && !settings.rememberSkipped) app.inBackground(app.tidy.forgetSkipped());
+    else if (matchesOthers && !settings.rememberSkipped) app.inBackground(app.tidy.forgetLater());
     if (differs(({ secondOpinion }) => secondOpinion)) app.inBackground(app.opinions.settingsChanged());
     return { settings };
   }

@@ -147,19 +147,60 @@ describe('messages', () => {
     expect(document.querySelector('[role="status"]').textContent).toBe('');
   });
 
-  it('are answered with Ctrl+Z, the last one first, but not while somebody types', async () => {
-    const [first, second] = [vi.fn(), vi.fn()];
-    const store = createMessages({ id: 1, text: 'Removed one.', action: { label: 'Undo', run: first } }, { id: 2, text: 'Removed two.', action: { label: 'Undo', run: second } }, { id: 3, text: 'Link copied.' });
-    await show(<Panel store={store} />);
-    document.querySelector('input').focus();
-    await press('z', { ctrlKey: true });
-    expect(store.notices).toHaveLength(3);
+  const messages = () => [...document.querySelectorAll('.notice span')].map((element) => element.textContent);
+  /** Messages that offer to take something back, and what was taken back so far. */
+  function createRemovals(...names) {
+    const taken = [];
+    return { taken, store: createMessages(...names.map((name, i) => ({ id: i + 1, text: `Removed ${name}.`, action: { label: 'Undo', run: () => taken.push(name) } }))) };
+  }
 
+  it('are shown two at a time, the newest, and an older one again when a newer one goes', async () => {
+    const { store } = createRemovals('one', 'two', 'three', 'four');
+    await show(<Panel store={store} />);
+    expect(messages()).toEqual(['Removed three.', 'Removed four.']);
+    await act(() => store.dismiss(3));
+    expect(messages()).toEqual(['Removed two.', 'Removed four.']);
+  });
+
+  it('are answered with Ctrl+Z, the last one first, also those that wait behind newer ones', async () => {
+    const { store, taken } = createRemovals('one', 'two', 'three');
+    store.notices.push({ id: 4, text: 'Link copied.' }, { id: 5, text: 'Saved.' });
+    await show(<Panel store={store} />);
+    button('before').focus();
+    await press('z', { ctrlKey: true, shiftKey: true });
+    await press('z');
+    expect(taken).toEqual([]);
+    for (const key of [{ ctrlKey: true }, { metaKey: true }, { ctrlKey: true }, { ctrlKey: true }]) await press('z', key);
+    expect(taken).toEqual(['three', 'two', 'one']);
+    expect(messages()).toEqual(['Link copied.', 'Saved.']);
+  });
+
+  it('leave Ctrl+Z to a text box in which somebody has written since', async () => {
+    const { store, taken } = createRemovals('one', 'two');
+    await show(<Panel store={store} />);
+    const box = document.querySelector('input');
+    const write = () => box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    /** Whether the browser gets the key too: it would take back words in the box. */
+    const undo = async () => {
+      const key = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
+      await act(() => { box.dispatchEvent(key); });
+      return !key.defaultPrevented;
+    };
+    box.focus();
+    expect(await undo()).toBe(false);
+    expect(taken).toEqual(['two']);
+    write();
+    expect(await undo()).toBe(true);
+    expect(taken).toEqual(['two']);
+
+    store.notices.push({ id: 3, text: 'Removed three.', action: { label: 'Undo', run: () => taken.push('three') } });
+    box.dispatchEvent(new Event('input', { bubbles: true })); // as a switch sends it: nothing was written
+    expect(await undo()).toBe(false);
+    expect(taken).toEqual(['two', 'three']);
+    expect(await undo()).toBe(true);
     button('before').focus();
     await press('z', { ctrlKey: true });
-    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
-    await press('z', { metaKey: true });
-    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 1]);
-    expect(document.querySelector('.notices').textContent).toBe('Link copied.');
+    expect(taken).toEqual(['two', 'three', 'one']);
+    expect(await undo()).toBe(true);
   });
 });

@@ -264,12 +264,12 @@ describe('a large collection', () => {
     expect(texts()).toHaveLength(3);
   });
 
-  it('is compared only with a prompt that is new, as long as the posts stay the same', async () => {
+  it('is compared only with a prompt that is new, not when posts arrive or something else changes', async () => {
     const { store, offer, texts } = await startBoth();
     await store.change({ type: 'set', name: 'hasStarted', value: true });
     await offer('robots', 'gardens', 'music');
     await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } });
-    const comparing = vi.spyOn(VectorTable.prototype, 'products');
+    const comparing = vi.spyOn(/** @type {VectorTable} */ (store.table), 'products'); // the worker compares as well, in a table of its own
     /** How often every post is compared with something. @param {() => Promise<unknown>} step */
     const comparisons = async (step) => {
       expect(store.view.list).not.toEqual([]);
@@ -283,9 +283,9 @@ describe('a large collection', () => {
     expect(await comparisons(() => store.change({ type: 'edit-prompt', id: 'q', name: 'Gardens' }))).toBe(0);
     expect(await comparisons(() => store.change({ type: 'edit-prompt', id: 'p', collects: false }))).toBe(0);
     expect(texts()).toEqual(['gardens']);
-    expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'more' }))).toBe(2);
+    expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'more' }))).toBe(0);
     expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'balanced' }))).toBe(0);
-    expect(await comparisons(() => offer('gardens in spring'))).toBeGreaterThanOrEqual(2);
+    expect(await comparisons(() => offer('gardens in spring'))).toBe(0);
     expect(texts()).toEqual(['gardens in spring', 'gardens']);
   });
 
@@ -313,20 +313,56 @@ describe('a large collection', () => {
   });
 });
 
-it('messages go away by themselves, and there are never more than three', () => {
-  vi.useFakeTimers();
-  const store = new Store({ browser: createFakeBrowser().browser });
-  const shown = () => store.notices.map(({ text }) => text);
-  store.notify('1 post removed.', { label: 'Undo', run: () => {} }, 10);
-  store.notify('Saved.');
-  expect(shown()).toEqual(['1 post removed.', 'Saved.']);
-  vi.advanceTimersByTime(6000);
-  expect(shown()).toEqual(['1 post removed.']);
-  vi.advanceTimersByTime(4000);
-  expect(shown()).toEqual([]);
+describe('a message', () => {
+  /** @type {Store} */
+  let store;
+  const texts = () => store.notices.map(({ text }) => text);
+  const undo = { label: 'Undo', run: () => {} };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store = new Store({ browser: createFakeBrowser().browser });
+  });
 
-  for (const text of ['first', 'second', 'third', 'fourth']) store.notify(text);
-  expect(shown()).toEqual(['second', 'third', 'fourth']);
+  it('goes away by itself, or makes room for two newer ones', () => {
+    store.notify('first');
+    vi.advanceTimersByTime(5000);
+    store.notify('second');
+    expect(texts()).toEqual(['first', 'second']);
+    vi.advanceTimersByTime(1000);
+    expect(texts()).toEqual(['second']);
+    store.notify('third');
+    store.notify('fourth');
+    expect(texts()).toEqual(['third', 'fourth']);
+    vi.advanceTimersByTime(6000);
+    expect(texts()).toEqual([]);
+  });
+
+  it('that offers something lasts as long as it promises, however many follow', () => {
+    for (const text of ['Removed one.', 'Removed two.', 'Removed three.', 'Removed four.']) {
+      store.notify(text, undo, 10);
+      vi.advanceTimersByTime(1000);
+    }
+    for (const text of ['Saved.', 'Link copied.', 'Kept.']) store.notify(text);
+    expect(texts()).toEqual(['Removed one.', 'Removed two.', 'Removed three.', 'Removed four.', 'Link copied.', 'Kept.']);
+    vi.advanceTimersByTime(5999);
+    expect(texts()).toEqual(['Removed one.', 'Removed two.', 'Removed three.', 'Removed four.', 'Link copied.', 'Kept.']);
+    vi.advanceTimersByTime(1);
+    expect(texts()).toEqual(['Removed two.', 'Removed three.', 'Removed four.']);
+    vi.advanceTimersByTime(3000);
+    expect(texts()).toEqual([]);
+  });
+
+  it('about a long piece of work can stay until the work is done', () => {
+    const working = store.notify('Your posts are being brought over.', undefined, Infinity);
+    for (const text of ['first', 'second', 'third']) store.notify(text);
+    vi.advanceTimersByTime(3_600_000);
+    expect(texts()).toEqual(['Your posts are being brought over.']);
+    const saved = store.notify('Saved.');
+    store.dismiss(working);
+    expect(texts()).toEqual(['Saved.']);
+    store.dismiss(saved);
+    expect(texts()).toEqual([]);
+  });
 });
 
 describe('when something does not work', () => {

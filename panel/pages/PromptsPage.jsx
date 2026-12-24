@@ -1,7 +1,7 @@
 /** The Prompts page: what is collected right now, a place for a new prompt, the person's prompts, and how strict they are. */
 import { useMemo, useRef } from 'preact/hooks';
 import { EMPTY, NEW, useDrafts } from '../prompts/drafts.js';
-import { listOf } from '../prompts/finds.js';
+import { countFinds } from '../prompts/finds.js';
 import { editButtonId, fieldId, useFocusLater } from '../prompts/focus.js';
 import { PromptEditor } from '../prompts/PromptEditor.jsx';
 import { PromptRow } from '../prompts/PromptRow.jsx';
@@ -15,7 +15,7 @@ export function PromptsPage({ store, show }) {
   const [drafts, keep] = useDrafts();
   const moved = useRef(''); // no state, because its new place can only be said when the list has changed
   const focusLater = useFocusLater();
-  const finds = useMemo(() => new Map(study.prompts.map(({ id }) => [id, listOf(study, id)])), [study]);
+  const finds = useMemo(() => countFinds(study), [study]);
   const movedTo = prompts.findIndex(({ id }) => id === moved.current);
 
   /** @param {string} id of the prompt, or NEW @param {import('../prompts/drafts.js').Draft} draft */

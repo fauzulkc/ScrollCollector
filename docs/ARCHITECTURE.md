@@ -84,7 +84,11 @@ not stored, unless `rememberSkipped` is on. `worker/tidy.js` promotes posts a ne
 uncollected ones after 14 days (counted anew when a file brings some back) or beyond the newest 2,000, and keeps the
 collection within 10,000 (`limits.js`): posts that no prompt matches any more go first, then the oldest, never a
 favourite or a kept one. It runs twice a day, when a full collection has grown, and a second after a change, so that the
-panel shows the change first.
+panel shows the change first. It reads and compares 500 posts at a time: whatever else the worker is asked goes in between.
+
+A possible match that nothing speaks for any more, after another wording or strictness, is seen nowhere. It goes half a day
+after the last change, so that somebody who tries things out can go back. It stays for its 14 days when somebody was asked
+about it: seen again, it would be asked about again.
 
 **The same post.** Its key is its address on its site (`lib/identity.js`). Without one it is known by its author and the
 first 400 characters of its words, and two texts are the same when one is the beginning of the other. Once its address is

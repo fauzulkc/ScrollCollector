@@ -1,19 +1,23 @@
 /** What tidying does to a collection: which posts a prompt brings in, which ones make room, and which ones never go. */
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE, readAllPosts, readNote, transact } from '../lib/collection/database.js';
+import { VectorTable } from '../lib/engine/vectors.js';
 import { fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE, POST_STATUS } from '../lib/messages.js';
 import { defaultSettings } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
 import { MAXIMUM_COLLECTED, MAXIMUM_UNCOLLECTED, UNCOLLECTED_DAYS } from '../lib/collection/limits.js';
-import { planTidying } from '../worker/tidy.js';
+import { placePosts, planTidying } from '../worker/tidy.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const NOW = 1000 * DAY;
+const table = await VectorTable.create(async (path) => new Response(await readFile(path)));
 const model = await createFakeEngine().load();
 /** Thousands of posts say the same here, so every text is read once. @type {Map<string, object>} */
 const readings = new Map();
@@ -22,9 +26,9 @@ const read = (/** @type {string} */ text) => readings.get(text) ?? readings.set(
 const prompt = (text, fields = {}) => ({ id: text, name: '', text, enabled: true, collects: true, fingerprint: fingerprint(text), ...read(text), ...fields });
 /** A collected post of yesterday; a higher row was seen later. @param {number} row @param {string} text @param {object} [fields] @returns {any} */
 const post = (row, text, fields = {}) => ({ row, key: `x:${row}`, contentKey: `${row}`, site: 'x.com', url: '', author: '', authorUrl: '', text, at: NOW - DAY + row, ad: false, collected: true, favourite: false, kept: false, topic: null, answers: {}, ...read(text), ...fields });
-/** The rows of a plan. @param {any[]} posts @param {any[]} [prompts] */
-function plan(posts, prompts = []) {
-  const { collect, drop } = planTidying(posts, prompts, defaultSettings(), NOW);
+/** The rows of a plan. @param {any[]} posts @param {any[]} [prompts] @param {Parameters<typeof planTidying>[2]} [options] */
+function plan(posts, prompts = [], options = {}) {
+  const { collect, drop } = planTidying(placePosts(posts, table, prompts, defaultSettings().strictness), NOW, options);
   return { collect: collect.map(({ row }) => row), drop: drop.map(({ row }) => row) };
 }
 const uncollected = { collected: false };
@@ -51,8 +55,27 @@ describe('the plan', () => {
 
   it('gives possible matches their two weeks again when they were brought back from a file', () => {
     const posts = [post(1, 'nearly robots', { ...uncollected, at: NOW - 400 * DAY })];
-    const droppedAfter = (/** @type {number} */ days) => planTidying(posts, [prompt('robots')], defaultSettings(), NOW, NOW - days * DAY).drop.length;
+    const droppedAfter = (/** @type {number} */ days) => plan(posts, [prompt('robots')], { restored: NOW - days * DAY }).drop.length;
     expect([droppedAfter(0), droppedAfter(UNCOLLECTED_DAYS - 1), droppedAfter(UNCOLLECTED_DAYS + 1)]).toEqual([0, 0, 1]);
+  });
+
+  it('forgets what matches nothing only when it is asked to', () => {
+    const posts = [post(1, 'gardens', uncollected), post(2, 'nearly robots', uncollected), post(3, 'gardens'), post(4, 'gardens', { ...uncollected, kept: true })];
+    expect(plan(posts, [prompt('robots')]).drop).toEqual([]);
+    expect(plan(posts, [prompt('robots')], { forgets: true }).drop).toEqual([1]);
+    expect(rowsOf(plan(posts, [], { forgets: true }).drop), 'nothing may match while no prompt collects').toEqual([1, 2]);
+  });
+
+  it('does not forget what a prompt may match that is switched off, or what the model has not read', () => {
+    const posts = [post(1, 'nearly robots', uncollected), post(2, 'gardens', { ...uncollected, vector: null, familiar: false })];
+    expect(plan(posts, [prompt('robots', { enabled: false }), prompt('music')], { forgets: true }).drop).toEqual([]);
+  });
+
+  it('does not forget a post that a second opinion refused: seen again, it would be asked about again', () => {
+    const refused = { [fingerprint('robots')]: { probability: 0.1, by: /** @type {const} */ ('openai'), at: 1 } };
+    const posts = [post(1, 'nearly robots', { ...uncollected, answers: refused }), post(2, 'gardens', { ...uncollected, answers: refused })];
+    expect(plan(posts, [prompt('robots')], { forgets: true }).drop).toEqual([]);
+    expect(rowsOf(plan(posts, [prompt('trains')], { forgets: true }).drop), 'nobody asks about a prompt that is gone').toEqual([1, 2]);
   });
 
   it('forgets the oldest of too many uncollected posts', () => {
@@ -99,6 +122,15 @@ describe('in the worker', () => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
   });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** From now on it is so much later. @param {number} hours */
+  function wait(hours) {
+    const later = Date.now() + hours * HOUR - performance.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => later + performance.now());
+  }
 
   async function start({ pause = async () => {}, fake = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } }), engine = createFakeEngine() } = {}) {
     const { browser, told } = fake;
@@ -140,6 +172,83 @@ describe('in the worker', () => {
     await change({ type: 'edit-prompt', id: 'robots', text: 'robots' });
     await app.tidy.run();
     expect(await posts()).toEqual(['nearly robots?']);
+  });
+
+  it('what matched before a prompt was changed goes half a day after the last change, and not a post anybody can see', async () => {
+    const { app, posts, change, offer } = await start();
+    await offer('nearly robots', 'robots');
+    await change({ type: 'edit-prompt', id: 'robots', text: 'gardens' });
+    expect(await offer('nearly gardens')).toEqual([POST_STATUS.POSSIBLE]);
+    await app.tidy.run(); // everything about the change is written then
+    wait(11);
+    await change({ type: 'edit-prompt', id: 'robots', text: 'gardens in the snow' });
+    await app.tidy.run();
+    wait(11);
+    await app.tidy.whenDue();
+    expect(await posts()).toEqual(['nearly robots?', 'robots', 'nearly gardens?']);
+    wait(2);
+    await app.tidy.whenDue();
+    expect(await posts()).toEqual(['robots', 'nearly gardens?']);
+    expect(await readNote(app.database, NOTE.FORGETTING)).toBe(0);
+  });
+
+  it('another strictness that no longer shows a possible match is like another prompt', async () => {
+    const { app, posts, change, offer } = await start();
+    await offer('nearly robots');
+    // A little less alike than that: a possible match with "More" only.
+    await app.collection.change([1], ({ vector }) => ({ vector: /** @type {Int8Array} */ (vector).map((value) => Math.round(value * 0.92)) }));
+    await change({ type: 'set', name: 'strictness', value: 'more' });
+    wait(13);
+    await app.tidy.whenDue();
+    await change({ type: 'set', name: 'strictness', value: 'balanced' });
+    await app.tidy.run();
+    expect(await posts()).toEqual(['nearly robots?']);
+    wait(13);
+    await app.tidy.whenDue();
+    expect(await posts()).toEqual([]);
+  });
+
+  it('posts are still to be deleted when the time for it comes while it runs', async () => {
+    const { app, posts, change, offer } = await start();
+    await offer('nearly robots');
+    await change({ type: 'edit-prompt', id: 'robots', text: 'gardens' });
+    await app.tidy.run();
+    const drop = app.collection.drop.bind(app.collection);
+    vi.spyOn(app.collection, 'drop').mockImplementationOnce((rows) => {
+      wait(13);
+      return drop(rows);
+    });
+    await app.tidy.run();
+    expect(await posts()).toEqual(['nearly robots?']);
+    await app.tidy.whenDue();
+    expect(await posts()).toEqual([]);
+  });
+
+  it('nothing is forgotten after a change when posts that match nothing are remembered from then on', async () => {
+    const { app, posts, change, offer } = await start();
+    await offer('nearly robots');
+    await change({ type: 'edit-prompt', id: 'robots', text: 'music' });
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens');
+    await change({ type: 'edit-prompt', id: 'robots', text: 'music at night' });
+    await app.tidy.run();
+    wait(13);
+    await app.tidy.whenDue();
+    expect(await posts()).toEqual(['nearly robots?', 'gardens?']);
+  });
+
+  it('what should have gone already does not wait again because a prompt is changed', async () => {
+    const { app, posts, change, offer } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens');
+    vi.spyOn(app.prompts, 'readAll').mockRejectedValue(new Error('no model'));
+    await change({ type: 'set', name: 'rememberSkipped', value: false });
+    await change({ type: 'edit-prompt', id: 'robots', text: 'trains' });
+    await app.tidy.run();
+    expect(await posts()).toEqual(['gardens?']);
+    vi.mocked(app.prompts.readAll).mockRestore();
+    await app.tidy.whenDue();
+    expect(await posts()).toEqual([]);
   });
 
   it('posts that match nothing go when remembering them is switched off; possible matches stay', async () => {
@@ -241,6 +350,25 @@ describe('in the worker', () => {
     await vi.waitFor(async () => expect(await posts()).toEqual([]));
   });
 
+  it('is asked twice, the second time while it runs, and forgets what came in between as well', async () => {
+    const { app, posts, change, offer } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens');
+    const { promise: gate, resolve: open } = Promise.withResolvers();
+    const drop = app.collection.drop.bind(app.collection);
+    const dropping = vi.spyOn(app.collection, 'drop').mockImplementationOnce(async (rows) => {
+      await gate;
+      return drop(rows);
+    });
+    await change({ type: 'set', name: 'rememberSkipped', value: false });
+    await vi.waitFor(() => expect(dropping).toHaveBeenCalled());
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('music');
+    await change({ type: 'set', name: 'rememberSkipped', value: false });
+    open(undefined);
+    await vi.waitFor(async () => expect(await posts()).toEqual([]));
+  });
+
   it('changes nothing while the model cannot read the prompts', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { browser } = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
@@ -262,19 +390,18 @@ describe('in the worker', () => {
       for (let i = 1; i <= full; i++) transaction.objectStore('posts').add(post(i, 'robots', { at: Date.now() - DAY + i, collected: i > MAXIMUM_UNCOLLECTED, ...(i > MAXIMUM_UNCOLLECTED ? {} : read('gardens')) }));
     });
     const reading = vi.spyOn(IDBObjectStore.prototype, 'getAll');
-    /** How often everything was read, not only the posts of some rows. */
-    const wholeReadings = () => reading.mock.calls.filter(([range]) => range === undefined).length;
+    const noted = vi.spyOn(app.collection, 'setNote');
+    const runs = () => noted.mock.calls.filter(([name]) => name === NOTE.TIDIED).length;
     const scroll = () => offer(...Array.from({ length: 8 }, () => 'gardens'));
     for (let i = 0; i < 24; i++) await scroll();
-    expect(wholeReadings()).toBe(0);
+    expect(runs()).toBe(0);
     await scroll();
     await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }));
     expect(await app.collection.count()).toBe(full);
-    expect(wholeReadings()).toBeGreaterThan(0);
-    reading.mockClear();
+    expect(runs()).toBe(1);
     await scroll();
     await app.tidy.whenFull(0);
-    expect(wholeReadings()).toBe(0);
-    reading.mockRestore();
-  }, 30_000);
+    expect(runs()).toBe(1);
+    expect(reading.mock.calls.every(([range]) => range !== undefined), 'the worker stands still while it is given everything at once').toBe(true);
+  });
 });
