@@ -56,6 +56,36 @@ test('whoever opens the panel right after the update reads that the posts are on
   }
 });
 
+test('the note after an update always shows the way out, and its points can be scrolled with the keyboard', async () => {
+  const extension = await startExtension();
+  const panel = await extension.openPanel();
+  await extension.change(panel, { type: 'set', name: 'hasStarted', value: true }, { type: 'set', name: 'hasNews', value: true });
+  const close = panel.getByRole('button', { name: 'Got it' });
+  const points = panel.locator('.news li');
+  for (const [width, height] of [[320, 600], [420, 600], [900, 800]]) {
+    await panel.setViewportSize({ width, height });
+    await expect(close, `at ${width} px`).toBeInViewport({ ratio: 1 });
+    await panel.locator('.news').evaluate((news) => { news.querySelector('ul').scrollTop = 0; });
+    await expect(points.first()).toBeInViewport();
+    // The list is only a stop on the way while there is more of it than can be seen.
+    const isLonger = await panel.locator('.news ul').evaluate((list) => list.scrollHeight > list.clientHeight);
+    expect(isLonger).toBe(width < 900);
+    await panel.locator('header button').last().focus();
+    await panel.keyboard.press('Tab');
+    if (isLonger) {
+      await expect(close).not.toBeFocused();
+      await panel.keyboard.press('End');
+      await expect.poll(() => points.last().evaluate((point) => point.getBoundingClientRect().bottom <= document.querySelector('.news .button').getBoundingClientRect().top)).toBe(true);
+      await panel.keyboard.press('Tab');
+    }
+    await expect(close).toBeFocused();
+  }
+  await close.click();
+  await expect(panel.locator('.news')).toHaveCount(0);
+  expect(extension.errors).toEqual([]);
+  await extension.stop();
+});
+
 test('whoever is new reads about an older version at no moment', async () => {
   const extension = await startExtension();
   const { panel, seen } = await watchOpening(extension);

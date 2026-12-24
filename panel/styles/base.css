@@ -123,10 +123,11 @@ a { color: var(--accent-text); }
 textarea.field { resize: vertical; min-height: 60px; }
 
 .menu { position: fixed; inset: auto; margin: 0; min-width: min(180px, calc(100vw - 16px)); max-width: min(320px, calc(100vw - 16px)); padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font-size: 13px; box-shadow: var(--shadow); }
-/* a shadow at the edge where a list goes on; the first two layers scroll along and cover it at the ends */
-.menu, .author-list {
-  background-image: linear-gradient(var(--surface) 40%, transparent), linear-gradient(transparent, var(--surface) 60%), linear-gradient(var(--edge), transparent), linear-gradient(transparent, var(--edge));
-  background-position: top, bottom, top, bottom;
+/* a shadow at the edge where a list goes on; the first two layers scroll along and cover it at the ends. They do not
+   reach the last pixel of a list that begins between two, so the lower shadow stays off it. */
+.menu, .author-list, .news ul {
+  background-image: linear-gradient(var(--behind, var(--surface)) 40%, transparent), linear-gradient(transparent, var(--behind, var(--surface)) 60%), linear-gradient(var(--edge), transparent), linear-gradient(transparent, var(--edge));
+  background-position: top, bottom, top, left bottom 1px;
   background-size: 100% 28px, 100% 28px, 100% 7px, 100% 7px;
   background-repeat: no-repeat;
   background-attachment: local, local, scroll, scroll;

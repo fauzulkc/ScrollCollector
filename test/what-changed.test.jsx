@@ -23,12 +23,12 @@ describe('the note after an update', () => {
     const points = [...document.querySelectorAll('li')].map(({ textContent }) => textContent);
     expect(points).toHaveLength(5);
     expect(points[1]).toContain('Only posts you scroll past are compared and kept.');
-    expect(points[1]).toContain(`One that only may match is kept for ${UNCOLLECTED_DAYS} days.`);
-    expect(points[3]).toContain('when the post is stored, also for one that only may match');
+    expect(points[1]).toContain(`Possible matches stay ${UNCOLLECTED_DAYS} days.`);
+    expect(points[3]).toContain('When a post is stored, also as a possible match, its picture is fetched from the site that shows it');
     // What was removed because somebody never wanted it stored must not be left in the old list.
     expect(points[4]).toContain('stays on this computer for 30 days, in case you go back to it, and is then deleted. What you remove here is removed there too.');
     // Nobody reads a long one.
-    expect(document.querySelector('.news').textContent.split(/\s+/).length).toBeLessThan(230);
+    expect(document.querySelector('.news').textContent.split(/\s+/).length).toBeLessThan(220);
   });
 
   it('is not shown to someone who starts with this version', () => {
