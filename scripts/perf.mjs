@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { availableParallelism, loadavg } from 'node:os';
 import path from 'node:path';
+import { middle } from '../test/browser/helpers/speed.js';
 import { readJson, ROOT } from './build.mjs';
 import { Current } from './perf/current.mjs';
 import { SCENARIOS } from './perf/scenarios.mjs';
@@ -34,7 +35,7 @@ for (const name of names) for (const build of builds) await measure(name, build)
 
 console.log(tableOf(builds));
 for (const { version, driver, lines, problems } of builds) {
-  if (driver.most < Current.most) console.log(`${version} keeps at most ${driver.most.toLocaleString('en')} posts.`);
+  if (driver.most.posts < Current.most.posts) console.log(`${version} keeps at most ${driver.most.posts.toLocaleString('en')} posts and has ${driver.most.prompts === 1 ? 'one prompt' : `${driver.most.prompts} prompts`}.`);
   for (const { what, unit, values } of lines.values()) if (unit === 'ms' && values.length < 3) console.log(`${version} needs so long for "${what}" that it was measured only ${values.length === 1 ? 'once' : 'twice'}.`);
   for (const problem of problems) console.log(`${version} could not be measured, ${problem}`);
 }
@@ -75,7 +76,7 @@ function tableOf(builds) {
   const lines = new Map(builds.flatMap((build) => [...build.lines]));
   const rows = [['', 'at most', ...builds.map(({ version }) => version), '']];
   for (const { what, unit, budget } of lines.values()) {
-    const cells = builds.map((build) => build.lines.get(what)).map((line) => (line ? withUnit(median(line.values), unit) : '-'));
+    const cells = builds.map((build) => build.lines.get(what)).map((line) => (line ? withUnit(middle(line.values), unit) : '-'));
     const line = builds[0].lines.get(what);
     rows.push([what, budget === undefined ? '' : withUnit(budget, unit), ...cells, budget === undefined ? '' : line && isKept(line) ? 'pass' : 'FAIL']);
   }
@@ -85,12 +86,7 @@ function tableOf(builds) {
 
 /** @param {Measured} line */
 function isKept({ budget, values }) {
-  return budget === undefined || median(values) <= budget;
-}
-
-/** @param {number[]} values */
-function median(values) {
-  return values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+  return budget === undefined || middle(values) <= budget;
 }
 
 /** @param {number} value @param {string} unit */

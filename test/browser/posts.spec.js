@@ -1,7 +1,9 @@
 /** The Posts page in the real browser: a list of any length, what a card says and does, and how it looks. */
 import { expect, test } from '@playwright/test';
+import { BUDGETS } from '../../scripts/perf/budgets.mjs';
 import { startExtension } from './helpers/extension.js';
 import { manyPosts, seed } from './helpers/seed.js';
+import { expectToKeep, openingTimes } from './helpers/speed.js';
 
 /** @typedef {Awaited<ReturnType<typeof startExtension>>} Extension */
 /** @typedef {import('@playwright/test').Page} Page */
@@ -41,7 +43,6 @@ const scrollTo = (place) => panel.evaluate((top) => { document.querySelector('.p
 const scrollTop = () => panel.evaluate(() => document.querySelector('.posts').scrollTop);
 /** How many posts the list has, says its tab. */
 const listed = async () => Number((await panel.locator('.tab-count').textContent()).replace(/,/g, ''));
-const middle = (times) => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
 const card = (text) => panel.locator('.card', { hasText: text });
 const filterButton = (name) => panel.locator('.filter-line').getByRole('button', { name, exact: true });
 
@@ -308,7 +309,7 @@ test.describe('a collection of 10,000 posts', () => {
   });
 
   test('answers every key at once', async () => {
-    const times = await panel.evaluate(async () => {
+    await expectToKeep('one key', BUDGETS.key, () => panel.evaluate(async () => {
       const field = document.querySelector('input[type=search]');
       field.focus();
       const text = 'garden wait ferry';
@@ -322,60 +323,42 @@ test.describe('a collection of 10,000 posts', () => {
         found.push(performance.now() - from);
       }
       return found;
-    });
+    }));
     await panel.getByRole('searchbox').press('Escape');
-    console.log(`one key: ${times.map((time) => time.toFixed(1)).join(' ')} ms`);
-    // The budget is 16 ms; a shared computer gets more.
-    expect(middle(times)).toBeLessThan(40);
   });
 
   test('applies a changed prompt at once', async () => {
     await extension.change(panel, prompt('harbour', HARBOUR));
     const pill = panel.getByRole('button', { name: /^About harbour/ });
     await expect(pill).toBeVisible();
-    const times = [];
-    for (const strictness of ['more', 'fewer', 'more', 'fewer', 'more', 'balanced']) {
-      await panel.waitForTimeout(600); // the worker tidies the collection after a change
-      times.push(await panel.evaluate(async (value) => {
-        const number = () => document.querySelector('.pill:nth-child(2) b').textContent;
-        const before = number();
-        const from = performance.now();
-        const drawn = new Promise((resolve) => {
-          new MutationObserver((_, watcher) => {
-            if (number() === before) return;
-            watcher.disconnect();
-            resolve(performance.now());
-          }).observe(document.body, { subtree: true, childList: true, characterData: true });
-        });
-        await chrome.runtime.sendMessage({ type: 'CHANGE_SETTINGS', change: { type: 'set', name: 'strictness', value } });
-        return (await drawn) - from;
-      }, strictness));
-    }
-    console.log(`a changed setting: ${times.map((time) => Math.round(time)).join(' ')} ms, from the click to the drawn list`);
-    // The budget is 150 ms; a shared computer gets more.
-    expect(middle(times)).toBeLessThan(1000);
+    await expectToKeep('from a changed setting to the drawn list', BUDGETS.changedPrompt, async () => {
+      const times = [];
+      for (const strictness of ['more', 'fewer', 'more', 'fewer', 'more', 'balanced']) {
+        await panel.waitForTimeout(600); // the worker tidies the collection after a change
+        times.push(await panel.evaluate(async (value) => {
+          const number = () => document.querySelector('.pill:nth-child(2) b').textContent;
+          const before = number();
+          const from = performance.now();
+          const drawn = new Promise((resolve) => {
+            new MutationObserver((_, watcher) => {
+              if (number() === before) return;
+              watcher.disconnect();
+              resolve(performance.now());
+            }).observe(document.body, { subtree: true, childList: true, characterData: true });
+          });
+          await chrome.runtime.sendMessage({ type: 'CHANGE_SETTINGS', change: { type: 'set', name: 'strictness', value } });
+          return (await drawn) - from;
+        }, strictness));
+      }
+      return times;
+    });
   });
 });
 
 test('opens 2,000 posts at once', async () => {
   await open({}, [prompt('harbour', HARBOUR)], posts(2_000));
   try {
-    await panel.addInitScript(() => {
-      new MutationObserver((_, watcher) => {
-        if (!document.querySelector('.card')) return;
-        watcher.disconnect();
-        window.drawnAfter = performance.now();
-      }).observe(document, { childList: true, subtree: true });
-    });
-    const times = [];
-    for (let i = 0; i < 5; i++) {
-      await panel.reload();
-      await panel.locator('.card').first().waitFor();
-      times.push(await panel.evaluate(() => window.drawnAfter));
-    }
-    console.log(`2,000 posts: ${times.map((time) => Math.round(time)).join(' ')} ms until the list is drawn`);
-    // The budget is 500 ms; a shared computer gets more.
-    expect(middle(times)).toBeLessThan(1000);
+    await expectToKeep('opening 2,000 posts', BUDGETS.opening, () => openingTimes(panel, 5));
     expect(extension.errors).toEqual([]);
   } finally {
     await extension.stop();
