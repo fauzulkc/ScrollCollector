@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Collection } from '../lib/collection/collection.js';
 import { NOTE, openDatabase, readAllPosts, readNote } from '../lib/collection/database.js';
+import { READING } from '../lib/engine/engine.js';
 import { fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 import { createApp } from '../worker/app.js';
@@ -48,9 +49,9 @@ const post = (text, more = {}) => ({ key: `li:urn:li:activity:${7000 + ++number}
 
 /**
  * The worker, on a browser that has allowed the mock service. Give it the browser of an earlier one to see what a worker
- * does that Chrome has stopped and started again.
+ * does that Chrome has stopped and started again. `settles` is false when it asks a model that never answers.
  */
-async function startWorker({ model, fake = createFakeBrowser({ allowed: [LOCAL] }) } = /** @type {{ model?: ReturnType<typeof createMockLanguageModel>, fake?: ReturnType<typeof createFakeBrowser> }} */ ({})) {
+async function startWorker({ model, fake = createFakeBrowser({ allowed: [LOCAL] }), settles = true } = /** @type {{ model?: ReturnType<typeof createMockLanguageModel>, fake?: ReturnType<typeof createFakeBrowser>, settles?: boolean }} */ ({})) {
   const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, fetch: /** @type {any} */ (fetchLocally), LanguageModel: model?.LanguageModel, pause: async () => {} });
   const works = new Set();
   const { inBackground } = app;
@@ -80,7 +81,7 @@ async function startWorker({ model, fake = createFakeBrowser({ allowed: [LOCAL] 
     /** Posts that a page shows. */
     show: (...posts) => send(app, { type: MESSAGE.POSTS, posts }, FEED)
   };
-  await worker.idle();
+  if (settles) await worker.idle();
   return worker;
 }
 
@@ -120,6 +121,18 @@ async function aMoment() {
   for (let i = 0; i < 200; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 const stopTheClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(2026, 11, 24, 12) });
+/** Moves the stopped clock on until the worker has nothing left to do. @param {{ idle: () => Promise<void> }} worker */
+async function letItFinish(worker) {
+  let isDone = false;
+  const done = worker.idle().then(() => {
+    isDone = true;
+  });
+  while (!isDone) {
+    await vi.advanceTimersByTimeAsync(100);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await done;
+}
 
 describe('with the settings a person starts with', () => {
   it('nothing is ever sent, even with keys and permissions', async () => {
@@ -346,12 +359,50 @@ describe("Chrome's built-in model", () => {
     await worker.ask(MESSAGE.BROWSER_MODEL_CHANGED);
     await worker.setUp({ sendAuthor: true });
     await worker.ask(MESSAGE.TEST_PROVIDER, { provider: 'browser' });
-    worker.app.opinions.consider([1]); // the post was being stored when the person paused
+    worker.app.opinions.consider([1], [1]); // the post was being stored when the person paused
     await worker.idle();
     expect(askedAbout(model)).not.toContain('nearly robots');
     await worker.change({ type: 'set', name: 'paused', value: false });
     await worker.idle();
     expect(askedAbout(model)).toContain('nearly robots');
+  });
+
+  it('is asked again after the next start when it only took too long', async () => {
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal);
+    const model = createMockLanguageModel({ answer: silence });
+    const worker = await collecting({ model });
+    await worker.idle(); // it still looks for older posts about the new prompt
+    await worker.show(post('nearly robots'));
+    await until(() => model.asked.length === 1);
+    limit.abort(new DOMException('It took too long.', 'TimeoutError'));
+    await worker.idle();
+    expect(worker.status).toMatchObject({ browser: { state: 'failed', error: expect.stringContaining('did not answer within 15 seconds') }, waiting: 0 });
+    expect((await worker.posts())[0].answers).toEqual({});
+
+    model.answer = () => 'yes';
+    const next = await startWorker({ model, fake: worker.fake });
+    expect((await next.posts())[0]).toMatchObject({ collected: true, answers: { [fingerprint('robots')]: { probability: 0.9 } } });
+    expect(next.status.browser).toEqual({ state: 'ready', error: '' });
+  });
+
+  it('is asked about the newest posts of a large collection, and nobody reads the others', async () => {
+    const database = await openDatabase();
+    const old = (i) => ({ key: `x:${i}`, contentKey: `${i}`, site: 'x.com', url: '', author: '', authorUrl: '', text: `nearly robots ${i}`, at: i, ad: false, collected: false, favourite: false, kept: false, topic: null, vector: null, familiar: false, answers: {} });
+    const { readPost } = await createFakeEngine().load();
+    const collection = new Collection(database);
+    await collection.useModel(READING);
+    await collection.save(Array.from({ length: 1700 }, (_, i) => ({ ...old(i + 1), ...readPost(`nearly robots ${i + 1}`) })));
+    await collection.setNote(NOTE.IMPORTED, { at: 1, posts: 0 });
+    await collection.setNote(NOTE.TIDIED, Date.now());
+    const model = createMockLanguageModel({ answer: silence });
+    const reading = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    const fake = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'p', text: 'robots' }] } } });
+    const worker = await startWorker({ fake, model, settles: false });
+    await until(() => worker.status.waiting === 200 && model.asked.length === 1);
+    expect(askedAbout(model)).toEqual(['nearly robots 1700']);
+    const ranges = reading.mock.calls.flatMap(([range]) => (range instanceof IDBKeyRange && range.upper - range.lower > 100 ? `${range.lower} to ${range.upper}` : []));
+    expect(new Set(ranges)).toEqual(new Set(['1201 to 1700']));
   });
 
   it('is not asked again about a post it could not judge', async () => {
@@ -486,7 +537,74 @@ describe('a cloud service', () => {
     expect(worker.status.cloud).toMatchObject({ state: 'off', provider: 'none' });
   });
 
+  it('is asked about a new post again when the page shows more of it', async () => {
+    stopTheClock();
+    const worker = await collectingWith('jev');
+    mock.reply = () => jevAnswers(0.5);
+    const seen = post('nearly robots …');
+    await worker.show(seen);
+    await until(() => mock.requests.length === 1);
+    await worker.show({ ...seen, text: 'nearly robots, and now the whole story of them' });
+    await vi.advanceTimersByTimeAsync(2000);
+    await worker.idle();
+    expect(sentAbout()).toEqual(['nearly robots …', 'nearly robots, and now the whole story of them']);
+  });
+
+  it('does not wait for Chrome, which may not answer', async () => {
+    const model = createMockLanguageModel();
+    const worker = await collectingWith('jev', {}, { model });
+    /** @type {(state: string) => void} */
+    let answer = () => {};
+    model.LanguageModel.availability = () => new Promise((resolve) => { answer = resolve; });
+    expect((await worker.enterKey('jev', OTHER_KEY)).ok).toBe(true);
+    await worker.show(post('nearly robots'));
+    await until(() => mock.requests.length === 1);
+    answer('downloading');
+    await until(() => worker.status.browser.state === 'downloading');
+  });
+
+  it('is not told whom a post quotes or whose repository it is, unless the person says so', async () => {
+    stopTheClock();
+    const worker = await collectingWith('jev');
+    const posts = [
+      post('Ada Lovelace/arms Nearly robots with arms, by Ada Lovelace'),
+      post('nearly robots (see below)\n\n“They “walk” now” (Grace Hopper (she/her))'),
+      post('“nearly robots”', { author: '' })
+    ];
+    await worker.show(...posts.toReversed());
+    await letItFinish(worker);
+    expect(sentAbout()).toEqual(['arms Nearly robots with arms, by Ada Lovelace', 'nearly robots (see below)\n\n“They “walk” now”', '“nearly robots”']);
+  });
+
   describe('is never asked about stored posts', () => {
+    const more = ', and this is the rest of the story that the page shows now';
+    it.each([
+      ['after it is chosen', async (worker) => {
+        await worker.choose('jev');
+        await worker.enterKey('jev');
+      }],
+      ['after another prompt', async (worker) => worker.addPrompt('robots that cook'), 'jev'],
+      ['after a stop of the worker', async () => {}, 'jev', true]
+    ])('%s, also not when a page completes them', async (_, prepare, cloud, isStopped) => {
+      stopTheClock();
+      const before = cloud ? await collectingWith('jev') : await collecting();
+      mock.reply = () => jevAnswers(0.5);
+      const seen = [post('nearly robots 1'), post('nearly robots 2', { author: '' })];
+      await before.show(...seen);
+      await letItFinish(before);
+      const worker = isStopped ? await startWorker({ fake: before.fake }) : before;
+      await prepare(worker);
+      await worker.idle();
+      expect(worker.status.cloud.state).toBe('ready');
+      mock.requests.length = 0;
+
+      await worker.show({ ...seen[0], text: `nearly robots 1${more}` }, { ...seen[1], author: 'Grace Hopper' });
+      await worker.idle();
+      const [grown, named] = await worker.posts();
+      expect([grown.text, named.author]).toEqual([`nearly robots 1${more}`, 'Grace Hopper']);
+      expect(sentAbout()).toEqual([]);
+    });
+
     it('when it is chosen, or a prompt is added, changed or switched on', async () => {
       stopTheClock();
       const worker = await collecting();
@@ -542,6 +660,17 @@ describe('a cloud service', () => {
       await again.idle();
       expect(sentAbout()).toEqual(['nearly robots 2']);
     });
+  });
+
+  it('is not asked about somebody the person has ignored while the question waited', async () => {
+    stopTheClock();
+    const worker = await collectingWith('jev');
+    await worker.show(post('nearly robots 1', { author: 'Grace Hopper' }), post('nearly robots 2', { author: 'Grace Hopper' }), post('nearly robots 3'));
+    await until(() => worker.status.waiting === 2);
+    await worker.change({ type: 'ignore', list: 'authors', value: 'Grace Hopper' });
+    await letItFinish(worker);
+    expect(sentAbout()).toEqual(['nearly robots 3']);
+    expect(worker.status.waiting).toBe(0);
   });
 
   it('is asked at most as often a day as the person allows, whatever happens to the worker', async () => {

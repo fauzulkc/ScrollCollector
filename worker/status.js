@@ -16,6 +16,7 @@ export function createStatus(app) {
   const current = {
     model: { state: 'resting', error: '' },
     unread: 0,
+    storeError: '',
     upgrade: { state: 'none', error: '' },
     browser: { state: 'unsupported', error: '' },
     cloud: { state: 'off', provider: 'none', error: '', usedToday: 0 },
@@ -52,6 +53,11 @@ export function createStatus(app) {
       const troubledSites = isTroubled ? [...current.troubledSites, site] : current.troubledSites.filter((other) => other !== site);
       status.set({ troubledSites });
       app.inBackground(session.set({ [TROUBLED_KEY]: troubledSites }));
+    },
+    /** @param {boolean} isStored   whether the last posts of a page could be stored */
+    noteStoring(isStored) {
+      const storeError = isStored ? '' : 'The last posts could not be stored, perhaps because this computer has no free space left.';
+      if (storeError !== current.storeError) status.set({ storeError });
     },
     handlers: {
       async [MESSAGE.GET_STATUS]() {

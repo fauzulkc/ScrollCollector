@@ -2,8 +2,7 @@
  * The parts of the worker and what they share. Settings and collection live on the disk; what is kept here can be
  * read again at any time, because Chrome may stop the worker between two events.
  */
-import { loadEngine } from '../lib/engine/engine.js';
-import { MODEL } from '../lib/engine/model.js';
+import { loadEngine, READING } from '../lib/engine/engine.js';
 import { Collection } from '../lib/collection/collection.js';
 import { NOTE, openDatabase, readNote } from '../lib/collection/database.js';
 import { importOlderData } from '../lib/collection/older-data.js';
@@ -62,6 +61,8 @@ import { createTidy } from './tidy.js';
 const STILL_AWAKE_EVERY = 20_000;
 /** Milliseconds. Open pages keep the worker awake, so it cannot wait for Chrome to start a new one. */
 const TRIED_AGAIN_AFTER = 5000;
+/** Milliseconds. What woke the worker may be a page with new posts: they are decided before all stored ones are gone through. */
+const AFTER_THE_FIRST_POSTS = 2000;
 
 /** @param {Partial<Environment>} [environment] @returns {App} */
 export function createApp(environment = {}) {
@@ -174,7 +175,7 @@ async function open(app, noteUpgrade) {
     }
   }
   app.useSettings(readSettings((await storage.get(SETTINGS_KEY))[SETTINGS_KEY]));
-  const hasUnread = await app.collection.useModel(MODEL.sha256);
+  const hasUnread = await app.collection.useModel(READING);
   // A panel that was opened in the meantime has read what was there before the import, or before this model.
   if (hasUnread) app.tell({ type: MESSAGE.CHANGED, everything: true });
   return hasUnread;
@@ -184,6 +185,7 @@ async function open(app, noteUpgrade) {
 async function goOn(app, hasUnread) {
   await app.prompts.read(); // first, because reading thousands of posts takes minutes and the panel compares them meanwhile
   if (hasUnread) await app.collector.readUnread();
+  await app.environment.pause(AFTER_THE_FIRST_POSTS);
   await app.tidy.whenDue();
   await app.opinions.resume();
 }

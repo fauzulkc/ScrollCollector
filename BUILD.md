@@ -45,11 +45,10 @@ For every push and pull request, GitHub checks the types, runs both kinds of tes
 ## Fit, compare and measure
 
 Which posts match, and which topic a post gets, follows from numbers that were fitted on judged examples
-([eval/README.md](eval/README.md)). Fit them again after changing the model or how it reads a text. What was read before is
-kept, so delete it first:
+([eval/README.md](eval/README.md)). Fit them again after changing the model or how it reads a text (raise `READING` in
+`lib/engine/engine.js` then):
 
 ```bash
-rm -rf .cache/readings
 node eval/matching/fit-lines.mjs
 node eval/matching/fit-topics.mjs
 ```

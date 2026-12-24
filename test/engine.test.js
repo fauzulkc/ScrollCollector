@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import asc from 'assemblyscript/asc';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { loadEngine } from '../lib/engine/engine.js';
+import { loadEngine, READING } from '../lib/engine/engine.js';
 import { MODEL } from '../lib/engine/model.js';
 import { DIMENSIONS, similarity } from '../lib/engine/vectors.js';
 import { CALIBRATION } from '../lib/matching/calibration.js';
@@ -53,8 +53,9 @@ describe('vectors', () => {
     }
   });
 
-  it('are the bytes this version stores: who changes them on purpose changes MODEL too, so that stored posts are read again', () => {
-    expect(sha256(new Uint8Array(vectors.flatMap((vector) => [...vector])))).toBe('8d3c49d4138eb1b9924a6b091511ba970362f193899eb316e31cee55c12baca5');
+  it('are the bytes this version stores: who changes them on purpose changes READING too, so that stored posts are read again', () => {
+    expect({ READING, vectors: sha256(new Uint8Array(vectors.flatMap((vector) => [...vector]))) })
+      .toEqual({ READING: `${MODEL.sha256} 1`, vectors: '8be59a9072791c6c85785ca4ff9bdad7a24b7b69ee6953ccb20e3bbc56e73f87' });
   });
 
   it('read the beginning of a long text and nothing after it', () => {
@@ -91,7 +92,7 @@ describe('texts the model cannot say anything about', () => {
 
   it('knows which posts are written in a language it reads well', () => {
     for (const text of ['We are hiring two bakers for the new shop near the station.', 'Night trains are back 🎉 https://trains.example.com/night?from=lisbon #travel',
-      'Our Kubernetes operator now restarts pods in parallel, see CHANGELOG.md']) {
+      'Our Kubernetes operator now restarts pods in parallel, see CHANGELOG.md', 'NVIDIA/garak\n\nthe LLM vulnerability scanner', 'Did Google just dethrone OpenAI and Anthropic?']) {
       expect(engine.readPost(text).familiar, text).toBe(true);
     }
     for (const text of ['L’été dernier, nous avons planté des haricots près de la rivière.', 'Die neue Radspur in der Innenstadt ist seit Montag offen.',
@@ -100,11 +101,16 @@ describe('texts the model cannot say anything about', () => {
     }
   });
 
-  it('gives a short prompt the benefit of the doubt, but not one that is foreign from end to end', () => {
-    for (const text of ['Kubernetes', 'Radwege', 'রান্না', 'Posts über Radwege in the city', 'Shakib Al Hasan and Mushfiqur Rahim']) {
+  it('trusts what it makes of a prompt in Latin letters, because names are foreign words too, and of no other script', () => {
+    for (const text of ['Kubernetes, Terraform, Ansible', 'Shakib Al Hasan and Mushfiqur Rahim', 'Wärmepumpen Photovoltaikanlagen Solarthermie', '1984', 'λ calculus', 'Tesla 特斯拉']) {
       expect(engine.readPrompt(text).familiar, text).toBe(true);
     }
-    for (const text of ['Wärmepumpen Photovoltaikanlagen Solarthermie', 'Wärmepumpen Photovoltaikanlagen Solarthermie Dachdämmung in Altbauten', 'বাগানে সবজি চাষের খবর']) expect(engine.readPrompt(text).familiar, text).toBe(false);
+    for (const text of ['রান্না', 'বাগানে সবজি চাষের খবর', '足球', 'สูตรอาหาร', 'AI সম্পর্কে নতুন খবর']) expect(engine.readPrompt(text).familiar, text).toBe(false);
+  });
+
+  it('makes the same of a wish in whatever words somebody asks for it', () => {
+    const plain = engine.readPrompt('night trains');
+    for (const text of ['Find me posts about night trains.', '🚂 Night trains 🚂', '“Night trains”, etc.', '- 𝗡𝗶𝗴𝗵𝘁 𝘁𝗿𝗮𝗶𝗻𝘀']) expect(engine.readPrompt(text), text).toEqual(plain);
   });
 });
 

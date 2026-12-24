@@ -1,13 +1,12 @@
 /**
  * The prompt-matching sets, read by the engine the extension ships (lib/engine), plus the truth about every pair.
- * Vectors are kept in .cache/readings, by model file and set, so a second run starts at once. After a change to how the
- * engine reads a text, delete that folder: the names of the files stay the same.
+ * Vectors are kept in .cache/readings, by the version of the reading (READING in lib/engine/engine.js) and set, so a
+ * second run starts at once.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadEngine } from '../../lib/engine/engine.js';
-import { MODEL } from '../../lib/engine/model.js';
+import { loadEngine, READING } from '../../lib/engine/engine.js';
 import { DIMENSIONS, VectorTable } from '../../lib/engine/vectors.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -58,7 +57,7 @@ export async function loadSet(name) {
 
 /** @param {string} name @param {string[]} posts @param {string[]} prompts */
 async function readTexts(name, posts, prompts) {
-  const cache = path.join(ROOT, '.cache/readings', `${name}-${MODEL.sha256.slice(0, 16)}-${posts.length}-${prompts.length}.bin`);
+  const cache = path.join(ROOT, '.cache/readings', `${name}-${READING.replace(' ', '-')}-${posts.length}-${prompts.length}.bin`);
   // One line of DIMENSIONS + 1 numbers per text: its vector, then whether the model knows its language.
   const line = DIMENSIONS + 1;
   const size = (posts.length + prompts.length) * line;

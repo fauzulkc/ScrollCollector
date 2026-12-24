@@ -3,17 +3,17 @@
  * Which questions are open follows from the facts (lib/opinions/questions.js).
  *
  * The browser's own model runs on this computer. It is asked about everything that is stored, and after a start it goes
- * on where it stopped. A cloud service gets the text and costs money: it is only ever asked about posts that have just
- * been collected, and it never steps in for the browser's model.
+ * on where it stopped. A cloud service gets the text and costs money: it is only ever asked about posts that were new
+ * under the present settings, and it never steps in for the browser's model.
  */
-import { NOTE, readAllPosts, readNote, readPosts } from '../lib/collection/database.js';
+import { NOTE, readNewestFirst, readNote, readPosts } from '../lib/collection/database.js';
 import { BAND, bestBand } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 import { browserModelState, createBrowserModel } from '../lib/opinions/browser.js';
 import { createJev } from '../lib/opinions/jev.js';
 import { createOpenAI } from '../lib/opinions/openai.js';
 import { FOREVER, NOT_SURE, OpinionError, originOf, pauseAfter, TEST_QUESTION } from '../lib/opinions/opinion.js';
-import { isOpen, MOST_OPEN, openQuestions, questionFor } from '../lib/opinions/questions.js';
+import { isOpen, joined, MOST_OPEN, openQuestions, questionFor } from '../lib/opinions/questions.js';
 import { describeKeys, readKey, writeKey } from '../lib/settings/secrets.js';
 import { CLOUD_PROVIDERS } from '../lib/settings/settings.js';
 import { Refusal } from './router.js';
@@ -38,8 +38,6 @@ import { Refusal } from './router.js';
 
 /** All in milliseconds. At most 30 cloud questions a minute. */
 const BETWEEN_CLOUD_QUESTIONS = 2000;
-/** A page can complete a post that was stored long ago. For a cloud service that does not make it a new one. */
-const JUST_COLLECTED = 10 * 60_000;
 /** A pause up to this long is waited for. After a longer one the next post, or the next start, goes on. */
 const LONGEST_WAIT = 2 * 60_000;
 
@@ -61,6 +59,9 @@ export function createOpinions(app) {
   const { browser, fetch, LanguageModel } = app.environment;
   /** @type {Round|undefined} none before the first question, and after everything was stopped */
   let current;
+  /** Posts that were not there before, since the person changed something last. A page may complete them later. */
+  let fresh = { settings: app.settings, rows: /** @type {Set<number>} */ (new Set()) };
+  let lastSearch = 0;
   /** Aborted when the person changes who is asked, or how: a test of before says nothing about it. */
   let setup = new AbortController();
   /** Cloud questions of one day. */
@@ -114,22 +115,25 @@ export function createOpinions(app) {
   async function updateStatus() {
     const look = ++lastLook;
     await recall();
-    const { secondOpinion } = app.settings;
-    const { cloud } = secondOpinion;
-    const model = await browserModelState(LanguageModel);
-    const status = /** @type {Pick<Status, 'browser'|'cloud'>} */ ({
-      browser: { state: model !== 'unsupported' && !secondOpinion.browser ? 'off' : model, error: '' },
-      cloud: { state: cloud === 'none' ? 'off' : await cloudState(cloud), provider: cloud, error: '', usedToday: usedToday() }
-    });
-    const asked = cloud === 'none' ? status.browser : status.cloud;
+    const { cloud: provider, browser: isWanted } = app.settings.secondOpinion;
+    const looking = browserModelState(LanguageModel).then((model) => /** @type {Status['browser']} */ ({ state: model !== 'unsupported' && !isWanted ? 'off' : model, error: '' }));
+    const cloud = /** @type {Status['cloud']} */ ({ state: provider === 'none' ? 'off' : await cloudState(provider), provider, error: '', usedToday: usedToday() });
+    // Chrome may take seconds to say how its model is. A question to a cloud service does not wait for that.
+    const model = provider === 'none' ? await looking : undefined;
+    const asked = model ?? cloud;
     const isReady = asked.state === 'ready';
     if (isReady && failure) Object.assign(asked, { state: 'failed', error: failure.error });
 
     if (look === lastLook) { // one that began earlier can end later, and knows less
-      const hasArrived = asked === status.browser && isReady && ['downloadable', 'downloading'].includes(app.status.current.browser.state);
-      app.status.set(status);
+      const hasArrived = model && isReady && ['downloadable', 'downloading'].includes(app.status.current.browser.state);
+      app.status.set(model ? { browser: model, cloud } : { cloud });
       showWaiting();
       if (hasArrived) app.inBackground(resume());
+    }
+    if (!model) {
+      app.inBackground(looking.then((browser) => {
+        if (look === lastLook) app.status.set({ browser });
+      }));
     }
     return isReady;
   }
@@ -177,14 +181,29 @@ export function createOpinions(app) {
     showWaiting();
   }
 
-  /** Puts the open questions about some posts before the others. @param {Round} round @param {Promise<Post[]>} reading   oldest first */
-  async function add(round, reading) {
-    const [prompts, posts] = await Promise.all([collectingPrompts(), reading]);
-    const wanted = round.provider === 'browser' ? posts : posts.filter((post) => Date.now() - post.at < JUST_COLLECTED);
-    const questions = new Map([...openQuestions(wanted.reverse(), prompts, app.settings.strictness), ...round.questions]);
-    round.questions = new Map([...questions].slice(0, MOST_OPEN));
+  /** Puts the open questions about some posts before the others. @param {Round} round @param {number[]} rows */
+  async function add(round, rows) {
+    const [prompts, posts] = await Promise.all([collectingPrompts(), readPosts(app.database, rows)]);
+    round.questions = joined(openQuestions(posts.reverse(), prompts, app.settings.strictness), round.questions);
     showWaiting();
     askAll(round);
+  }
+
+  /** Looks for open questions in the whole collection, the newest posts first, until there are enough. @param {Round} round */
+  async function search(round) {
+    const number = ++lastSearch;
+    const prompts = await collectingPrompts();
+    round.questions = new Map();
+    let found = 0;
+    for await (const posts of readNewestFirst(app.database)) {
+      if (number !== lastSearch || round.ending.signal.aborted) return;
+      const questions = openQuestions(posts, prompts, app.settings.strictness);
+      round.questions = joined(round.questions, questions);
+      showWaiting();
+      askAll(round);
+      found += questions.size;
+      if (found >= MOST_OPEN) return;
+    }
   }
 
   /** @param {Round} round */
@@ -211,7 +230,7 @@ export function createOpinions(app) {
     const [[name, { row, fingerprint }]] = round.questions;
     const prompt = (await collectingPrompts()).find((candidate) => candidate.fingerprint === fingerprint);
     const [post] = await readPosts(app.database, [row]);
-    if (!post || !prompt || !isOpen(post, prompt, app.settings.strictness)) {
+    if (!post || !prompt || app.rules.reasonOf(post) || !isOpen(post, prompt, app.settings.strictness)) {
       round.questions.delete(name);
       return true;
     }
@@ -244,6 +263,7 @@ export function createOpinions(app) {
       if (signal.aborted) return false;
       if (!(error instanceof OpinionError)) throw error;
       await noteFailure(error);
+      if (error.effect === 'later') return true;
       if (error.effect !== 'skip') return false;
       // The browser's model would find this question open again after every start.
       return round.provider !== 'browser' || (await keep(post, prompt, NOT_SURE, 'browser'));
@@ -271,10 +291,7 @@ export function createOpinions(app) {
     if (!app.isReading()) return;
     const round = currentRound();
     if (round.provider !== 'browser') askAll(round);
-    else if (await updateStatus()) {
-      round.questions = new Map();
-      await add(round, readAllPosts(app.database));
-    }
+    else if (await updateStatus()) await search(round);
   }
 
   /** After a change of who is asked, or how. */
@@ -305,9 +322,17 @@ export function createOpinions(app) {
   };
 
   return {
-    /** Posts that were just stored or completed: the only ones a cloud service is ever asked about. @param {number[]} rows */
-    consider(rows) {
-      if (app.isReading()) app.inBackground(add(currentRound(), readPosts(app.database, rows)));
+    /**
+     * Posts that were just stored or completed.
+     * @param {number[]} rows
+     * @param {number[]} added   those of them that were not there before: nothing else ever reaches a cloud service
+     */
+    consider(rows, added) {
+      if (fresh.settings !== app.settings) fresh = { settings: app.settings, rows: new Set() };
+      for (const row of added) fresh.rows.add(row);
+      if (!app.isReading()) return;
+      const round = currentRound();
+      app.inBackground(add(round, round.provider === 'browser' ? rows : rows.filter((row) => fresh.rows.has(row))));
     },
     resume,
     settingsChanged: startOver,

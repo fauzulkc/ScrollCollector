@@ -86,10 +86,12 @@ export function createCollector(app) {
       }
       const stored = rows.filter((row) => row !== null);
       app.tell({ type: MESSAGE.CHANGED, rows: stored });
-      app.opinions.consider(stored);
+      app.status.noteStoring(true);
+      app.opinions.consider(stored, stored.filter((row) => !kept[rows.indexOf(row)].isStored));
       app.inBackground(app.tidy.whenFull(stored.length));
     } catch (error) {
       console.error('[ScrollCollector] posts could not be stored', error);
+      app.status.noteStoring(false);
       for (const { position } of kept) results[position] = POST_STATUS.RETRY;
     }
     return results;

@@ -212,7 +212,7 @@ describe("Chrome's built-in model", () => {
     await vi.waitFor(() => expect(model.asked).toHaveLength(1));
     expect(limits.map(({ milliseconds }) => milliseconds)).toEqual([15_000]);
     limits[0].end();
-    expect(await answer).toMatchObject({ effect: 'skip', message: "Chrome's built-in model did not answer within 15 seconds. If that happens often, this computer is too slow for it: switch it off." });
+    expect(await answer).toMatchObject({ effect: 'later', message: "Chrome's built-in model did not answer within 15 seconds. If that happens often, this computer is too slow for it: switch it off." });
     expect(model.open.size).toBe(1);
   });
 
@@ -314,9 +314,19 @@ describe('OpenAI', () => {
 
   it('is asked without a choice of reasoning when the model has none, and keeps that in mind', async () => {
     mock.reply = ({ body }) => (body.reasoning ? { status: 400, body: { error: { message: "Unsupported parameter: 'reasoning.effort' is not supported with this model.", type: 'invalid_request_error', param: 'reasoning.effort', code: 'unsupported_parameter' } } } : openAIAnswers('no'));
-    const service = openAI();
-    expect([await service.ask(QUESTION, { signal }), await service.ask(QUESTION, { signal })]).toEqual([0.1, 0.1]);
+    const askAnew = (model) => openAI({ model }).ask(QUESTION, { signal }); // as the worker does for every few posts
+    expect([await askAnew('without-reasoning'), await askAnew('without-reasoning')]).toEqual([0.1, 0.1]);
     expect(mock.requests.map(({ body }) => 'reasoning' in body)).toEqual([true, false, false]);
+    await askAnew('another-model');
+    expect(mock.requests.slice(3).map(({ body }) => 'reasoning' in body)).toEqual([true, false]);
+  });
+
+  it('may say something before it answers', async () => {
+    const message = (...texts) => ({ type: 'message', content: texts.map((text) => ({ type: 'output_text', text })) });
+    for (const output of [[message('Let me see.'), message('{"answer":"yes"}')], [message('It is about a robot.', '{"answer":"yes"}')], [{ type: 'message' }, message('{"answer":"yes"}')]]) {
+      mock.reply = () => ({ body: { status: 'completed', output } });
+      expect(await openAI().ask(QUESTION, { signal })).toBe(0.9);
+    }
   });
 
   it.each([

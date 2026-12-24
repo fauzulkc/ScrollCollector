@@ -14,9 +14,14 @@ const FEED = page('https://www.linkedin.com/feed/');
 let number = 0;
 const post = (text, more = {}) => ({ key: `li:urn:li:activity:${7000 + ++number}`, url: `https://www.linkedin.com/feed/update/urn:li:activity:${7000 + number}/`, author: 'Ada', authorUrl: '', text, ad: false, image: '', ...more });
 
-/** @param {ReturnType<typeof createFakeBrowser>} [fake] @param {ReturnType<typeof createFakeEngine>} [engine] */
-async function start(fake = createFakeBrowser(), engine = createFakeEngine()) {
-  const app = createApp({ browser: fake.browser, loadEngine: engine.load, LanguageModel: undefined });
+/** @param {number} milliseconds */
+const pause = (milliseconds) => new Promise((resolve) => { setTimeout(resolve, milliseconds); });
+/**
+ * A model that has failed is started again at once, unless the test brings its own `pause`.
+ * @param {ReturnType<typeof createFakeBrowser>} [fake] @param {ReturnType<typeof createFakeEngine>} [engine] @param {object} [environment]
+ */
+async function start(fake = createFakeBrowser(), engine = createFakeEngine(), environment = {}) {
+  const app = createApp({ browser: fake.browser, loadEngine: engine.load, LanguageModel: undefined, pause: async (milliseconds) => (engine.fails ? undefined : pause(milliseconds)), ...environment });
   await app.start();
   return { ...fake, app, engine, posts: () => readAllPosts(app.database) };
 }
@@ -151,6 +156,7 @@ describe('a start', () => {
 
   it('sends the panel several changes of its state together', async () => {
     const { app, told } = await start();
+    await app.collector.readUnread(); // what the start does; it changes the state as well
     const states = () => told.filter(({ type, status }) => type === MESSAGE.STATUS && status.unread > 0);
     for (const unread of [3, 2, 1]) app.status.set({ unread });
     await vi.waitFor(() => expect(states()).not.toEqual([]));
@@ -273,17 +279,23 @@ describe('collecting', () => {
     expect(await posts()).toHaveLength(1);
   });
 
-  it('asks the page to come back when the model fails, and stores nothing', async () => {
-    const { app, posts, engine } = await start();
+  it('asks the page to come back when the model fails, stores nothing, and starts the model again a little later', async () => {
+    const { promise: aLittleLater, resolve: itIsLater } = Promise.withResolvers();
+    const engine = createFakeEngine();
+    const load = vi.spyOn(engine, 'load');
+    const { app, posts } = await start(createFakeBrowser(), engine, { pause: (milliseconds) => (milliseconds === 5000 ? aLittleLater : pause(milliseconds)) });
     await begin(app);
     engine.fails = true;
     await addPrompt(app, 'robots');
-    const seen = post('robots');
-    expect(await offer(app, seen)).toEqual([POST_STATUS.RETRY]);
+    const seen = [post('robots 1'), post('robots 2'), post('robots 3')];
+    expect(await offer(app, ...seen)).toEqual(seen.map(() => POST_STATUS.RETRY));
     expect(await posts()).toEqual([]);
     expect(app.status.current.model).toEqual({ state: 'failed', error: 'The model could not be started: no model' });
+    expect(load, 'for a prompt and three posts').toHaveBeenCalledOnce();
     engine.fails = false;
-    expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
+    expect(await offer(app, ...seen)).toEqual(seen.map(() => POST_STATUS.RETRY));
+    itIsLater(undefined);
+    expect(await offer(app, ...seen)).toEqual(seen.map(() => POST_STATUS.COLLECTED));
     expect(app.status.current.model).toEqual({ state: 'ready', error: '' });
   });
 
@@ -309,14 +321,16 @@ describe('collecting', () => {
     expect(await readNote(app.database, NOTE.UNREAD)).toBe(undefined);
   });
 
-  it('asks the page to come back when a post could not be stored', async () => {
+  it('asks the page to come back when a post could not be stored, and says so until one could', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { app, posts } = await start();
     await begin(app);
     vi.spyOn(app.collection, 'save').mockRejectedValueOnce(new Error('The disk is full.'));
     const seen = post('robots');
     expect(await offer(app, seen)).toEqual([POST_STATUS.RETRY]);
+    expect(app.status.current.storeError).toBe('The last posts could not be stored, perhaps because this computer has no free space left.');
     expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
+    expect(app.status.current.storeError).toBe('');
     expect(await posts()).toHaveLength(1);
   });
 

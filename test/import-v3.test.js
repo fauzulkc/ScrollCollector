@@ -584,13 +584,12 @@ describe('the old list, after its posts have come over', () => {
   it('loses what the person removes, once that cannot be taken back', async () => {
     const [comment, crane] = [itemV3({ textSnippet: 'My unsent comment about my illness' }), itemV3({ textSnippet: 'The crane is back' })];
     const fake = createFakeBrowser({ stored: storedV3({ stack: [comment, crane, null] }) });
-    const waits = [];
-    const app = await start(fake, { pause: (milliseconds) => new Promise((resolve) => { waits.push({ milliseconds, resolve }); }) });
+    const { promise: undoIsOver, resolve: endUndo } = Promise.withResolvers();
+    const app = await start(fake, { pause: async (milliseconds) => (milliseconds > UNDO_SECONDS * 1000 ? undoIsOver : undefined) });
     const { row } = (await readAllPosts(app.database)).find(({ text }) => text.startsWith('My unsent'));
     await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [row] });
     expect(fake.local.get('stack')).toHaveLength(3);
-    const wait = waits.find(({ milliseconds }) => milliseconds > UNDO_SECONDS * 1000);
-    wait.resolve();
+    endUndo(undefined);
     await settled();
     expect(fake.local.get('stack')).toEqual([crane, null]);
     expect(await texts(app)).toEqual(['The crane is back']);

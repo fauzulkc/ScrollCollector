@@ -194,7 +194,8 @@ describe('in the worker', () => {
 
   it('leaves the panel a moment to show a change, and is done once for all changes of that moment', async () => {
     const { promise: moment, resolve: pass } = Promise.withResolvers();
-    const { app, change } = await start({ pause: () => /** @type {Promise<any>} */ (moment) });
+    const { app, change } = await start();
+    app.environment.pause = () => /** @type {Promise<any>} */ (moment);
     const noted = vi.spyOn(app.collection, 'setNote');
     const runs = () => noted.mock.calls.filter(([name]) => name === NOTE.TIDIED).length;
     await change({ type: 'add-prompt', prompt: { id: 'gardens', text: 'gardens' } });
