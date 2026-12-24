@@ -536,3 +536,25 @@ topics now: 69% of posts get one, a reader accepts 83.2% of them
 
 What it does not show: the posts are invented, few prompts are not English, and no post is longer than about 1,100
 characters. No surface of the product quotes these numbers (DEC-9).
+
+### AFTER THE EXAM (2026-12-25, commit de38c9f): how texts are read was repaired; the exam was not scored again
+Reviewers of the release candidate found, without the exam, that the same wish found other posts in other words, that a
+prompt made of names never collected anything, and that titles full of names counted as a foreign language. The model, the
+lines and the topic layer are those of the exam. Two things around them changed, both decided on `dev` alone:
+- **What the model reads of a prompt** (`lib/engine/subject.js`): the subject, without request words, emojis and end marks.
+- **What counts as familiar** (`lib/engine/engine.js`): a prompt in Latin letters; a post with half of its words known and
+  a common English one among them. "No change afterwards" was said above of the model, the lines and the layer; this limit
+  was frozen with them, so the change is recorded here as what it is.
+
+The numbers of the exam therefore describe commit 396af05, not the release. No surface quotes them (DEC-9, DEC-13).
+
+| on `dev`, balanced, English prompts: right / wrong matches | before | now |
+|---|---|---|
+| all 66, as they are written | 258 / 259 | 251 / 242 |
+| 49 of them, as "posts about X" | 225 / 379 | 182 / 187 |
+| ... as "Find posts related to X." | 219 / 394 | 182 / 187 |
+| ... as "Can you please find me the latest posts about X?" | 218 / 450 | 182 / 187 |
+| ... with an emoji on each side | 220 / 365 | 182 / 187 |
+
+Mean average precision over all prompts of `dev`: 0.526 before, 0.519 now, a tie by the rule above. Matches of the balanced
+line: precision 0.491 → 0.501, recall 0.438 → 0.428. Of 1,270 posts none got another vector, and 6 became familiar.

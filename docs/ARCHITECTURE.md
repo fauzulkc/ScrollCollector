@@ -45,9 +45,11 @@ Rules that keep it that way (a review rejects a change that breaks one):
 
 ```
 lib/            pure or storage; no chrome.* except storage areas that are passed in
-  engine/       the model: encoder.ts -> encoder.wasm, tokenizer, engine, vectors (VectorTable), model.js (which one)
+  engine/       the model: encoder.ts -> encoder.wasm, tokenizer, engine, subject.js (what a prompt is about), vectors
+                (VectorTable), model.js (which one)
   matching/     matching.js (strength, bands, places), topics.js, ignore.js; calibration.js and topic-layer.js are fitted
-  collection/   database.js (shape, reading), collection.js (every write), limits.js, import-v3.js
+  collection/   database.js (shape, reading), collection.js (every write), limits.js; older-data.js and import-v3.js for
+                what 0.11.0 left
   settings/     settings.js (shape, defaults), changes.js (every change), secrets.js (keys)
   opinions/     opinion.js (one interface), browser.js, openai.js, jev.js; cloud.js, contacts.js, questions.js serve them
   previews/     from an image address to a small picture
@@ -67,7 +69,8 @@ test/           *.test.js (Vitest, Node), browser/*.spec.js (Playwright, real Ch
 **Posts**: IndexedDB `scrollcollector`, `lib/collection/database.js`. One record per post, the vector inside it.
 Measured: reading 10,000 posts takes 146 ms with vectors inside and 103 ms with vectors kept in blocks of their
 own; 43 ms at the limit are not worth a second store that must be kept in step. `row` is the name of a post
-everywhere. Stores: `posts`, `previews` (row -> small picture), `removed` (keys that must not come back), `notes`.
+everywhere. Stores: `posts`, `previews` (row -> small picture), `removed` (names that must not come back), `notes`.
+Chrome closes the database when the disk fails or is full; whoever needs it next opens it again (`Database`).
 
 **Settings**: one object in `chrome.storage.local`, `lib/settings/settings.js`. Only choices are stored;
 `readSettings()` completes and repairs whatever it is given. Every change is one of `lib/settings/changes.js`.
@@ -83,7 +86,13 @@ full collection has grown, and a second after a change, so that the panel shows 
 
 **The same post.** Its key is its address on its site (`lib/identity.js`). Without one it is known by its author and the
 first 400 characters of its words, and two texts are the same when one is the beginning of the other. Once its address is
-known, the stored post gets it.
+known, the stored post gets it. A Facebook post with a photo is named by the photo on one page and by its own address on
+another; it is found under both (`alias`). A longer text replaces the stored one, and so does one that its author has
+corrected. The names of the last 5,000 removed posts are remembered, so that no page brings them back.
+
+**What 0.11.0 left.** Its settings and posts come over at the first start, in one transaction. Its list stays for 30 days,
+in case something is missing or the person goes back to it. What is removed here leaves that list too, and what the old
+version collects in the meantime comes over (`tendOlderData`). Its databases can be made again and are deleted at once.
 
 ## 5. The model: `lib/engine/`
 
@@ -92,8 +101,16 @@ There is no model setting. `encoder.wasm` is a 6 KB BERT encoder with 8-bit weig
 this. It runs inside the service worker; the model file is streamed into its memory once. When Chrome stops the
 worker the memory is gone; starting again takes a fraction of a second. No offscreen document, no threads.
 
-The model reads English. `Reading.familiar` says whether it knows enough of a text's words. For other languages
-"alike" often only means "the same language", so such a post is never more than a possible match.
+The model reads English. `Reading.familiar` says whether it knows enough of a text's words; names are unknown words too, so
+half of them are enough when one is a common English one. For other languages "alike" often only means "the same
+language", so such a post is never more than a possible match. A prompt only has to be in Latin letters: it is short, and
+often a list of names.
+
+A prompt is read without what only asks for it (`subject.js`): "Find me posts about X!" is read as X. Such words and marks
+make every post look more alike to the prompt than the match lines expect.
+
+`READING` in `engine.js` names the model and the way a text is read. Whoever changes either raises it: the stored posts are
+then read again in the background, and the evaluation reads its sets again.
 
 ## 6. Matching: `lib/matching/matching.js`
 
@@ -118,8 +135,13 @@ parts share. Every module exports one `create…(app)`.
   start after an installation, an update or switching the extension on also reaches the tabs that are open already.
 - `opinions.js`, `previews.js`, `tidy.js`, `status.js`, `model.js`, `posts.js`.
 
-Chrome may stop the worker at any time. So nothing waits only in memory that matters: open questions and unread
-posts are found again from the facts at the next start. Work no event waits for runs inside `app.keepAwake()`.
+Chrome may stop the worker at any time. So nothing waits only in memory that matters: unread posts and the open questions
+for Chrome's model are found again from the facts at the next start. Questions for a cloud service are not looked for again
+(section 10). Work no event waits for runs inside `app.keepAwake()`.
+
+After a start the posts of open pages go first; tidying and open questions follow two seconds later. A model that does not
+start is tried again after five seconds, not for every post, and at once when somebody asks for it. The status says when
+posts cannot be stored.
 
 What somebody does in the panel goes first: while one of its commands is under way, no post is read by the model
 (`model.giveWayTo()`). So a click takes as long as the reading of one post, also while somebody scrolls fast.
@@ -159,15 +181,18 @@ update that reads or keeps something differently, `WhatChanged.jsx` stands above
 Only possible matches are asked about, after they are stored, one at a time. The open questions follow from the
 facts: a possible match of a collecting prompt without an answer to that prompt's words.
 
-- `browser`: Chrome's built-in model, on the device, used by itself once Chrome has it (the newest 200 questions).
+- `browser`: Chrome's built-in model, on the device, used by itself once Chrome has it (the newest 200 questions, which
+  are looked for in portions, newest posts first).
 - `openai`, `jev`: only if the person switched that service on and Chrome was allowed to contact it, one of them, never
-  as a chain (DEC-5), only for posts collected from then on, at most `perDay` a day, never a picture. E-mail addresses
-  and phone numbers that are recognised in the text are blanked before it is sent; what is stored on the device stays as
-  it was written.
+  as a chain (DEC-5), at most `perDay` a day, never a picture. It is asked about posts that came after the last change of
+  the settings and about no other, not even after a restart. E-mail addresses and phone numbers that are recognised in the
+  text are blanked before it is sent; what is stored on the device stays as it was written. Unless the person sends the
+  author too, the names that a page reader puts into a text (whom a post quotes, whose repository it is) are left out.
 
 An answer near one half means "not sure": the post stays a possible match.
 
 ## 11. Previews: `lib/previews/`, `worker/previews.js`
 
 When a post is collected its picture is fetched once from the site's own picture server, without cookies or
-referrer, made small (at most 32 KB) and stored. The address is not stored. Pictures never leave the device.
+referrer, made small (at most 32 KB) and stored. The address is not stored. Pictures never leave the device. Nothing is
+fetched where Chrome does not allow it: such a request would tell the server which extension asks.
