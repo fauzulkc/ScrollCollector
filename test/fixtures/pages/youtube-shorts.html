@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dough in 40 seconds - YouTube</title>
+  <!-- The page of Shorts on YouTube: one panel shows the title and the channel of one Short after the other. All names and words are invented. -->
+  <style>
+    ytd-app { display: block; margin: 0 auto; width: 500px; }
+    ytd-reel-video-renderer, yt-reel-metapanel-view-model, yt-reel-channel-bar-view-model, yt-shorts-video-title-view-model { display: block; }
+    ytd-reel-video-renderer { height: 500px; }
+  </style>
+</head>
+<body>
+  <ytd-app>
+    <ytd-shorts>
+      <ytd-reel-video-renderer>
+        <div id="shorts-player">
+          <video src="blob:https://www.youtube.com/2"></video>
+          <div>2x</div><div>If playback doesn't begin shortly, try restarting your device.</div><div>•</div><div>Share</div><div>Include playlist</div>
+          <div>An error occurred while retrieving sharing information. Please try again later.</div><div>0:00</div><div>0:00 / 0:40</div>
+        </div>
+      </ytd-reel-video-renderer>
+      <yt-reel-metapanel-view-model>
+        <button aria-label="Search for no-knead bread"><div>no-knead bread</div></button>
+        <yt-reel-channel-bar-view-model>
+          <yt-avatar-shape><div aria-label="Go to channel @flourandfire" role="button" tabindex="0"><img alt="" src="https://yt3.ggpht.com/flour=s48"></div></yt-avatar-shape>
+          <span dir="auto"><a href="/@flourandfire/shorts">@flourandfire</a></span>
+          <button aria-label="Subscribe to @flourandfire."><div>Subscribe</div></button>
+        </yt-reel-channel-bar-view-model>
+        <yt-shorts-video-title-view-model><h1 role="link" tabindex="0"><span role="text">Dough in 40 seconds <a href="/hashtag/bread">#bread</a></span></h1></yt-shorts-video-title-view-model>
+        <button aria-label="Music"><div>Slow Morning · Paper Lanterns</div></button>
+      </yt-reel-metapanel-view-model>
+      <div id="actions"><button aria-label="like this video along with 98 thousand other people"><div>98K</div></button><button><div>1,204</div></button></div>
+    </ytd-shorts>
+  </ytd-app>
+</body>
+</html>

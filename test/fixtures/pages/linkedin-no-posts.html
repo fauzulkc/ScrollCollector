@@ -1,0 +1,15 @@
+<!-- Pages of LinkedIn on which a person sees no posts. All names and words are invented. -->
+<template data-page="sign in" data-address="https://www.linkedin.com/login">
+  <main><h1>Sign in</h1><form><label>Email or phone <input name="session_key"></label><label>Password <input type="password" name="session_password"></label><button type="submit">Sign in</button></form><a href="/checkpoint/rp/request-password-reset">Forgot password?</a></main>
+</template>
+<template data-page="empty feed" data-address="https://www.linkedin.com/feed/">
+  <main><button type="button">Start a post</button><div role="list" data-testid="mainFeed" data-component-type="LazyColumn"></div><h2>Follow people to fill your feed</h2><a href="https://www.linkedin.com/mynetwork/">Find people you know</a></main>
+</template>
+<template data-page="profile" data-address="https://www.linkedin.com/in/jane-kim-0a1b2c/">
+  <main>
+    <h1>Jane Kim</h1><p>Runs a repair shop for old radios</p>
+    <h2>Experience</h2>
+    <div role="list"><div role="listitem"><p>Owner, Kim Radio</p></div><div role="listitem"><p>Technician, Harbour Audio</p></div><div role="listitem"><p>Apprentice, Harbour Audio</p></div></div>
+    <h2>People you may know</h2><a href="https://www.linkedin.com/in/ola-berg-3/">Ola Berg</a>
+  </main>
+</template>

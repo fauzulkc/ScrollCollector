@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Jobs | LinkedIn</title>
+  <!-- Job listings on LinkedIn: two cards of the page as it is built since 2026, two of the page before it. All names and words are invented. -->
+  <style>
+    main { margin: 0 auto; width: 560px; }
+    a[componentkey], .job-card-container { display: block; min-height: 120px; }
+    .visually-hidden { clip: rect(0 0 0 0); height: 1px; overflow: hidden; position: absolute; width: 1px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div data-testid="JobsHomeFeedModuleListCollection" componentkey="JobsHomeFeedModuleListLazyColumn">
+      <a componentkey="5ef28cc1-1" href="https://www.linkedin.com/jobs/search-results/?keywords=clock&amp;currentJobId=4012345678&amp;origin=JOBS_HOME"><div><span>Clockmaker, night shift</span></div><div><span>Tower Works • Leeds, United Kingdom (On-site)</span></div><span>1 week ago</span></a>
+      <a componentkey="5ef28cc1-2" href="https://www.linkedin.com/jobs/search-results/?keywords=clock&amp;currentJobId=4087654321&amp;origin=JOBS_HOME"><div><span>Museum technician</span></div><div><span>House of Small Machines • Remote</span></div><span>Promoted</span></a>
+    </div>
+    <ul>
+      <li><div class="job-card-container relative job-card-list" data-job-id="4055555555">
+        <img alt="Acme Maps logo" src="https://media.licdn.com/dms/image/v2/C4/company-logo_100_100/0/3">
+        <div class="artdeco-entity-lockup__title"><a class="job-card-container__link" href="/jobs/view/4055555555/?eBP=abc&amp;trk=flagship3_search_srp_jobs"><span aria-hidden="true"><strong>Map engraver</strong></span><span class="visually-hidden">Map engraver with verification</span></a></div>
+        <div class="artdeco-entity-lockup__subtitle"><span>Acme Maps</span></div>
+        <div class="artdeco-entity-lockup__caption"><ul><li><span>Porto, Portugal (Hybrid)</span></li></ul></div>
+        <ul class="job-card-list__footer-wrapper"><li>Viewed</li><li><span>Promoted</span></li><li><span>Easy Apply</span></li></ul>
+        <button type="button" aria-label="Dismiss Map engraver job"><svg></svg></button>
+      </div></li>
+      <!-- Not loaded yet -->
+      <li><div class="job-card-container job-card-container--placeholder"></div></li>
+    </ul>
+  </main>
+</body>
+</html>
