@@ -127,9 +127,10 @@ version and the file with its licence. `npm run release:check` names what is mis
 
 ## Taking a release back
 
-Whoever loads the extension from a folder puts the older version into that same folder and presses the reload button. In
-the store, the dashboard can [publish the version before once more](https://developer.chrome.com/docs/webstore/rollback),
-under a new, higher number and without a review.
+Whoever loads the extension from a folder puts the older version into that same folder and presses the reload button, also
+when Chrome was closed meanwhile: without it 0.11.0 can show its list and collect nothing. In the store, the dashboard can
+[publish the version before once more](https://developer.chrome.com/docs/webstore/rollback), under a new, higher number and
+without a review.
 
 0.11.0 then shows its own list again, as it was before the update, with its own prompts and settings: 0.12.0 leaves them
 untouched for 30 days. What was collected, marked or changed since then is not there. Posts that were removed since then are
@@ -137,5 +138,5 @@ gone from the old list too, and after "Erase everything" nothing is left of it. 
 0.11.0 begins with an empty list.
 
 Nothing that 0.12.0 stored is lost by this; 0.11.0 does not touch it. As soon as 0.12.0 or a later version is in that
-folder again, everything is there as it was, together with the posts that 0.11.0 has collected in between. Settings that
-were changed in 0.11.0 in between do not come over.
+folder again, everything is there as it was. The posts that 0.11.0 has collected in between come over within a day; settings
+that were changed in it do not.
