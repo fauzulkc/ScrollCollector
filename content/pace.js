@@ -6,9 +6,14 @@
 /** Milliseconds of work after which the page has its turn. One post is never read in pieces. */
 const LONGEST_WORK = 4;
 /** What takes no longer than this many milliseconds may be done at once after a click: nobody notices it. */
-export const UNNOTICED = 50;
+const UNNOTICED = 50;
+/** A post with fewer elements is read within that time. If the clock says more, the computer was busy, or the reader had only just started. */
+const MANY = 500;
 /** Work that is done again and again rests this many times as long as it took: it gets at most 3 percent of the time. */
 const REST = 30;
+
+/** Whether a person would notice that a post is read again. @param {Element} post @param {number} time   milliseconds that reading it took */
+export const isNoticed = (post, time) => time > UNNOTICED && post.getElementsByTagName('*').length >= MANY;
 
 /** The rest after work that is done again and again. */
 export function createRest() {

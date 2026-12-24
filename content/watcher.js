@@ -8,12 +8,12 @@ import { cleanUrl } from '../lib/identity.js';
 import { MESSAGE } from '../lib/messages.js';
 import { isTyped } from './closed.js';
 import { watchEditors } from './editors.js';
-import { createRest, createWork, UNNOTICED } from './pace.js';
+import { createRest, createWork, isNoticed } from './pace.js';
 import { ask, createSender } from './sender.js';
 import { createSightings, SECOND_LOOK } from './sightings.js';
 
 /** @typedef {import('./site.js').PageSite} PageSite */
-/** @typedef {{ time: number, height: number }} Cost   milliseconds that reading a post took, and how high it was then, if that was long */
+/** @typedef {{ time: number, isLong: boolean, height: number }} Cost   milliseconds that reading a post took, whether a person notices that, and how high it was */
 
 /** A copy that starts says so on the document, and an older one in the same page stops. They share nothing else. */
 const NEW_COPY = 'scrollcollector:new-copy';
@@ -161,8 +161,8 @@ export function watch(site) {
     if (!post.isConnected) return sightings.keep(post);
     const before = sightings.of(post);
     const sighting = take(post);
-    const { time } = /** @type {Cost} */ (costs.get(post));
-    if (sighting === before && time <= UNNOTICED) restOfReading.after(time);
+    const { time, isLong } = /** @type {Cost} */ (costs.get(post));
+    if (sighting === before && !isLong) restOfReading.after(time);
     const { parts, isSeen } = sighting.doubt ?? sighting;
     // What cannot be read now is read once more when it is on the screen: only then does its page show it.
     if (parts ? !isSeen : !before) observe(post);
@@ -170,13 +170,15 @@ export function watch(site) {
 
   /** @param {Element} post */
   function take(post) {
+    // Whoever is the first to ask for a place waits until the page is laid out. It needs that anyway, so it does not count.
+    const { height } = post.getBoundingClientRect();
     const start = performance.now();
     const parts = isTyped(post) ? null : attempt(() => site.read(post, location));
     const time = performance.now() - start;
     if (parts) hasRead = true;
     const sighting = sightings.note(post, parts);
-    const isLong = time > UNNOTICED;
-    costs.set(post, { time, height: isLong ? post.getBoundingClientRect().height : 0 });
+    const isLong = isNoticed(post, time);
+    costs.set(post, { time, isLong, height });
     // The rest of a page that has a new address already is on its way.
     const isOnItsWay = sighting.doubt !== null && sighting.parts !== null && sighting.parts.key !== parts?.key;
     if (isLong && !isOnItsWay) restOfReading.after(time);
@@ -202,8 +204,8 @@ export function watch(site) {
   /** A person sees a post. @param {Element} post */
   function see(post) {
     visibility.unobserve(boxOf(post));
-    const isLong = (costs.get(post)?.time ?? 0) > UNNOTICED;
-    if (post.isConnected && !(isLong && restOfReading.left() > 0)) take(post);
+    const isResting = costs.get(post)?.isLong && restOfReading.left() > 0;
+    if (post.isConnected && !isResting) take(post);
     sightings.see(post);
   }
 
@@ -217,10 +219,9 @@ export function watch(site) {
     if (!isReading || !(target instanceof Element)) return;
     for (const post of postsAround(target)) {
       const cost = costs.get(post);
-      const isLong = cost !== undefined && cost.time > UNNOTICED;
-      if (!isLong) unread.add(post);
+      if (!cost?.isLong) unread.add(post);
       setTimeout(() => {
-        if (!isLong || post.getBoundingClientRect().height !== cost.height) readAgain(post);
+        if (!cost?.isLong || post.getBoundingClientRect().height !== cost.height) readAgain(post);
       }, SECOND_LOOK);
     }
     handleSoon();

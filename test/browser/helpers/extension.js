@@ -11,11 +11,12 @@ import { chromium } from '@playwright/test';
 const BUILT = path.resolve(import.meta.dirname, '../../..', process.env.EXTENSION ?? 'dist/ext');
 
 /**
- * @param {{ extension?: string, allow?: string[], profile?: string, headless?: boolean, viewport?: { width: number, height: number }, scale?: number }} [options]
+ * @param {{ extension?: string, allow?: string[], profile?: string, headless?: boolean, viewport?: { width: number, height: number }, scale?: number, keepsPages?: boolean }} [options]
  *   `allow`: pages of added sites, e.g. 'https://example.com/*', that count as allowed by the person: nobody can answer
- *   Chrome's question in a test. `profile`: a folder kept from an earlier start, for tests that restart the browser
+ *   Chrome's question in a test. `profile`: a folder kept from an earlier start, for tests that restart the browser.
+ *   `keepsPages`: a page comes back as it was left with the Back button, as in every Chrome that Playwright has not started
  */
-export async function startExtension({ extension = BUILT, allow = [], profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scrollcollector-')), headless = true, viewport = { width: 420, height: 800 }, scale = 1 } = {}) {
+export async function startExtension({ extension = BUILT, allow = [], profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scrollcollector-')), headless = true, viewport = { width: 420, height: 800 }, scale = 1, keepsPages = false } = {}) {
   if (!fs.existsSync(path.join(extension, 'manifest.json'))) throw new Error(`${extension} is missing: run \`npm run build\`.`);
   if (allow.length) extension = copyThatMayRead(extension, allow, profile);
   const context = await chromium.launchPersistentContext(profile, {
@@ -23,6 +24,7 @@ export async function startExtension({ extension = BUILT, allow = [], profile = 
     headless,
     viewport,
     deviceScaleFactor: scale,
+    ignoreDefaultArgs: keepsPages ? ['--disable-back-forward-cache'] : [],
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));

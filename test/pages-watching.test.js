@@ -601,13 +601,19 @@ describe('the time of a page is its own', () => {
     }
   };
 
+  /** @param {string} text */
+  function addLong(text) {
+    const post = add(text);
+    post.insertAdjacentHTML('beforeend', '<i></i>'.repeat(500));
+    return post;
+  }
   /** @param {HTMLElement} post @param {string} text */
   const write = (post, text) => /** @type {Element} */ (post.querySelector('p')).append(text);
 
   beforeEach(() => {
     [spent, readings, cost] = [0, 0, 200];
     vi.stubGlobal('performance', { now: () => Date.now() + spent });
-    post = add('one long story');
+    post = addLong('one long story');
     watch(slow);
   });
   /** @type {HTMLElement} */
@@ -669,6 +675,26 @@ describe('the time of a page is its own', () => {
     await wait(1500);
     expect(readings).toBe(start + 1);
     expect(sent()).toEqual(['one long story and more and all the rest of it']);
+  });
+
+  test.each([
+    // Whoever is the first to ask for the place of something waits for that.
+    ['the page has to lay itself out', addLong, (/** @type {HTMLElement} */ card) => {
+      card.getBoundingClientRect = () => {
+        [spent, cost] = [spent + cost, 0];
+        return new DOMRect(0, 0, 600, 100);
+      };
+    }],
+    ['the computer is busy', add, () => {}]
+  ])('a post does not count as long because %s', async (_, addCard, prepare) => {
+    await wait(20_000);
+    const card = addCard('two long stories<span style="display: none"> and all the rest of them</span>');
+    prepare(card);
+    await wait(5000);
+    card.dispatchEvent(new Event('click', { bubbles: true }));
+    /** @type {HTMLElement} */ (card.querySelector('span')).style.display = 'inline';
+    await wait(5000);
+    expect(sent()).toEqual(['one long story', 'two long stories', 'two long stories and all the rest of them']);
   });
 
   test('a click on a long post costs nothing when nothing was uncovered', async () => {
