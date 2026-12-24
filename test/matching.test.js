@@ -68,7 +68,9 @@ describe('bands', () => {
   it('take the best prompt, and "nothing" without one', () => {
     const post = postWith(productAt(0.6));
     const other = promptWith({ id: 'p2', vector: new Int8Array(DIMENSIONS) });
-    expect(bestBand(post, [other, promptWith(), other], 'balanced')).toBe(BAND.MATCH);
+    const unsure = promptWith({ id: 'p3', familiar: false });
+    expect(bestBand(post, [other, unsure, promptWith(), unsure], 'balanced')).toBe(BAND.MATCH);
+    expect(bestBand(post, [other, unsure, other], 'balanced')).toBe(BAND.POSSIBLE);
     expect(bestBand(post, [other], 'balanced')).toBe(BAND.NONE);
     expect(bestBand(post, [], 'balanced')).toBe(BAND.NONE);
   });

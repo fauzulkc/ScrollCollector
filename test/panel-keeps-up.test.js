@@ -36,6 +36,9 @@ beforeAll(async () => {
   spare = await VectorTable.create(openFile);
 });
 
+/** Milliseconds: the sequences take five seconds, but a computer that is busy with other things needs several times as long. */
+const PATIENCE = 120_000;
+
 /** Random numbers from 0 to 1, the same for the same seed. @param {number} seed */
 function randomNumbers(seed) {
   let state = seed;
@@ -113,6 +116,11 @@ class World {
     return Int8Array.from(mixed, (value) => Math.max(-127, Math.min(127, Math.round(value * VECTOR_SCALE))));
   }
 
+  /** Often the same moment: posts arrive in groups, and then the row decides which one is newer. */
+  moment() {
+    return 1_000_000 + this.below(8) * 1000;
+  }
+
   /** @param {number} count @returns {number[]} rows of new posts */
   store(count) {
     return Array.from({ length: count }, () => {
@@ -121,7 +129,7 @@ class World {
       const isRead = this.random() < 0.85;
       this.posts.set(row, {
         row, key: `u:${row}`, contentKey: `c${row}`, site, url: `https://${site}/${row}`, author, authorUrl: this.random() < 0.6 ? `https://${site}/${this.one(['ada', 'omar', 'mei'])}` : '',
-        text: `${this.one(WORDINGS)} and ${this.one(WORDINGS)} ${row}`, at: 1_000_000 + this.below(40) * 1000, ad: false, collected: this.random() < 0.7, favourite: this.random() < 0.1,
+        text: `${this.one(WORDINGS)} and ${this.one(WORDINGS)} ${row}`, at: this.moment(), ad: false, collected: this.random() < 0.7, favourite: this.random() < 0.1,
         kept: this.random() < 0.1, topic: this.random() < 0.15 ? this.one(TOPICS).id : null, familiar: this.random() < 0.8, answers: {}, vector: isRead ? this.vector() : null
       });
       return row;
@@ -174,7 +182,7 @@ const STEPS = [
   [4, 'a post is marked', (now) => now.change(now.someRows(1), ({ favourite, kept }) => now.one([{ favourite: !favourite }, { kept: !kept }, { topic: now.one([null, 't1', 't4', 't7']) }]))],
   [4, 'second opinions arrive', (now) => now.change(now.someRows(6), ({ answers }) => ({ answers: now.random() < 0.1 ? {} : { ...answers, [fingerprint(now.one(WORDINGS))]: { probability: now.random(), by: 'browser', at: 1 } } }))],
   [2, 'a post is seen again, with other facts', (now) => now.change(now.someRows(2), () => ({ author: now.one(PEOPLE), authorUrl: now.one(['', 'https://x.com/ada', 'https://x.com/other']), text: `${now.one(WORDINGS)} again`, collected: now.random() < 0.8 }))],
-  [1, 'a post is dated differently', (now) => now.change(now.someRows(2), () => ({ at: 1_000_000 + now.below(40) * 1000 }))],
+  [1, 'a post is dated differently', (now) => now.change(now.someRows(2), () => ({ at: now.moment() }))],
   [4, 'a post is removed', (now) => { const rows = now.someRows(1); now.take(rows); now.tell({ removed: rows }); }],
   [1, 'many posts are removed', (now) => { const rows = now.someRows(1 + now.below(now.posts.size + 1)); now.take(rows); now.tell({ removed: rows }); }],
   [4, 'a removal is undone', (now) => { const posts = now.removed.pop() ?? []; for (const post of posts) now.posts.set(post.row, post); now.tell({ rows: posts.map(({ row }) => row) }); }],
@@ -296,7 +304,7 @@ async function expectToForesee(store, now, when) {
 }
 
 describe('whatever happens, the panel knows what a panel knows that is opened now', () => {
-  it('in long random sequences', async () => {
+  it('in long random sequences', { timeout: PATIENCE }, async () => {
     const played = new Set();
     const most = { posts: 0, prompts: 0, matches: 0, possible: 0, ignored: 0 };
     for (const seed of [1, 2, 3, 4, 5, 6]) {

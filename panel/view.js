@@ -5,6 +5,9 @@
  * matches, its topic, and where it belongs. arrange() applies what the person is looking at right now: a prompt, a
  * filter, words. Typing in the search box only repeats the second step, and when posts arrive or change, the first
  * step only looks at these.
+ *
+ * What runs over the whole collection counts its steps itself: `for ... of` makes an object for each of ten thousand
+ * steps as long as the browser has not compiled it.
  */
 import { BAND, judgeCollection, PLACE, placeOf } from '../lib/matching/matching.js';
 import { computeTopics } from '../lib/matching/topics.js';
@@ -64,7 +67,7 @@ export const NO_TOPIC = 'none';
 export function study(facts, before) {
   const { posts, table, prompts, knowsPrompts, settings, rules } = facts;
   const last = before?.study;
-  const everywhere = [...posts.keys()];
+  const everywhere = posts.map((_, position) => position);
   const changed = before ? [...before.changed].filter((position) => position < posts.length).sort((one, other) => one - other) : everywhere;
   /**
    * One value for every post. When they are known, only some of them are worked out again.
@@ -112,7 +115,8 @@ export function study(facts, before) {
   const concerned = new Set(last && [...changed.flatMap((i) => [names[i], last.kept.names[i]]), ...last.kept.names.slice(posts.length)]);
   const authors = column(last?.authors, (positions) => authorKeys(posts, names, positions), last && everywhere.filter((i) => concerned.has(names[i])));
 
-  const newestFirst = putInOrder(posts, last?.newestFirst ?? [], changed);
+  const hasSameOrder = last?.posts.length === posts.length && changed.every((i) => posts[i].row === last.posts[i].row && posts[i].at === last.posts[i].at);
+  const newestFirst = hasSameOrder ? last.newestFirst : putInOrder(posts, last?.newestFirst ?? [], changed);
   return { posts: [...posts], prompts, judged, topics, places, authors, newestFirst, kept: { settings, judged: known, names } };
 }
 
@@ -164,15 +168,17 @@ function bestBands(columns, positions) {
  */
 function putInOrder(posts, known, changed) {
   const compare = (/** @type {number} */ a, /** @type {number} */ b) => posts[b].at - posts[a].at || posts[b].row - posts[a].row;
-  const waiting = [...changed].sort(compare).reverse();
+  const waiting = [...changed].sort(compare);
   const isWaiting = new Set(changed);
   const order = [];
-  for (const position of known) {
+  let next = 0;
+  for (let i = 0; i < known.length; i++) {
+    const position = known[i];
     if (position >= posts.length || isWaiting.has(position)) continue;
-    while (waiting.length && compare(waiting[waiting.length - 1], position) < 0) order.push(/** @type {number} */ (waiting.pop()));
+    while (next < waiting.length && compare(waiting[next], position) < 0) order.push(waiting[next++]);
     order.push(position);
   }
-  return [...order, ...waiting.reverse()];
+  return order.concat(waiting.slice(next));
 }
 
 /** One name on one site, however it is written; '' = unknown. @param {PanelPost} post */
@@ -189,12 +195,12 @@ const nameOf = (post) => (post.author ? `${post.site} ${foldText(post.author)}` 
 function authorKeys(posts, names, positions) {
   /** The address of each name, '' when there are several. @type {Map<string, string>} */
   const addresses = new Map();
-  for (const i of positions) {
+  positions.forEach((i) => {
     const { authorUrl } = posts[i];
-    if (!names[i] || !authorUrl) continue;
+    if (!names[i] || !authorUrl) return;
     const known = addresses.get(names[i]);
     if (known !== authorUrl) addresses.set(names[i], known === undefined ? authorUrl : '');
-  }
+  });
   return positions.map((i) => names[i] && (posts[i].authorUrl || addresses.get(names[i]) || names[i]));
 }
 
@@ -258,7 +264,8 @@ export function arrange({ posts, prompts, judged, topics, places, authors, newes
   /** @type {number[]} */
   const others = [];
 
-  for (const i of newestFirst) {
+  for (let k = 0; k < newestFirst.length; k++) {
+    const i = newestFirst[k];
     const post = posts[i];
     const place = places[i];
     const failed = (choices.topic !== null && choices.topic !== (topics[i] ?? NO_TOPIC) ? TOPIC : 0)
@@ -290,7 +297,7 @@ export function arrange({ posts, prompts, judged, topics, places, authors, newes
   }
 
   /** How many of some posts are in a band, for every prompt. @param {number[]} positions @param {number} band */
-  const countFor = (positions, band) => new Map(prompts.map(({ id }) => [id, countBands(/** @type {{ bands: Uint8Array }} */ (judged.get(id)).bands, positions)[band]]));
+  const countFor = (positions, band) => new Map(prompts.map(({ id }) => [id, countIn(/** @type {{ bands: Uint8Array }} */ (judged.get(id)).bands, positions, band)]));
   /** @type {Partial<View>} */
   const counted = {};
   return {
@@ -313,11 +320,11 @@ export function arrange({ posts, prompts, judged, topics, places, authors, newes
   };
 }
 
-/** How many of some posts are in each band. A plain loop: it runs for every prompt at every key in the search box. @param {Uint8Array} bands @param {number[]} positions */
-function countBands(bands, positions) {
-  const counts = [0, 0, 0];
-  for (let i = 0; i < positions.length; i++) counts[bands[positions[i]]]++;
-  return counts;
+/** @param {Uint8Array} bands @param {number[]} positions @param {number} band */
+function countIn(bands, positions, band) {
+  let count = 0;
+  for (let i = 0; i < positions.length; i++) if (bands[positions[i]] === band) count++;
+  return count;
 }
 
 /** @param {number[][]} lists   positions @param {(position: number) => string|undefined} valueOf @returns {Option[]} */
@@ -325,8 +332,8 @@ function optionsOf(lists, valueOf) {
   /** @type {Map<string, Option>} */
   const options = new Map();
   for (const positions of lists) {
-    for (const position of positions) {
-      const value = valueOf(position);
+    for (let i = 0; i < positions.length; i++) {
+      const value = valueOf(positions[i]);
       if (value === undefined) continue;
       const option = options.get(value);
       if (option) option.count++;
