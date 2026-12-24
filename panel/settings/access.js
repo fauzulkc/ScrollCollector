@@ -11,7 +11,8 @@ import { EVERY_PAGE, isWithin, pagesOf } from '../../lib/sites.js';
 export const EVERYWHERE = '*';
 
 /**
- * Chrome does not ask for what it allows already. It fails where a company has forbidden it.
+ * Chrome does not ask for what it allows already, but it compares by the letter: while it allows every website, it
+ * still asks about a single one. It fails where a company has forbidden it.
  * @param {Store} store
  * @param {readonly string[]} origins
  * @returns {Promise<boolean>} allowed
