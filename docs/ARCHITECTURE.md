@@ -47,16 +47,17 @@ Rules that keep it that way (a review rejects a change that breaks one):
 lib/            pure or storage; no chrome.* except storage areas that are passed in
   engine/       the model: encoder.ts -> encoder.wasm, tokenizer, engine, vectors (VectorTable), model.js (which one)
   matching/     matching.js (strength, bands, places), topics.js, ignore.js; calibration.js and topic-layer.js are fitted
-  collection/   database.js (shape, reading), collection.js (every write), import-v3.js
+  collection/   database.js (shape, reading), collection.js (every write), limits.js, import-v3.js
   settings/     settings.js (shape, defaults), changes.js (every change), secrets.js (keys)
-  opinions/     browser.js, openai.js, jev.js behind one interface
+  opinions/     opinion.js (one interface), browser.js, openai.js, jev.js; cloud.js, contacts.js, questions.js serve them
   previews/     from an image address to a small picture
   export/       JSON, CSV, HTML; reading a JSON file back
   sites.js  identity.js  text.js  messages.js
 worker/         the service worker: app.js (what the parts share), one module per job
 content/        the page reader: runs in web pages
-panel/          the side panel: store.js (facts), view.js (what is shown), App.jsx, ui.jsx (controls), pages/, styles/
-scripts/        build, manifest, packing the model, checks before a release
+panel/          the side panel: store.js (facts), view.js (what is shown), App.jsx, ui.jsx (controls), pages/ (the parts of
+                a page are in a folder beside it), styles/
+scripts/        build, manifest, packing the model, measuring, checks before a release
 eval/           the judged sets, fitting and comparing (not shipped)
 test/           *.test.js (Vitest, Node), browser/*.spec.js (Playwright, real Chrome with the built extension)
 ```
@@ -76,8 +77,13 @@ everywhere. Stores: `posts`, `previews` (row -> small picture), `removed` (keys 
 **Collected or not.** `collected: true` once a post matched a collecting prompt, or while no prompt collects, or
 when the person marked it. Possible matches are stored with `collected: false`. A post that matches nothing is
 not stored, unless `rememberSkipped` is on. `worker/tidy.js` promotes posts a new prompt matches, forgets
-uncollected ones after 14 days or beyond the newest 2,000, and keeps the collection within 10,000: posts that no
-prompt matches any more go first, then the oldest, never a favourite or a kept one.
+uncollected ones after 14 days or beyond the newest 2,000, and keeps the collection within 10,000 (`limits.js`): posts
+that no prompt matches any more go first, then the oldest, never a favourite or a kept one. It runs twice a day, when a
+full collection has grown, and a second after a change, so that the panel shows the change first.
+
+**The same post.** Its key is its address on its site (`lib/identity.js`). Without one it is known by its author and the
+first 400 characters of its words, and two texts are the same when one is the beginning of the other. Once its address is
+known, the stored post gets it.
 
 ## 5. The model: `lib/engine/`
 
@@ -104,7 +110,8 @@ accurate they are (DEC-9).
 parts share. Every module exports one `create…(app)`.
 
 - `router.js`: who may ask what. Pages may send three messages, the panel all the others.
-- `collect.js`: check, look up, read, compare, store, one post at a time. The site comes from the sender.
+- `collect.js`: check, look up and read the posts of a message, then decide and store them together, by the settings of
+  that moment. The site comes from the sender.
 - `prompts.js`: what the model read from the prompts, kept in a note where the panel finds it.
 - `settings.js`: applies a change; the new prompt is read before anybody hears of it.
 - `pages.js`: where the page reader runs: default sites from the manifest, added sites once Chrome allows them.
@@ -112,6 +119,9 @@ parts share. Every module exports one `create…(app)`.
 
 Chrome may stop the worker at any time. So nothing waits only in memory that matters: open questions and unread
 posts are found again from the facts at the next start. Work no event waits for runs inside `app.keepAwake()`.
+
+After an update the new worker takes over at once, and its file has a name of its own for every version: with one name for
+all, Chrome went on running the old code after an unpacked update.
 
 ## 8. Pages: `content/`
 
@@ -132,11 +142,13 @@ One table of sites (`content/sites/*.js`, the shape is in `content/site.js`), on
 ## 9. The panel
 
 `store.js` reads all posts once and then only the rows the worker names. `view.js` computes what is shown in two
-steps: `study()` (matches, topics, places; when facts change) and `arrange()` (filters, words, counts; one pass).
-Every number beside a filter is the length of the list it opens. Pages are Preact components; the list keeps only
+steps: `study()` (matches, topics, places; when facts change) and `arrange()` (filters, words, counts; one pass). What
+follows from the posts alone, or from one prompt, is kept until the posts change: a new prompt costs one comparison. Every number beside a filter is the length of the list it opens. Pages are Preact components; the list keeps only
 the visible cards in the page. Changes are messages to the worker; what cannot be done comes back as a sentence.
 
-First run: the panel says what is read, where it stays, and what is never done. No page is read before "Start".
+First run: the panel says what is read, where it stays, and what is never done. No page is read before "Start". After an
+update that reads or keeps something differently, `WhatChanged.jsx` stands above the pages until it was read
+(`settings.hasNews`), and nothing new begins before that.
 
 ## 10. Second opinions: `lib/opinions/`, `worker/opinions.js`
 
@@ -146,7 +158,8 @@ facts: a possible match of a collecting prompt without an answer to that prompt'
 - `browser`: Chrome's built-in model, on the device, used by itself once Chrome has it (the newest 200 questions).
 - `openai`, `jev`: only if the person switched that service on and Chrome was allowed to contact it, one of them, never
   as a chain (DEC-5), only for posts collected from then on, at most `perDay` a day, never a picture. E-mail addresses
-  and phone numbers in the text are blanked before it is sent; what is stored on the device stays as it was written.
+  and phone numbers that are recognised in the text are blanked before it is sent; what is stored on the device stays as
+  it was written.
 
 An answer near one half means "not sure": the post stays a possible match.
 

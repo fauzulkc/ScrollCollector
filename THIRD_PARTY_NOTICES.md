@@ -1,16 +1,15 @@
 # Third-party notices
 
 ScrollCollector's own code is offered under the PolyForm Noncommercial License 1.0.0 (see [LICENSE](LICENSE)).
-The parts below keep their own licences. Licence texts are in [third_party/licenses/](third_party/licenses/) and ship
-inside the extension under `licenses/`. Each licence was read from the part's own package file, licence file or model
+The parts below keep their own licences. The licence texts of what is in the extension ship with it, under `licenses/`. Each licence was read from the part's own package file, licence file or model
 card, not assumed.
 
 ## In the extension
 
 | Part | Version | Licence | Source | Licence text |
 |---|---|---|---|---|
-| Preact, bundled into `panel.js` | 11.3.0 | MIT (Copyright (c) 2015-present Jason Miller) | https://github.com/preactjs/preact | `preact-MIT.txt` |
-| mdbr-leaf-mt, the language model, by MongoDB; packed with 8-bit weights as `models/leaf-mt.bin` by `scripts/pack-model.mjs` | Hugging Face revision 1ed41b22ce166d66c24f88ebfc340e1f03adb20f | Apache-2.0 (model card) | https://huggingface.co/MongoDB/mdbr-leaf-mt | `Apache-2.0.txt` |
+| Preact, bundled into `panel.js` | 11.3.0 | MIT (Copyright (c) 2015-present Jason Miller) | https://github.com/preactjs/preact | `licenses/preact-MIT.txt` |
+| mdbr-leaf-mt, the language model, by MongoDB; packed with 8-bit weights as `models/leaf-mt.bin` by `scripts/pack-model.mjs` | Hugging Face revision 1ed41b22ce166d66c24f88ebfc340e1f03adb20f | Apache-2.0 (model card) | https://huggingface.co/MongoDB/mdbr-leaf-mt | `licenses/Apache-2.0.txt` |
 
 `models/leaf-mt.bin` is a changed form of the original: weights rounded to 8 bits, the output projection reduced to the
 384 numbers that are used, the vocabulary stored beside them. The program that runs it, `lib/engine/encoder.wasm`, is

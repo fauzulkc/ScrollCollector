@@ -11,9 +11,12 @@ import { packageOf } from '../scripts/package.mjs';
 
 /** What this checkout builds, with a short model and notices that are complete. @type {Checkout} */
 let checkout;
+/** The file of the worker. */
+let worker = '';
 
 beforeAll(async () => {
   checkout = await readCheckout();
+  worker = JSON.parse(String(checkout.files.get('manifest.json'))).background.service_worker;
   checkout.files.set(MODEL.file, Buffer.from('a short stand-in for the model'));
   checkout.files.set('THIRD_PARTY_NOTICES.md', Buffer.from(checkout.parts.map(({ name, version, licenceText }) => `| ${name} | ${version} | ${licenceText} |\n`).join('')));
 });
@@ -34,6 +37,7 @@ const problemsOfBuild = (files) => problemsOf(files, { ...checkout, files });
 describe('the release check', () => {
   it('accepts what this checkout builds', async () => {
     expect(await problemsOf(checkout.files, checkout)).toEqual([]);
+    expect(worker, 'Chrome can go on running an old worker with the same name').toBe(`worker-${checkout.version}.js`);
   });
 
   it.each([
@@ -52,10 +56,10 @@ describe('the release check', () => {
     ['a script from another address', () => added('panel.html', '<script src="https://cdn.example.com/x.js"></script>'), /^panel\.html loads https:\/\/cdn\.example\.com\/x\.js, which is not in the package/],
     ['a module from another address', () => added('panel.js', 'import "https://cdn.example.com/x.js";'), /^panel\.js loads https:\/\/cdn\.example\.com\/x\.js, which is not in the package/],
     ['a style from another address', () => added('panel.css', 'a { background: url(https://cdn.example.com/x.png); }'), /^panel\.css loads https:\/\/cdn\.example\.com\/x\.png/],
-    ['import() of an address', () => added('worker.js', 'import(self.address);'), /^worker\.js uses import\(\)/],
+    ['import() of an address', () => added(worker, 'import(self.address);'), /^worker-[\d.]+\.js uses import\(\)/],
     ['eval', () => added('content.js', 'eval("1");'), /^content\.js uses eval/],
-    ['new Function', () => added('worker.js', 'new Function("return 1")();'), /^worker\.js uses Function\(\)/],
-    ['a socket', () => added('worker.js', 'new WebSocket(self.address);'), /^worker\.js uses a way to the network other than fetch/]
+    ['new Function', () => added(worker, 'new Function("return 1")();'), /^worker-[\d.]+\.js uses Function\(\)/],
+    ['a socket', () => added(worker, 'new WebSocket(self.address);'), /^worker-[\d.]+\.js uses a way to the network other than fetch/]
   ])('finds %s in the code', async (_, build, problem) => {
     expect(await problemsOfBuild(build())).toContainEqual(expect.stringMatching(problem));
   });
@@ -63,16 +67,16 @@ describe('the release check', () => {
   it.each([
     'https://collect.invalid/posts', 'https://github.com.collect.invalid', 'https://github.com@collect.invalid', 'wss://[2001:db8::1]/posts', 'https://${hosts[0]}/posts'
   ])('finds %s, which nobody expects', async (address) => {
-    expect(await problemsOfBuild(added('worker.js', `fetch(\`${address}\`);`))).toEqual([expect.stringMatching(/^worker\.js contains the address/)]);
+    expect(await problemsOfBuild(added(worker, `fetch(\`${address}\`);`))).toEqual([expect.stringMatching(/^worker-[\d.]+\.js contains the address/)]);
   });
 
   it('knows the addresses that belong there', async () => {
     const code = 'self.known = [`https://www.youtube.com${path}`, `https://*.${host}/*`, "Addresses start with https://, like https://example.com/a-post."];';
-    expect(await problemsOfBuild(added('worker.js', code))).toEqual([]);
+    expect(await problemsOfBuild(added(worker, code))).toEqual([]);
   });
 
   it('does not mistake a comment for code', async () => {
-    expect(await problemsOfBuild(added('worker.js', '\n// never eval("1") or import("https://example.com/x.js")\n'))).toEqual([]);
+    expect(await problemsOfBuild(added(worker, '\n// never eval("1") or import("https://example.com/x.js")\n'))).toEqual([]);
   });
 
   it('wants a line in the notices for everything that is bundled', async () => {

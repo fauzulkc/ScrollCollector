@@ -33,9 +33,9 @@ It needs Chrome 120 or newer, or another browser built on it that has a side pan
 
 **Updating.** Chrome ties a collection to the folder the extension was loaded from. So save a JSON file first (Export),
 then replace the contents of that same folder with the new version and press the reload button on `chrome://extensions`.
-If you load the new version from another folder, bring your posts back with **Export → Restore from a file**. After the
-update from 0.11.0 the sites you had added need one click on **Allow** in the settings, because the extension no longer asks
-for access to every website.
+If you load the new version from another folder, bring your posts back with **Export → Restore posts from a file**. After an
+update from 0.11.0 the panel says what has changed. That version had access to every website, and Chrome keeps this
+permission; the new version reads only the sites that are switched on in its settings.
 
 ## What to expect
 

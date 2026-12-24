@@ -78,7 +78,7 @@ privacy policy). After an update that changes this, the panel says what has chan
 **What leaves the device:** pictures are fetched from the site's own servers, as above. Beyond that nothing, unless the user
 switches on one cloud service and enters its key. Then the user's prompt and the text of posts that may match and were
 collected from then on go to that one service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets); e-mail
-addresses and phone numbers are blanked; the author's name only if the user says so; at most a number per day the user
+addresses and phone numbers are blanked where they are recognised; the author's name only if the user says so; at most a number per day the user
 sets. Services are never chained, stored posts are never sent, and there are no reports to anyone (DEC-5).
 
 **Privacy policy address:** the owner hosts `docs/PRIVACY.md` publicly and pastes the address.

@@ -32,16 +32,17 @@ export const readJson = async (file) => JSON.parse(await fs.readFile(path.resolv
 
 /** @returns {Promise<{ files: Files, parts: Part[] }>} */
 export async function makeExtension() {
+  const manifest = manifestOf(await readJson('package.json'));
   const common = /** @type {const} */ ({ bundle: true, target: 'chrome120', outdir: ROOT, absWorkingDir: ROOT, legalComments: 'none', logLevel: 'warning', write: false, metafile: true });
   const bundles = await Promise.all([
-    build({ ...common, format: 'esm', entryPoints: { worker: 'worker/main.js', panel: 'panel/main.jsx' }, jsx: 'automatic', jsxImportSource: 'preact' }),
+    build({ ...common, format: 'esm', entryPoints: { [path.parse(manifest.background.service_worker).name]: 'worker/main.js', panel: 'panel/main.jsx' }, jsx: 'automatic', jsxImportSource: 'preact' }),
     build({ ...common, format: 'iife', entryPoints: { content: 'content/main.js', 'linkedin-bridge': 'content/linkedin-bridge.js' } }),
     build({ ...common, entryPoints: { panel: 'panel/panel.css' } })
   ]);
   /** @type {Files} */
   const files = new Map();
   files.set(MODEL.file, await readModel());
-  files.set('manifest.json', Buffer.from(`${JSON.stringify(manifestOf(await readJson('package.json')), null, 2)}\n`));
+  files.set('manifest.json', Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
   for (const { path: file, contents } of bundles.flatMap(({ outputFiles }) => outputFiles)) files.set(path.relative(ROOT, file), Buffer.from(contents));
   for (const [name, source] of Object.entries(COPIED)) files.set(name, await fs.readFile(path.join(ROOT, source)));
 

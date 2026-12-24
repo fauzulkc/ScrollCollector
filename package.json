@@ -7,7 +7,7 @@
   "author": "Fauzul Chowdhury",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.2"
   },
   "scripts": {
     "model": "node scripts/pack-model.mjs",
@@ -27,6 +27,7 @@
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "@types/chrome": "0.3.10",
+    "@types/node": "26.6.12",
     "assemblyscript": "0.28.21",
     "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.9",

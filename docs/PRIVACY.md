@@ -24,7 +24,8 @@ into your collection.
 
 Chrome lets it read only those sites. When you add a site, Chrome asks you about exactly that site. Reading every website
 is a separate switch; it is off unless you turn it on. On a site you add it takes what looks like a post or an article,
-so do not add sites that show private things.
+so do not add sites that show private things. (Version 0.11.0 and earlier had permission for every website, and Chrome
+keeps it after an update. All the same, only the sites that are switched on are read.)
 
 It never reads what you type: no comment, message, draft, search, form or password. It writes nothing into the pages.
 
@@ -45,7 +46,7 @@ your computer, by a small model that is part of the extension and, where your Ch
 - **A cloud service, only if you switch one on.** For a second opinion on posts that may match you can choose OpenAI or
   Jev (by TypeSafe). Then your prompt and the text of such a post are sent to the one service you chose, under your own
   key. Only posts collected after you switched it on are sent, at most as many a day as you allow. E-mail addresses and
-  phone numbers in the text are blanked first. The author's name is sent only if you say so. What the service does with
+  phone numbers are taken out of the text first, where they are recognised. The author's name is sent only if you say so. What the service does with
   it is in that service's own privacy policy. Your key is kept in your browser and sent only to that service.
 - **Chrome's built-in model, only if you press Download.** Chrome then downloads the model from Google. Your posts are not
   part of that.
