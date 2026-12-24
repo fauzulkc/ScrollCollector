@@ -1,93 +1,86 @@
 # Chrome Web Store listing: ScrollCollector (draft)
 
-**Kept by the 🧷 Browser-extension engineer; publishing is the owner's.** This file is the working draft of
-everything the Chrome Web Store asks for: the description, one justification per permission and host
-permission in `manifest.json`, the single-purpose statement, and the data-use disclosures. The seat updates
-it in the same commit as any change to `manifest.json` (a permission, a host pattern, the CSP or a new remote
-endpoint), so the listing never claims less than the code does. Words a user reads follow the seat that owns
-them, or are flagged for the owner's read. Nothing here is submitted by a seat: submitting, publishing and
-signing are owner-only (`docs/DECISIONS.md`, DEC-2); a ready draft goes to the owner as a question through
-the Chief of Staff.
+**Kept by the 🧷 Browser-extension engineer; publishing is the owner's.** Everything the Chrome Web Store asks for: the
+description, a reason for every permission, the single purpose, and the answers about data. It changes in the same commit
+as `scripts/manifest.mjs`, `lib/sites.js` or anything that sends something. Nothing here is submitted by a seat (DEC-2).
 
-**State (2026-10-11, manifest 0.10.0):** every justification written from the code that uses it. **For the
-owner's read before upload:** the description, the single purpose, the data-use answers and the privacy
-policy (`docs/PRIVACY.md`). No seat has words for these from 💼 Sales or 🎯 Product (neither is seated), so
-they are drafts in plain words.
+**State (2026-12-24, version 0.12.0): for the owner's read before upload.** Description, single purpose, data answers and
+`docs/PRIVACY.md` are drafts in plain words. No sentence here may say how accurate matching or topics are (DEC-9).
 
 ## Package
-- Upload file: `releases/ScrollCollector-<version>-store.zip`, made by `npm run package:store` (the contents of
-  `dist/ext/`, `manifest.json` at the zip root, both System 1 models bundled). 0.10.0: 46 MB zipped, 84 MB
-  unpacked, 114 entries.
-- Version 0.10.0 (the last tag is `v0.9.0`; the store refuses an equal or lower version on any update).
+- Upload: `releases/scrollcollector-<version>.zip`, made and checked by `npm run package`.
+- The store refuses a version that is equal to or lower than the one it has.
 
-## Description (draft, for the owner's read)
-Manifest `description` (shown on the extensions page, 132 characters max), unchanged from 0.9.0:
-> Privacy-first, zero-latency content categorization powered by on-device AI. Tracks your mindstream across social feeds in real time.
+## Description
+In the manifest, at most 132 characters:
+> Collects the posts you scroll past that match your own words. A small model inside the extension decides, on your device.
 
-Store description (draft):
-> ScrollCollector keeps the posts you scroll past. Write a prompt that says what you care about, and as you
-> scroll LinkedIn, X, YouTube, Facebook, Instagram, Medium, GitHub, Hacker News or any site you add, it saves the posts that match
-> and sorts them into your own tags in the side panel.
+In the store:
+> Good posts scroll away. ScrollCollector keeps the ones you were looking for.
 >
-> The deciding happens on your computer: a small language-understanding model ships inside the extension,
-> and Chrome's built-in AI (Gemini Nano) helps where your browser offers it. Your collection is stored in
-> your browser and never leaves it. If you want a second opinion on uncertain posts, you can switch on one
-> cloud provider (TypeSafe or OpenAI) with your own API key; it is off until you turn it on.
+> Write what you are looking for in your own words, as many prompts as you like. While you scroll LinkedIn, X, YouTube,
+> Facebook, Instagram, Medium, GitHub, Hacker News or a site you add, the posts that match are collected in Chrome's
+> side panel. Each prompt has its own list, the best match first. Posts that only may match wait in a group of their own.
+>
+> Search, filter by site, author or topic, mark favourites, and save everything as a file you can open anywhere.
+>
+> It works on your computer. A small language model is part of the extension and compares each post with your words.
+> Where Chrome has its own built-in model, that one is asked about the unclear posts. Your collection stays in your
+> browser. There is no account and no server.
+>
+> Only if you want: switch on a cloud service (OpenAI or Jev) with your own key for a second opinion on unclear posts. It
+> is off until you turn it on.
+>
+> Good to know: the model reads English best. In other languages it suggests possible matches instead of deciding.
+>
+> Free for personal and other non-commercial use.
 
-## Single purpose (draft, for the owner's read)
-> ScrollCollector saves posts the user scrolls past on social feeds and sites they choose, decides on the
-> user's device which ones match the user's own prompts and tags, and shows the matching posts in a side panel.
+## Single purpose
+> ScrollCollector collects posts the user scrolls past on social feeds and sites they choose, when those posts match what
+> the user says they are looking for, and shows them in Chrome's side panel.
 
 ## Remote code
-**No, I am not using remote code.** All JavaScript and WebAssembly ship in the package: Transformers.js and the
-ONNX Runtime wasm are vendored into `lib/vendor/`, the System 1 model weights into `models/`, and the CSP is
-`script-src 'self' 'wasm-unsafe-eval'; object-src 'self'` (`'wasm-unsafe-eval'` runs the bundled wasm only).
-Nothing is fetched and run at runtime. The optional cloud providers return JSON answers, never code.
+**No, I am not using remote code.** All JavaScript and WebAssembly and the model are in the package. `'wasm-unsafe-eval'` in
+the content security policy runs the packaged WebAssembly only. The optional cloud services answer with data, never code.
 
-## Permissions (manifest 0.10.0)
-Each line: what it grants, the code that uses it, and why a narrower option fails.
-
-| Permission | Justification |
+## Permissions
+| Permission | Reason |
 |---|---|
-| storage | Saves the user's collection, prompts, tags and settings in `chrome.storage.local` and short-lived decision state in `chrome.storage.session` (`background.js`, `lib/bg/store.js`, `lib/decision/cache.js`). Local storage is locked to extension pages (`setAccessLevel`), so websites and content scripts cannot read it. There is no narrower way to keep data between browser sessions. |
-| sidePanel | The collection is shown in Chrome's side panel next to the feed being scrolled; the toolbar button opens it (`chrome.sidePanel.setPanelBehavior` in `background.js`). |
-| favicon | Shows each saved post's site icon from Chrome's local favicon cache (`chrome-extension://<id>/_favicon/` in `sidepanel.js`), so no request goes to a third-party icon service. |
-| tabs | Reads the URL of the active tab so the side panel and the worker know which site the user is on and whether collection is turned on for it (`chrome.tabs.onActivated` / `onUpdated` / `get` / `query` in `background.js`, `sidepanel.js`, `lib/bg/inject.js`), and messages the page's collector (`chrome.tabs.sendMessage`). Narrower option: the host permission below already exposes tab URLs for http(s) pages, so this permission is a candidate for removal once the side panel is checked without it (not done for this release). |
-| scripting | Starts the collector in tabs that were already open when the extension was installed or updated, and on sites the user adds, without asking them to reload (`chrome.scripting.executeScript` in `lib/bg/inject.js`). Declared content scripts cannot reach tabs that were open before install. |
-| alarms | Wakes the service worker on a schedule to retry posts that could not be decided yet and to run the idle refinement (`chrome.alarms` in `background.js`, `lib/pipeline/refine.js`). MV3 service workers stop after 30 seconds idle, so timers in memory do not survive. |
-| offscreen | Runs the bundled System 1 model (Transformers.js on WebAssembly) in one offscreen document with reason `WORKERS` (`lib/offscreen-client.js`, `offscreen/system1-host.js`). The model needs a document context and must keep running while the side panel is closed; the service worker alone cannot host it. |
-| idle | Re-checks collected posts with both bundled models only while the computer is idle, so the work never slows down browsing (`chrome.idle.queryState` / `onStateChanged` in `lib/pipeline/refine.js`, `background.js`). |
-| unlimitedStorage | A long collection, plus the cache of post embeddings kept in IndexedDB by the offscreen document (`offscreen/embedding-cache.js`), can outgrow the default 10 MB `storage.local` quota; without it collection would stop silently once full. Everything stays on the device. |
-| host: `<all_urls>`, and `content.js` on `<all_urls>` | The collector reads the posts on the page the user is scrolling. Besides the built-in sites (Facebook, LinkedIn, X, Instagram, YouTube, Medium, GitHub, Hacker News: `DEFAULT_SITE_DOMAINS` in `lib/sites.js`), the user can add any site of their own, and each site is checked against the user's list before anything is read (`checkIfSiteEnabled` in `lib/sites.js`, `content.js`). The same access lets the optional cloud provider the user switches on be reached at the address the user enters. On `https://www.linkedin.com/*` only, a second small script runs in the page's own context (`lib/content/linkedin-urn-bridge.js`, world `MAIN`): LinkedIn's 2026 feed keeps each post's id only in its page framework's data, which the isolated collector cannot read, so this script reads that id when the collector asks and writes it onto the post's card as an attribute (`data-sc-urn`), which the collector reads and removes. It only reads; it calls no page function and sends nothing anywhere, and the collector validates its output as untrusted. Narrower option: named origins for the built-in sites plus optional host permissions requested when the user adds a site; this needs a permission-request flow in the side panel and is proposed for a later release, not this one. |
+| storage | Keeps the user's prompts, settings and collection in the browser. Locked to the extension's own pages (`setAccessLevel`), so no script in a web page can read it. |
+| unlimitedStorage | A collection of up to 10,000 posts with small pictures can outgrow Chrome's default limit; Chrome could then delete it. Everything stays on the device. |
+| sidePanel | The collection is shown in Chrome's side panel, beside the page the user is scrolling. |
+| scripting | Starts the page reader on a site the user has added and allowed (`chrome.scripting.registerContentScripts`), and in tabs that were already open when the extension was installed or updated. |
+| Sites: LinkedIn, X, YouTube, Facebook, Instagram, Medium, GitHub, Hacker News | The posts are read on these pages. This is what the extension is for. Each site can be switched off in the panel. On LinkedIn a second small script runs in the page's own context, because LinkedIn keeps the address of a post only in the page's own data; it reads that address when asked, changes nothing and sends nothing. |
+| Sites: the picture servers of those eight sites | Fetches the post's preview image from the site's own image server when the post is collected, once, without cookies or referrer. The list is `images` in `lib/sites.js`. |
+| Optional: any site (`optional_host_permissions`) | Never granted at installation. Used only when the user adds a site, switches on "every website", or switches on a cloud service: Chrome then asks the user about exactly that address. |
 
-**Removed in 0.10.0:** `activeTab`. No code called it, and `<all_urls>` already grants what it would.
+Not requested any more since 0.12.0: access to all websites, `tabs`, `favicon`, `alarms`, `offscreen`, `idle`.
 
-## Data use (Privacy practices tab; draft answers for the owner's read)
-The store asks for disclosure of user data the extension handles **even when it is processed or stored only on
-the user's device** (Chrome Web Store User Data FAQ, read 2026-10-11). Recommended answers:
+## Data use (Privacy practices tab)
+The store asks for this also when data is handled only on the user's device (User Data FAQ, question 3; read 2026-12-24).
 
 | Data type | Tick? | What and why |
 |---|---|---|
-| Website content | **Yes** | The text, link, site and author name of posts on sites the user enabled; stored in the browser to build the collection. |
-| Web history | **Yes** (conservative) | Each saved post keeps the address of the page it was seen on. No other browsing is recorded. |
-| Authentication information | **Yes** (conservative) | Only if the user enters their own TypeSafe or OpenAI API key; stored in the browser, sent only to that provider. |
-| Personally identifiable information | **Yes** (conservative) | Author names that appear on saved posts. Nothing is collected about the user themself. |
-| Personal communications | No | Feeds only; no messages or email are read. |
-| Health, Financial and payment, Location, User activity | No | None of these is read or stored. |
+| Website content | **Yes** | Text, address, author and picture of posts that were on the user's screen on sites they switched on. Kept in the browser to build the collection. |
+| Web history | **Yes** (to be safe) | Each collected post keeps its own address. No other browsing is recorded. |
+| Authentication information | **Yes** (to be safe) | Only if the user enters the key of a cloud service. Kept in the browser, sent only to that service, never shown again in full. |
+| Personally identifiable information | **Yes** (to be safe) | Names of the authors of collected posts. Nothing about the user. |
+| Personal communications | No | Feeds and articles only. Nothing the user types is read. |
+| Health, Financial and payment, Location, User activity | No | None of these is read. |
 
-Certifications (all three true of the code):
-- I do not sell or transfer user data to third parties, outside of the approved use cases.
-- I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
-- I do not use or transfer user data to determine creditworthiness or for lending purposes.
+The three certifications are true: no data is sold or transferred outside the approved use cases, none is used for
+anything but the single purpose, none is used for creditworthiness or lending.
 
-**What leaves the device:** nothing, by default. Only when the user switches on one cloud provider and enters
-its API key does the text and site of a post that System 1 was unsure about go to that provider (TypeSafe at
-`api.typesafe.ai` or OpenAI at `api.openai.com`, or the address the user sets), with the user's prompt and tags.
-The author name is stripped before any cloud call (`escalation.sendAuthor` is `false` and the panel has no switch
-for it in 0.10.0). Providers are never chained, the idle refinement never calls the cloud, and the collection
-itself is never uploaded (DEC-5). The panel's "Telemetry Overview" card counts posts on the device only;
-nothing is reported anywhere.
+**Before anything is read,** the panel says what is read, what is kept and what may leave the device, and the user presses
+Start (program policy "Disclosure Requirements"; FAQ question 10: the disclosure must be in the product, not only in the
+privacy policy). After an update that changes this, the panel says what has changed.
 
-**Privacy policy URL:** the owner hosts `docs/PRIVACY.md` publicly and pastes the URL (runbook Part B step 2).
+**What leaves the device:** pictures are fetched from the site's own servers, as above. Beyond that nothing, unless the user
+switches on one cloud service and enters its key. Then the user's prompt and the text of posts that may match and were
+collected from then on go to that one service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets); e-mail
+addresses and phone numbers are blanked; the author's name only if the user says so; at most a number per day the user
+sets. Services are never chained, stored posts are never sent, and there are no reports to anyone (DEC-5).
 
-**Contact (developer and support email):** hi@fauzul.com.
+**Privacy policy address:** the owner hosts `docs/PRIVACY.md` publicly and pastes the address.
+
+**Contact (developer and support):** hi@fauzul.com.
