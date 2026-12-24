@@ -55,8 +55,8 @@ export function createStatus(app) {
     },
     handlers: {
       async [MESSAGE.GET_STATUS]() {
-        // After a failed update the database may be closed. What went wrong can be said all the same.
-        if (current.upgrade.state !== 'failed') await status.refresh();
+        // During an update the settings are not there yet, and after a failed one the database may be closed.
+        if (current.upgrade.state !== 'running' && current.upgrade.state !== 'failed') await status.refresh();
         return { status: current };
       }
     }

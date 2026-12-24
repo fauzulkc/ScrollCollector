@@ -39,6 +39,7 @@ import { createTidy } from './tidy.js';
  * @property {Collection} collection           from `ready` on
  * @property {import('../lib/settings/settings.js').Settings} settings   the current ones, replaced as a whole
  * @property {import('../lib/matching/ignore.js').IgnoreRules} rules     settings.ignored, compiled
+ * @property {Promise<void>} isUpgradeKnown     the status says whether posts of an older version are being brought over
  * @property {Promise<void>} ready             settings and collection can be used
  * @property {ReturnType<typeof createStatus>} status
  * @property {ReturnType<typeof createModel>} model
@@ -105,18 +106,20 @@ export function createApp(environment = {}) {
   app.tidy = createTidy(app);
   app.onMessage = createRouter(app, { ...app.collector.handlers, ...app.pages.handlers, ...app.opinions.handlers, ...createPostCommands(app), ...createSettingsCommands(app), ...app.status.handlers });
 
-  const { promise, resolve, reject } = Promise.withResolvers();
-  app.ready = promise;
-  app.ready.catch(() => {});
+  const { promise: isUpgradeKnown, resolve: noteUpgrade } = Promise.withResolvers();
+  const { promise: ready, resolve, reject } = Promise.withResolvers();
+  Object.assign(app, { isUpgradeKnown, ready });
+  ready.catch(() => {});
 
   app.start = async () => {
     let hasUnread;
     try {
-      hasUnread = await open(app);
+      hasUnread = await open(app, () => noteUpgrade(undefined));
       resolve(undefined);
     } catch (error) {
       reject(error);
       app.status.set({ upgrade: { state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' } });
+      noteUpgrade(undefined);
       throw error;
     }
     if (app.status.current.upgrade.state === 'failed') return;
@@ -130,17 +133,20 @@ export function createApp(environment = {}) {
 /**
  * Opens settings and collection, once per start; brings the data of an older version over first.
  * @param {App} app
+ * @param {() => void} noteUpgrade   called as soon as the status says whether there is such data
  * @returns {Promise<boolean>} whether posts may be waiting to be read by the model
  */
-async function open(app) {
+async function open(app, noteUpgrade) {
   const storage = app.environment.browser.storage.local;
   // Settings, collection and keys are for the extension's own pages, not for the scripts in web pages.
   await storage.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
   app.database = await openDatabase();
   app.collection = new Collection(app.database);
   await app.status.recall();
-  if (!(await readNote(app.database, NOTE.IMPORTED))) {
-    app.status.set({ upgrade: { state: 'running', error: '' } });
+  const isUpgrade = !(await readNote(app.database, NOTE.IMPORTED));
+  if (isUpgrade) app.status.set({ upgrade: { state: 'running', error: '' } });
+  noteUpgrade();
+  if (isUpgrade) {
     try {
       const { posts } = await importOlderData({ storage, database: app.database });
       app.status.set({ upgrade: { state: posts ? 'done' : 'none', error: '' } });

@@ -61,8 +61,9 @@ async function startNewer() {
   // Chrome takes a moment to replace the old worker, and a page opened before that would wait for the old one.
   await expect.poll(() => newer.worker.evaluate(() => self.serviceWorker.state)).toBe('activated');
   const panel = await newer.openPanel();
-  const { status } = await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_STATUS' })); // answered after the import
-  return { ...newer, panel, upgrade: status.upgrade };
+  const upgradeNow = () => panel.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'GET_STATUS' })).status.upgrade);
+  await expect.poll(async () => (await upgradeNow()).state, { timeout: 30_000 }).not.toBe('running');
+  return { ...newer, panel, upgrade: await upgradeNow() };
 }
 
 /** Everything the new build has stored. @param {import('@playwright/test').Page} panel */

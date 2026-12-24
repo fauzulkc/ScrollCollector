@@ -74,6 +74,17 @@ describe('a start', () => {
     expect(await upgradesOfStart()).toEqual([]);
   });
 
+  it('that brings over older posts says so to a panel that is opened meanwhile', async () => {
+    const fake = createFakeBrowser({ stored: { stack: [{ textSnippet: 'robots at work', sourcePlatform: 'LinkedIn', timestamp: 5 }] } });
+    const goOn = hold(fake.browser.storage.local, 'get', (names) => Array.isArray(names) && names.includes('stack'));
+    const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+    const opening = app.start();
+    expect((await send(app, { type: MESSAGE.GET_STATUS })).status.upgrade).toEqual({ state: 'running', error: '' });
+    goOn();
+    await opening;
+    expect((await send(app, { type: MESSAGE.GET_STATUS })).status.upgrade).toEqual({ state: 'done', error: '' });
+  });
+
   it('that cannot bring over the posts of the last version says so, and does nothing else until one can', async () => {
     const error = 'Your posts from the last version could not be brought over: The disk is full.';
     const fake = createFakeBrowser({ stored: { settings: { hasStarted: true } } });
@@ -324,6 +335,29 @@ describe('commands of the panel', () => {
     expect(await send(app, { type: MESSAGE.UNDO, undo })).toEqual({ ok: false, error: 'It is too late to undo this.' });
   });
 
+  it('says how many posts it has removed: some may be gone already', async () => {
+    const { app } = await start();
+    await begin(app);
+    await offer(app, post('robots'), post('gardens'));
+    expect(await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1, 2, 99] })).toMatchObject({ removed: 2 });
+    expect(await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1, 2] })).toMatchObject({ removed: 0 });
+  });
+
+  it('takes back a mark with everything that came with it', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    await offer(app, post('nearly robots'), post('robots'));
+    const before = await posts();
+    expect(before).toMatchObject([{ collected: false }, { collected: true }]);
+    for (const mark of [{ type: MESSAGE.SET_FAVOURITE, favourite: true }, { type: MESSAGE.SET_KEPT, kept: true }, { type: MESSAGE.SET_TOPIC, topic: 't4' }]) {
+      const { undo } = await send(app, { ...mark, rows: [1, 2] });
+      expect(await posts()).not.toEqual(before);
+      expect(await send(app, { type: MESSAGE.UNDO, undo })).toEqual({ ok: true });
+      expect(await posts()).toEqual(before);
+    }
+  });
+
   it('cannot bring removed posts back when the panel no longer offers it', async () => {
     const { app } = await start();
     await begin(app);
@@ -348,8 +382,9 @@ describe('commands of the panel', () => {
     };
     const marks = [{ type: MESSAGE.SET_FAVOURITE, favourite: true }, { type: MESSAGE.SET_KEPT, kept: true }, { type: MESSAGE.SET_TOPIC, topic: 't4' }];
     for (const mark of marks) expect(await heardAfter({ ...mark, rows: [2, 99] })).toEqual([{ rows: [2] }]);
+    const { undo } = await send(app, { type: MESSAGE.SET_KEPT, rows: [1, 2, 99], kept: true });
+    expect(await heardAfter({ type: MESSAGE.UNDO, undo })).toEqual([{ rows: [1, 2] }]);
     expect(await heardAfter({ type: MESSAGE.REMOVE_POSTS, rows: [1, 2, 99] })).toEqual([{ removed: [1, 2] }]);
-    expect(await heardAfter({ type: MESSAGE.UNDO, undo: 1 })).toEqual([{ rows: [1, 2] }]);
     expect(await heardAfter({ type: MESSAGE.ERASE_EVERYTHING })).toEqual([{ everything: true }]);
     expect(await heardAfter({ type: MESSAGE.CHANGE_SETTINGS, change: { type: 'set', name: 'paused', value: true } })).toEqual([{ settings: true }]);
   });
@@ -901,7 +936,8 @@ describe('Chrome stops the worker whenever it likes', () => {
     const answers = [];
     for (const step of story) {
       if (isStopped) ({ app } = await start(fake));
-      answers.push(await step(app));
+      const answer = await step(app);
+      answers.push(answer?.undo ? { ...answer, undo: 'a number' } : answer);
     }
     const posts = (await readAllPosts(app.database)).map(({ at, ...facts }) => facts);
     return { answers, posts, settings: fake.local.get('settings'), prompts: await readNote(app.database, NOTE.PROMPTS) };

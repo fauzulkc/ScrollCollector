@@ -15,16 +15,32 @@ const asRows = (rows) => (Array.isArray(rows) ? rows.filter((row) => Number.isIn
 
 /** @param {import('./app.js').App} app @returns {Record<string, import('./router.js').Handler>} */
 export function createPostCommands(app) {
-  /** What was removed a moment ago, by undo number. @type {Map<number, import('../lib/collection/collection.js').RemovedPost[]>} */
-  const removals = new Map();
-  let lastUndo = 0;
+  /** What can be taken back for a moment, by undo number: each gives the rows it has changed. @type {Map<number, () => Promise<number[]>>} */
+  const undoable = new Map();
+  /** A panel may still offer what another worker has done, so the numbers do not begin again with every start. */
+  let lastUndo = Date.now();
   /** Parts of files that have come. */
   let parts = 0;
 
-  /** @param {unknown} rows @param {(post: Post) => Partial<Post>} change */
-  async function change(rows, change) {
-    const changed = await app.collection.change(asRows(rows), change);
+  /** @param {() => Promise<number[]>} takeBack */
+  function offerUndo(takeBack) {
+    const undo = ++lastUndo;
+    undoable.set(undo, takeBack);
+    setTimeout(() => undoable.delete(undo), (UNDO_SECONDS + 1) * 1000);
+    return undo;
+  }
+
+  /** @param {unknown} rows @param {(post: Post) => Partial<Post>} marksOf   the fields that change */
+  async function mark(rows, marksOf) {
+    /** @type {Map<number, Partial<Post>>} */
+    const before = new Map();
+    const changed = await app.collection.change(asRows(rows), (post) => {
+      const marks = marksOf(post);
+      before.set(post.row, Object.fromEntries(Object.entries(post).filter(([name]) => name in marks)));
+      return marks;
+    });
     app.tell({ type: MESSAGE.CHANGED, rows: changed });
+    return { undo: offerUndo(() => app.collection.change(changed, ({ row }) => before.get(row) ?? {})) };
   }
 
   /** A large file comes in many parts. The model starts after the last one, so that it does not hold them up. @param {number} part */
@@ -37,29 +53,26 @@ export function createPostCommands(app) {
 
   return {
     // What the person marks belongs to the collection from then on, whatever the prompts say later.
-    [MESSAGE.SET_FAVOURITE]: ({ rows, favourite }) => change(rows, (post) => ({ favourite: favourite === true, collected: post.collected || favourite === true })),
-    [MESSAGE.SET_KEPT]: ({ rows, kept }) => change(rows, (post) => ({ kept: kept === true, collected: post.collected || kept === true })),
+    [MESSAGE.SET_FAVOURITE]: ({ rows, favourite }) => mark(rows, (post) => ({ favourite: favourite === true, collected: post.collected || favourite === true })),
+    [MESSAGE.SET_KEPT]: ({ rows, kept }) => mark(rows, (post) => ({ kept: kept === true, collected: post.collected || kept === true })),
     [MESSAGE.SET_TOPIC]: ({ rows, topic }) => {
       if (topic !== null && !knownTopic(topic)) throw new Refusal('This topic does not exist.');
-      return change(rows, () => ({ topic }));
+      return mark(rows, () => ({ topic }));
     },
 
     async [MESSAGE.REMOVE_POSTS]({ rows }) {
       const removed = await app.collection.remove(asRows(rows));
       app.tell({ type: MESSAGE.CHANGED, removed: removed.map(({ post }) => post.row) });
-      const undo = ++lastUndo;
-      removals.set(undo, removed);
-      setTimeout(() => removals.delete(undo), (UNDO_SECONDS + 1) * 1000);
-      return { undo };
+      return { undo: offerUndo(() => app.collection.restore(removed)), removed: removed.length };
     },
     async [MESSAGE.UNDO]({ undo }) {
-      const removed = removals.get(undo);
-      if (!removed) throw new Refusal('It is too late to undo this.');
-      removals.delete(undo);
-      app.tell({ type: MESSAGE.CHANGED, rows: await app.collection.restore(removed) });
+      const takeBack = undoable.get(undo);
+      if (!takeBack) throw new Refusal('It is too late to undo this.');
+      undoable.delete(undo);
+      app.tell({ type: MESSAGE.CHANGED, rows: await takeBack() });
     },
     async [MESSAGE.ERASE_EVERYTHING]() {
-      removals.clear();
+      undoable.clear();
       await eraseOlderData({ storage: app.environment.browser.storage.local });
       app.collector.forget();
       await app.collection.erase();

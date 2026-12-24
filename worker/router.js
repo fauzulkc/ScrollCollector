@@ -1,5 +1,5 @@
 /** Who may ask the worker what. Every message arrives here (lib/messages.js). */
-import { PAGE_MESSAGES } from '../lib/messages.js';
+import { MESSAGE, PAGE_MESSAGES } from '../lib/messages.js';
 import { RefusedChange } from '../lib/settings/changes.js';
 
 /** @typedef {(message: any, sender: chrome.runtime.MessageSender) => Promise<object|void>|object|void} Handler */
@@ -23,7 +23,8 @@ export function createRouter(app, handlers) {
     if (fromPanel === PAGE_MESSAGES.includes(type)) return false;
 
     const work = (async () => {
-      await app.ready;
+      // What the worker is doing, and why it cannot do anything else, can be said before it is ready.
+      await (type === MESSAGE.GET_STATUS ? app.isUpgradeKnown : app.ready);
       return handlers[type](message, sender);
     })();
     if (fromPanel) app.model.giveWayTo(work);

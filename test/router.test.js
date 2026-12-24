@@ -77,7 +77,8 @@ describe('answers', () => {
     expect(await answer).toEqual({ ok: true, enabled: true });
   });
 
-  it('come even when the collection cannot be opened', async () => {
+  it('come even when the collection cannot be opened, and say so', async () => {
+    const upgrade = { state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' };
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(indexedDB, 'open').mockImplementation(() => {
       throw new Error('disk full');
@@ -85,7 +86,8 @@ describe('answers', () => {
     const { browser, told } = createFakeBrowser();
     const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
     await expect(app.start()).rejects.toThrow('disk full');
-    expect(await send(app, { type: MESSAGE.GET_STATUS })).toMatchObject({ ok: false });
-    await vi.waitFor(() => expect(told.at(-1)?.status.upgrade).toEqual({ state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' }));
+    expect(await send(app, { type: MESSAGE.GET_STATUS })).toMatchObject({ ok: true, status: { upgrade } });
+    expect(await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] })).toMatchObject({ ok: false });
+    await vi.waitFor(() => expect(told.at(-1)?.status.upgrade).toEqual(upgrade));
   });
 });
