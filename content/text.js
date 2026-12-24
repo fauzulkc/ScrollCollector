@@ -6,6 +6,9 @@ import { MAXIMUM_TEXT, shorten } from '../lib/text.js';
  * the field that receives it.
  */
 export const TYPED = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"], .CodeMirror, .ace_editor, .monaco-editor';
+/** Parts of the page that show a copy of it, beside a comment box for example. The watcher notes them. @type {WeakSet<Node>} */
+const drafts = new WeakSet();
+let hasDrafts = false;
 /** Parts of a page that are not words of an author. A link within a paragraph is, and a card with a headline, whatever the page calls it. */
 export const NOT_TEXT = `${TYPED}, form:not(:has(h1, main, article)), button, [role="button"]:not(p a[href]:not([href^="#"]), :has(h2, h3, h4)), [role="toolbar"], [role="menu"], [role="dialog"], script, style, noscript, template, svg, canvas, iframe, video, audio, object, [hidden], details:not([open]) > :not(summary)`;
 const SEE_MORE = /^\s*(?:(?:…|\.{3}|\()\s*(?:more|less)|(?:…|\.{3})?\s*(?:(?:see|show|read|view)\s+(?:more|less)|continue reading))\W*$/i;
@@ -18,6 +21,22 @@ const PARAGRAPHS = new Set(['BLOCKQUOTE', 'FIGURE', 'H1', 'H2', 'H3', 'H4', 'H5'
 /** Longer texts are cut, so what follows this many characters is not read. */
 const ENOUGH = MAXIMUM_TEXT * 2;
 
+/** @param {Node} node */
+export function noteDraft(node) {
+  drafts.add(node);
+  hasDrafts = true;
+}
+
+/** @param {Node} node */
+export const isDraft = (node) => hasDrafts && drafts.has(node);
+
+/** Whether an element is, or stands in, what somebody is typing or a copy of it. @param {Element} element */
+export function isTyped(element) {
+  if (element.closest(TYPED)) return true;
+  for (let around = hasDrafts ? element : null; around; around = around.parentElement) if (drafts.has(around)) return true;
+  return false;
+}
+
 /**
  * @param {Element|null|undefined} root
  * @param {{ without?: string|((part: Element) => boolean) }} [options]
@@ -25,7 +44,7 @@ const ENOUGH = MAXIMUM_TEXT * 2;
  * @returns {string} the lines a person sees, '' when there is nothing to read
  */
 export function textOf(root, { without = '' } = {}) {
-  if (!root || root.closest(TYPED)) return '';
+  if (!root || isTyped(root)) return '';
   const rootStyle = getComputedStyle(root);
   if (rootStyle.display !== 'contents' && !root.checkVisibility({ visibilityProperty: true })) return '';
   const isLeftOut = typeof without === 'function' ? without : (/** @type {Element} */ part) => without !== '' && part.matches(without);
@@ -52,6 +71,7 @@ export function textOf(root, { without = '' } = {}) {
   const readInside = (element, style) => {
     for (const node of element.childNodes) {
       if (length > ENOUGH) return;
+      if (isDraft(node)) continue;
       if (node.nodeType === Node.ELEMENT_NODE) read(/** @type {Element} */ (node));
       else if (node.nodeType === Node.TEXT_NODE && style.fontSize !== '0px') {
         const words = /** @type {Text} */ (node).data;

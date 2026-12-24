@@ -343,6 +343,15 @@ describe('what is on a page beside its posts', () => {
     expect(postsIn().map(({ author, text }) => `${author}: ${text}`)).toEqual(['ada: THE GATE IS OPEN!\n\nBring biscuits.', `ben: ${PARAGRAPH}`, 'cleo: Who has the key?\n\nNobody knows.']);
   });
 
+  test.each(['preview', 'wmd-preview', 'wikiPreview', 'Composer_preview__3fa'])('what a page calls "%s", where somebody writes', (name) => {
+    const thread = `${replyOf({ author: 'ada', text: 'Who has the key?' })}${replyOf({ author: 'ben', text: 'I do.' })}`;
+    const preview = `<div class="${name}">${replyOf({ author: 'me', text: 'DRAFT of an answer' })}</div>`;
+    open('https://board.example/t/7', `<main><h1>Gates</h1><div>${thread}</div>${preview}<textarea></textarea></main>`);
+    expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben']);
+    open('https://board.example/t/8', `<main><h1>Gates</h1><div>${thread}</div>${preview}</main>`);
+    expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben', 'me']);
+  });
+
   test('a picture that somebody has posted without words is no post', () => {
     open('https://pond.example/@ada/1002', `<head>${PUBLISHED}</head><div><a href="/@ada">Ada Quill</a> <img src="/gate.jpg"> <a href="/@ada/1002"><time>3 Nov</time></a></div><div class="comments">Nobody has said anything about this picture yet.</div><div>About us</div>`);
     expect(postsIn()).toEqual([]);

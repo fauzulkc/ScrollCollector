@@ -7,6 +7,7 @@
 import { hasGrown } from '../lib/collection/collection.js';
 import { isSameText, isWeakKey } from '../lib/identity.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
+import { isDraft, noteDraft } from './text.js';
 
 /** @typedef {import('./site.js').PageSite} PageSite */
 /** @typedef {import('./site.js').PostParts} PostParts */
@@ -19,6 +20,12 @@ const NEW_COPY = 'scrollcollector:new-copy';
 const CHANGES_WAIT = 80;
 /** Milliseconds from a post that was seen until it is sent, together with those that followed. */
 const SENDING_WAIT = 200;
+/** Milliseconds after a key in which a page may still be drawing what was typed somewhere else. */
+const DRAWING_WAIT = 2_000;
+/** What a page shows after a key in one of these is what it has found, and no copy of a draft. */
+const FINDS = 'select, [role="search"] *, input:is([type="search"], [role="searchbox"], [role="combobox"], [aria-autocomplete], [name="q"], [name*="search" i], [id*="search" i], [class*="search" i], [placeholder*="search" i], [name*="filter" i], [placeholder*="filter" i])';
+/** The date of a post that leads to its own page. */
+const DATED_LINK = 'a[href] time, time a[href]';
 /** Milliseconds of looking and of reading, after which the page gets a turn. */
 const LONGEST_WORK = 4;
 /** Milliseconds until posts are offered again that could not be taken; the last wait repeats. */
@@ -48,10 +55,12 @@ export function watch(site) {
   let isReading = false;
   let hasRead = false;
   let looksTroubled = false;
+  let writtenAt = -Infinity;
   let handling = 0;
   let working = 0;
 
   const mutations = new MutationObserver((records) => {
+    noteDrafts(records);
     for (const { target, addedNodes } of records) {
       noteChange(target);
       for (const node of addedNodes) if (node instanceof Element) added.add(node);
@@ -72,6 +81,35 @@ export function watch(site) {
     const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
     if (element) changed.add(element);
     handling ||= setTimeout(handleChanges, CHANGES_WAIT);
+  }
+
+  /**
+   * What a page changes while somebody is writing shows what they write, as a preview does; and so does what it puts in
+   * the place of that later. A post that comes in at that time does not.
+   * @param {MutationRecord[]} records
+   */
+  function noteDrafts(records) {
+    const isWriting = performance.now() - writtenAt < DRAWING_WAIT;
+    const redrawn = new Set(records.filter(({ removedNodes }) => Array.from(removedNodes).some(isDraft)).map(({ target }) => target));
+    for (const { type, target, addedNodes } of records) {
+      if (!isWriting && !redrawn.has(target)) continue;
+      if (type === 'characterData') noteDraft(target);
+      for (const node of addedNodes) if (!isPost(node)) noteDraft(node);
+    }
+  }
+
+  /** @param {Node} node */
+  function isPost(node) {
+    const selector = site.posts || DATED_LINK;
+    return node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null);
+  }
+
+  /** Remembers when something was typed, and nothing of it. @param {Event} event */
+  function noteKey(event) {
+    const [field] = event.composedPath();
+    // A box that is ticked reports itself, too, but not as something typed.
+    const isTyped = event instanceof InputEvent || !(field instanceof HTMLInputElement);
+    if (isTyped && field instanceof Element && !field.matches(FINDS)) writtenAt = performance.now();
   }
 
   function handleChanges() {
@@ -199,6 +237,7 @@ export function watch(site) {
   document.addEventListener(NEW_COPY, stop, { signal: life.signal });
   // "See more" may only uncover what is in the page already, which changes nothing in it.
   document.addEventListener('click', ({ target }) => isReading && noteChange(target), { signal: life.signal, capture: true, passive: true });
+  document.addEventListener('input', noteKey, { signal: life.signal, capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return sender.send();
     see();

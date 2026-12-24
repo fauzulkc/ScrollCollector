@@ -158,6 +158,40 @@ test('a comment below a post without words does not become this post, on Faceboo
   });
 });
 
+test('a draft that a page shows beside its field is in no message, wherever and whenever it shows it', async () => {
+  const reply = (/** @type {string} */ name, /** @type {string} */ text, more = '') => `<div class="reply" id="${name}"><a href="/u/${name}">${name}</a> <a href="/t/flour#${name}">#${name.length}</a> <time>2 h</time><div class="body"><p>${text}</p></div>${more}</div>`;
+  const box = (/** @type {string} */ name) => `<div><textarea class="field"></textarea><button>Bold</button><div class="place ${name}"></div></div>`;
+  const first = reply('ada', 'Take a dark rye flour, and give the dough a night to rise.');
+  const second = 'Wheat is fine, too, if you wait long enough for it.';
+  const text = '<p>One writes an answer with care, and looks at it before anybody else does.</p>';
+  /** Draws the draft a moment after each key, and again when the button is pressed. */
+  const page = (/** @type {string} */ body, shape = '<p>DRAFT</p>', wait = 300) => `<!doctype html><html lang="en"><head><title>Flour</title></head><body><main>${body}</main><script>
+    const [field, place] = [document.querySelector('.field'), document.querySelector('.place')];
+    const draw = (words) => { place.innerHTML = ${JSON.stringify(shape)}.replace('DRAFT', words); };
+    field.addEventListener('input', () => setTimeout(() => draw(field.value), ${wait}));
+    document.querySelector('button').addEventListener('click', () => draw('<b>' + field.value + '</b>'));
+  </script></body></html>`;
+  const pages = {
+    'https://flour.example/t/below': page(`<h1>Which flour?</h1>${first}${reply('ben', second)}${box('css-3fa')}`, reply('me', 'DRAFT')),
+    'https://flour.example/t/within': page(`<h1>Which flour?</h1>${first}${reply('ben', second, box('css-3fa'))}`),
+    'https://flour.example/article': page(`<article><h1>How to answer</h1>${text.repeat(3)}${box('css-3fa')}</article>`),
+    'https://flour.example/t/late': page(`<h1>Which flour?</h1>${first}${reply('ben', second)}${box('wmd-preview')}`, reply('me', 'DRAFT'), 3000)
+  };
+  await withPages(pages, async ({ open, recorded, panel }) => {
+    await Promise.all(Object.keys(pages).map(async (address) => {
+      const opened = await open(address);
+      await opened.waitForTimeout(500);
+      await opened.locator('.field').fill('DRAFT of an answer that nobody else may see, longer than most of the posts here.');
+      await opened.waitForTimeout(3500);
+      await opened.locator('button').evaluate((button) => button.click());
+      await opened.waitForTimeout(500);
+      expect(await opened.locator('.place').textContent(), address).toContain('DRAFT');
+    }));
+    expect(JSON.stringify(await recorded.messages())).not.toContain('DRAFT');
+    expect(new Set((await storedPosts(panel)).map(({ author }) => author))).toEqual(new Set(['ada', 'ben', '']));
+  });
+});
+
 for (const [title, script] of [
   ['a feed that adds a post every 150 ms and keeps the last ten: all sixty are collected', ''],
   ['the same feed on a page whose clock changes every 200 ms', 'setInterval(() => { document.querySelector("#clock").firstChild.data = String(Date.now()); }, 200);']

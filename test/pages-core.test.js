@@ -396,6 +396,70 @@ describe('when a post is sent', () => {
     expect(sent()).toEqual(['two']);
   });
 
+  describe('while somebody writes on the page', () => {
+    /** @type {HTMLElement} */
+    let place;
+
+    beforeEach(async () => {
+      document.querySelector('main').innerHTML = '<textarea></textarea><input type="search"><input type="text">';
+      place = add('', { address: '' }).querySelector('p');
+      watch(site);
+      scrollTo(place.parentElement);
+      await wait(5000);
+    });
+
+    /** @param {string} [field] */
+    const type = (field = 'textarea') => document.querySelector(field).dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+
+    /** Waits, and scrolls away and back. */
+    async function lookAgain() {
+      await wait(1000);
+      scrollTo(place.parentElement);
+      await wait(1000);
+    }
+
+    test.each(['textarea', '[type="text"]'])('never what the page shows of a draft, nor what it puts in its place later: %s', async (field) => {
+      type(field);
+      place.innerHTML = 'DRAFT of an <i>answer</i>';
+      await lookAgain();
+      type(field);
+      place.firstChild.data = 'DRAFT of another ';
+      await lookAgain();
+      await wait(60_000);
+      // A button that makes letters bold is no key.
+      place.innerHTML = '<b>DRAFT</b> of another answer';
+      await lookAgain();
+      place.querySelector('b').textContent = 'DRAFT in bold letters';
+      await lookAgain();
+      expect(place.textContent).toBe('DRAFT in bold letters of another answer');
+      expect(sent()).toEqual([]);
+    });
+
+    test('but what a search finds', async () => {
+      type('[type="search"]');
+      place.textContent = 'one';
+      await lookAgain();
+      expect(sent()).toEqual(['one']);
+    });
+
+    test('and a post that comes in', async () => {
+      type();
+      const post = add('one');
+      await wait(100);
+      scrollTo(post);
+      await wait(1000);
+      expect(sent()).toEqual(['one']);
+    });
+
+    test('and what the page shows some time after the last key', async () => {
+      type();
+      await wait(5000);
+      place.textContent = 'one';
+      await lookAgain();
+      expect(sent()).toEqual(['one']);
+    });
+  });
+
   test('by the newest copy of the reader alone', async () => {
     watch(site);
     await wait(100);

@@ -10,7 +10,7 @@
 import { cleanUrl, identityOfPage, identityOfText } from '../../lib/identity.js';
 import { isWithin, normalizeHost } from '../../lib/sites.js';
 import { foldText, shorten } from '../../lib/text.js';
-import { NOT_TEXT, TYPED, isInLine, isShown, textOf } from '../text.js';
+import { NOT_TEXT, isDraft, isInLine, isShown, isTyped, textOf } from '../text.js';
 
 /** @typedef {import('../site.js').PostParts} PostParts */
 /** @typedef {Pick<PostParts, 'author'|'authorUrl'>} Author */
@@ -56,6 +56,9 @@ const SEPARATOR = /^[•·|–—]$/;
 /** What stands around the posts of a page, and what sites call it. */
 const LANDMARK = 'nav, aside:not(:has(h1)), dialog, [role="navigation"], [role="complementary"], [role="contentinfo"], [role="banner"], [role="search"], [role="dialog"], #secondary';
 const SURROUNDING = nameTest('ads?|advert\\w*|billboard|sponsor\\w*|banner|newsletter\\w*|subscribe|cookies?|consent|(?<!(?:has|with|no)-)sidebar|breadcrumbs?|pagination|sharing|social-\\w+|menu|nav|navbar|navigation|toolbar|modal|tooltip|(?:log|sign)-?(?:in|up)|site-footer|related|recommend\\w*|most-(?:read|popular|viewed|watched)');
+/** What a page calls the place where it shows a draft, and the fields for more than one line. */
+const PREVIEW = /preview/i;
+const EDITOR = 'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .CodeMirror, .ace_editor, .monaco-editor';
 /** Parts of a post that say something about it or its author. */
 const ABOUT = nameTest('byline|avatar|signature|(?:author|user|post)-?(?:bio|box|card|info|details|profile)');
 const COMMENT_BOX = nameTest('comments?|replies');
@@ -152,7 +155,8 @@ function newLook() {
     titles: /** @type {Map<Element, Title|null>} */ (new Map()),
     signed: /** @type {Map<Element, boolean>} */ (new Map()),
     outside: /** @type {Map<Element, boolean>} */ (new Map()),
-    typed: /** @type {Map<Element, boolean>} */ (new Map())
+    typed: /** @type {Map<Element, boolean>} */ (new Map()),
+    editors: /** @type {Element[]|null} */ (null)
   };
 }
 
@@ -586,7 +590,7 @@ function isOnThisSite(address) {
 /** The part itself, if it matches, and what is in it, but nothing that somebody is typing. @param {Element} part @param {string} selector */
 function within(part, selector) {
   const inside = Array.from(part.querySelectorAll(selector));
-  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !remembered(look.typed, element, () => element.closest(TYPED) !== null));
+  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !remembered(look.typed, element, () => isTyped(element)));
 }
 
 /** @param {Element} part @param {string} selector */
@@ -675,7 +679,14 @@ function nameTest(names) {
 function isSurrounding(part) {
   const heading = part.firstElementChild;
   const isPaidFor = heading !== null && heading.matches(HEADING) && ADVERTISEMENT.test(heading.textContent.trim());
-  return isPaidFor || part.matches(LANDMARK) || SURROUNDING(part) || (part.matches('header, footer') && !part.closest('article, main, [role="main"], li'));
+  return isPaidFor || part.matches(LANDMARK) || SURROUNDING(part) || isPreview(part) || (part.matches('header, footer') && !part.closest('article, main, [role="main"], li'));
+}
+
+/** Whether a part shows a draft: lists of stories may be full of "previews", but nobody writes there. @param {Element} part */
+function isPreview(part) {
+  if (!PREVIEW.test(`${part.getAttribute('class') ?? ''} ${part.id}`) || part.matches('html, body')) return false;
+  look.editors ??= Array.from(document.querySelectorAll(EDITOR)).filter((field) => field.checkVisibility());
+  return look.editors.length > 0 && !look.editors.some((field) => part.contains(field));
 }
 
 /** @param {Element} part */
@@ -690,7 +701,7 @@ function isNotOwn(part) {
 
 /** Whether an element is in none of the boxes around the posts, and in no form. @param {Element} element @returns {boolean} */
 function isOutside(element) {
-  return remembered(look.outside, element, () => !element.matches(NOT_TEXT) && !isSurrounding(element) && (!element.parentElement || isOutside(element.parentElement)));
+  return remembered(look.outside, element, () => !element.matches(NOT_TEXT) && !isDraft(element) && !isSurrounding(element) && (!element.parentElement || isOutside(element.parentElement)));
 }
 
 // ---------------------------------------------------------------- words
@@ -726,13 +737,13 @@ function joined(lines) {
  * @returns {Generator<Text>}
  */
 function* textsIn(root, shortest, isLeftOut) {
-  const isNoText = (/** @type {Element} */ part) => part.matches(`a, ${MOMENT}, ${NOT_TEXT}`);
+  const isNoText = (/** @type {Element} */ part) => part.matches(`a, ${MOMENT}, ${NOT_TEXT}`) || isDraft(part);
   if (isNoText(root)) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
     node instanceof Element && (isNoText(node) || isLeftOut(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node instanceof Text && node.data.trim().length >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
+    if (node instanceof Text && !isDraft(node) && node.data.trim().length >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
   }
 }
 
