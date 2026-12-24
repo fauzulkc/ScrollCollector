@@ -1,1 +1,18 @@
-/* export page */
+/* The Export page (panel/pages/ExportPage.jsx). */
+.export { display: grid; gap: 28px; width: 100%; max-width: 560px; padding: 16px 12px 32px; }
+.export section { display: grid; gap: 12px; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.export ul, .export-choices { display: grid; gap: 10px; width: 100%; }
+.export .quiet { display: block; }
+
+.export-choice { display: flex; gap: 8px; align-items: start; cursor: pointer; }
+.export-choice input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+
+.export-files li { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center; }
+.export-prompts li { display: flex; gap: 12px; align-items: start; justify-content: space-between; }
+.export .button { flex: none; }
+.export .button[aria-disabled='true'] { color: var(--text-secondary); cursor: default; }
+
+/* Without words it takes no room, but it stays in the page: a screen reader reads out only what changes there. */
+.export-message:empty { position: absolute; }
+.export-progress { display: flex; align-items: center; gap: 10px; }
+.export-progress progress { width: 140px; accent-color: var(--accent); }
