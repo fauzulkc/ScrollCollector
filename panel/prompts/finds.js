@@ -12,7 +12,15 @@ import { NEW } from './drafts.js';
 /** @typedef {import('../../lib/settings/changes.js').Change} Change */
 
 /** What the Posts page lists under a prompt, or without one. @param {Study} study @param {string|null} [prompt] its id */
-export const listOf = (study, prompt = null) => arrange({ ...study, prompts: [] }, { ...NO_CHOICES, prompt });
+export const listOf = (study, prompt = null) => arrange(study, { ...NO_CHOICES, prompt });
+
+/** @typedef {{ matches: number, possible: number }} Found   how long the two lists are that the Posts page has under a prompt */
+
+/** The same as numbers, for every prompt at once: there can be fifty. @param {Study} study @returns {Map<string, Found>} by prompt id */
+export function countFinds(study) {
+  const { prompts, possiblePrompts } = arrange(study, NO_CHOICES);
+  return new Map([...prompts].map(([id, matches]) => [id, { matches, possible: possiblePrompts.get(id) ?? 0 }]));
+}
 
 /**
  * @param {Store} store
@@ -20,11 +28,7 @@ export const listOf = (study, prompt = null) => arrange({ ...study, prompts: [] 
  * @param {Store['readings']} [readings]   of words that are not saved yet
  * @returns {Study} what the panel would work with after the change
  */
-export function studyAfter(store, change, readings) {
-  // The same store with other settings: whatever is not named here is looked up in the real one.
-  const imagined = Object.assign(Object.create(store), { settings: applyChange(store.settings, change), readings: { ...store.readings, ...readings }, known: new Map(store.known), studied: undefined });
-  return imagined.study;
-}
+export const studyAfter = (store, change, readings) => store.studyWith(applyChange(store.settings, change), { ...store.readings, ...readings });
 
 /**
  * What words that are not saved yet would find.
