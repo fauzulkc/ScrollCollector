@@ -100,8 +100,8 @@ measured on Linux and in WSL.
 ## A release
 
 1. `npm ci`, so that the packages are those of `package-lock.json`.
-2. `npm version <version> --no-git-tag-version` writes the version into `package.json` and `package-lock.json`. The manifest
-   takes it from there.
+2. `npm version <version> --no-git-tag-version` writes a new version into `package.json` and `package-lock.json`. The
+   manifest takes it from there.
 3. Everything in the table that checks something passes: `npm run typecheck`, `npm test`, `npm run build`,
    `npm run test:browser` with [a build of 0.11.0](#the-update-from-0110), `npm run check:pages` and `npm run perf`. When the
    panel looks different, `npm run pictures` makes its pictures again.
