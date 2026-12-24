@@ -24,10 +24,13 @@ export function createSettingsCommands(app) {
 
     /** @param {(settings: Settings) => unknown} part */
     const differs = (part) => JSON.stringify(part(before)) !== JSON.stringify(part(settings));
-    const matchesOthers = differs(({ prompts, strictness, rememberSkipped }) => [prompts.map(({ text, enabled, collects }) => [text, enabled, collects]), strictness, rememberSkipped]);
+    const hasOtherPrompts = differs(({ prompts }) => prompts.map(({ text, enabled, collects }) => [text, enabled, collects]));
+    const matchesOthers = hasOtherPrompts || differs(({ strictness, rememberSkipped }) => [strictness, rememberSkipped]);
     const offerAgain = matchesOthers || differs(({ ignored, collectAds }) => [ignored, collectAds]);
     if (offerAgain || differs(({ hasStarted, paused, sites, everySite }) => [hasStarted, paused, sites, everySite])) app.inBackground(app.pages.settingsChanged({ offerAgain }));
-    if (matchesOthers) app.inBackground(app.tidy.afterChange().then(() => app.opinions.resume()));
+    // Tidying collects for good what matches now. Somebody who only tries out another strictness does not want that.
+    if (hasOtherPrompts) app.inBackground(app.tidy.afterChange().then(() => app.opinions.resume()));
+    else if (matchesOthers) app.inBackground(app.opinions.resume());
     if (before.rememberSkipped && !settings.rememberSkipped) app.inBackground(app.tidy.forgetSkipped());
     if (differs(({ secondOpinion }) => secondOpinion)) app.inBackground(app.opinions.settingsChanged());
     return { settings };

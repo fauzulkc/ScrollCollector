@@ -22,8 +22,11 @@ const read = (/** @type {string} */ text) => readings.get(text) ?? readings.set(
 const prompt = (text, fields = {}) => ({ id: text, name: '', text, enabled: true, collects: true, fingerprint: fingerprint(text), ...read(text), ...fields });
 /** A collected post of yesterday; a higher row was seen later. @param {number} row @param {string} text @param {object} [fields] @returns {any} */
 const post = (row, text, fields = {}) => ({ row, key: `x:${row}`, contentKey: `${row}`, site: 'x.com', url: '', author: '', authorUrl: '', text, at: NOW - DAY + row, ad: false, collected: true, favourite: false, kept: false, topic: null, answers: {}, ...read(text), ...fields });
-/** @param {any[]} posts @param {any[]} [prompts] */
-const plan = (posts, prompts = []) => planTidying(posts, prompts, defaultSettings(), NOW);
+/** The rows of a plan. @param {any[]} posts @param {any[]} [prompts] */
+function plan(posts, prompts = []) {
+  const { collect, drop } = planTidying(posts, prompts, defaultSettings(), NOW);
+  return { collect: collect.map(({ row }) => row), drop: drop.map(({ row }) => row) };
+}
 const uncollected = { collected: false };
 const rowsOf = (/** @type {number[]} */ rows) => [...rows].sort((a, b) => a - b);
 
@@ -91,11 +94,11 @@ describe('in the worker', () => {
     globalThis.indexedDB = new IDBFactory();
   });
 
-  async function start({ pause = async () => {} } = {}) {
-    const { browser, told } = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
-    const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, pause });
+  async function start({ pause = async () => {}, fake = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } }), engine = createFakeEngine() } = {}) {
+    const { browser, told } = fake;
+    const app = createApp({ browser, loadEngine: engine.load, LanguageModel: undefined, pause });
     await app.start();
-    await vi.waitFor(async () => expect(await readNote(app.database, NOTE.TIDIED)).toBeTruthy()); // what every start does
+    if (!engine.fails) await vi.waitFor(async () => expect(await readNote(app.database, NOTE.TIDIED)).toBeTruthy()); // what every start does
     const posts = async () => (await readAllPosts(app.database)).map(({ text, collected }) => `${text}${collected ? '' : '?'}`);
     const change = (/** @type {object} */ value) => send(app, { type: MESSAGE.CHANGE_SETTINGS, change: value });
     let number = 0;
@@ -112,7 +115,18 @@ describe('in the worker', () => {
     expect(await posts()).toEqual(['gardens', 'music?']);
   });
 
-  it('trying out another strictness or another prompt loses no possible match', async () => {
+  it('trying out another strictness collects nothing for good', async () => {
+    const { app, posts, change, offer } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('nearly robots', 'gardens');
+    const tidied = await readNote(app.database, NOTE.TIDIED);
+    for (const value of ['more', 'fewer', 'balanced']) await change({ type: 'set', name: 'strictness', value });
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(await readNote(app.database, NOTE.TIDIED)).toBe(tidied);
+    expect(await posts()).toEqual(['nearly robots?', 'gardens?']);
+  });
+
+  it('trying out another prompt loses no possible match', async () => {
     const { app, posts, change, offer } = await start();
     expect(await offer('nearly robots')).toEqual([POST_STATUS.POSSIBLE]);
     await change({ type: 'edit-prompt', id: 'robots', text: 'trains' });
@@ -128,8 +142,37 @@ describe('in the worker', () => {
     await offer('gardens', 'nearly robots', 'robots');
     expect(await posts()).toEqual(['gardens?', 'nearly robots?', 'robots']);
     await change({ type: 'set', name: 'rememberSkipped', value: false });
-    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, removed: [1] }));
+    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: [1] }));
     expect(await posts()).toEqual(['nearly robots?', 'robots']);
+  });
+
+  it('possible matches of a prompt that is switched off for a moment stay as well', async () => {
+    const { app, posts, change, offer } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens', 'nearly robots');
+    await change({ type: 'edit-prompt', id: 'robots', enabled: false });
+    await change({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains' } });
+    await change({ type: 'set', name: 'rememberSkipped', value: false });
+    await vi.waitFor(async () => expect(await posts()).toEqual(['nearly robots?']));
+    expect(await readNote(app.database, NOTE.FORGETTING)).toBe(0);
+  });
+
+  it('posts that match nothing go later when the model could not be started at that moment', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
+    const first = await start({ fake });
+    await first.change({ type: 'set', name: 'rememberSkipped', value: true });
+    await first.offer('gardens', 'nearly robots');
+    await transact(first.app.database, ['notes'], 'readwrite', (transaction) => { transaction.objectStore('notes').delete(NOTE.PROMPTS); });
+
+    const engine = createFakeEngine();
+    engine.fails = true;
+    const second = await start({ fake, engine });
+    await second.change({ type: 'set', name: 'rememberSkipped', value: false });
+    expect(await second.posts()).toEqual(['gardens?', 'nearly robots?']);
+
+    const third = await start({ fake });
+    await vi.waitFor(async () => expect(await third.posts()).toEqual(['nearly robots?']));
   });
 
   it('a prompt that is added while it runs is not missed', async () => {
@@ -173,6 +216,24 @@ describe('in the worker', () => {
     }
   });
 
+  it('does what it was asked for while it was running', async () => {
+    const { app, posts, change, offer } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens');
+    const { promise: gate, resolve: open } = Promise.withResolvers();
+    const drop = app.collection.drop.bind(app.collection);
+    const dropping = vi.spyOn(app.collection, 'drop').mockImplementationOnce(async (rows) => {
+      await gate;
+      return drop(rows);
+    });
+    const first = app.tidy.run();
+    await vi.waitFor(() => expect(dropping).toHaveBeenCalled());
+    await change({ type: 'set', name: 'rememberSkipped', value: false });
+    open(undefined);
+    await first;
+    await vi.waitFor(async () => expect(await posts()).toEqual([]));
+  });
+
   it('changes nothing while the model cannot read the prompts', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { browser } = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
@@ -200,7 +261,7 @@ describe('in the worker', () => {
     for (let i = 0; i < 24; i++) await scroll();
     expect(wholeReadings()).toBe(0);
     await scroll();
-    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }), { timeout: 15_000 });
+    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }));
     expect(await app.collection.count()).toBe(full);
     expect(wholeReadings()).toBeGreaterThan(0);
     reading.mockClear();

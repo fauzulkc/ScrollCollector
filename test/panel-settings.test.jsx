@@ -145,7 +145,7 @@ function seen(root = document.body) {
   copy.querySelectorAll('[hidden]').forEach((element) => element.remove());
   return copy.textContent.replace(/\s+/g, ' ');
 }
-const until = (check) => vi.waitFor(check, { timeout: 2000, interval: 5 });
+const until = (check) => vi.waitFor(check, { interval: 5 });
 const sees = (...texts) => until(() => { for (const text of texts) expect(seen()).toContain(text); });
 function choose(menu, item) {
   click(menu);

@@ -2,15 +2,18 @@ import 'fake-indexeddb/auto';
 import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE, openDatabase, readAllPosts, readNote, readPreview } from '../lib/collection/database.js';
-import { eraseOlderData, importOlderData, postsFromV3, settingsFromV3, withoutDoubles } from '../lib/collection/import-v3.js';
-import { MESSAGE } from '../lib/messages.js';
-import { choicesIn, defaultSettings } from '../lib/settings/settings.js';
+import { postsFromV3, settingsFromV3, withoutDoubles } from '../lib/collection/import-v3.js';
+import { eraseOlderData, importOlderData } from '../lib/collection/older-data.js';
+import { MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
+import { applyChange } from '../lib/settings/changes.js';
+import { choicesIn, defaultSettings, MAXIMUM_IGNORED, MAXIMUM_PROMPT_LENGTH } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
 import { byHand, configurationV3, itemV2, itemV3, siteV3, storedV3, tagV3 } from './fixtures/stored-v3.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
-const NOW = 1798200000000;
+/** In September 2026: long before any day these tests run on. */
+const NOW = 1790000000000;
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
@@ -43,14 +46,25 @@ describe('settings', () => {
       { id: 'main', name: '', text: 'harbours', enabled: true, collects: true },
       { id: 't_1', name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true },
       { id: 't_2', name: 'Bread', text: 'Bread', enabled: true, collects: false },
-      { id: 't_3', name: 'Trams', text: 'Find posts related to Trams.', enabled: false, collects: true }
+      { id: 't_3', name: 'Trams', text: 'Trams', enabled: false, collects: true }
     ]);
+  });
+
+  it('have only the words of the person in a prompt: the old version wrote some around a name, and took them off before it read them', () => {
+    const texts = (...prompts) => from({ matchPrompt: 'Find posts related to boats.', isMatchPromptEnabled: true, ...withTags(...prompts.map((prompt, i) => tagV3(`Name ${i}`, { id: `t_${i}`, prompt }))) }).prompts.map(({ text }) => text);
+    expect(texts('Find posts related to Name before it was changed.', ' find posts related to ferries', 5, null)).toEqual(['Find posts related to boats.', 'Name before it was changed', 'find posts related to ferries', 'Name 2', 'Name 3']);
+  });
+
+  it('cut a prompt that is too long after a whole word, and show it', () => {
+    const [{ text }] = from({ matchPrompt: Array.from({ length: 300 }, (_, i) => `harbour${i}`).join(' '), isMatchPromptEnabled: true }).prompts;
+    expect(text.length).toBeLessThanOrEqual(MAXIMUM_PROMPT_LENGTH);
+    expect(text).toMatch(/ harbour\d{2}…$/);
   });
 
   it('let a tag from before 0.11 only sort, as it did, and forget the topics the old version had invented', () => {
     const { isLens, collects, ...older } = tagV3('Sailing', { id: 't1782000000000' });
     const invented = { id: 'dt_1782000000001_ab1c', label: 'Lighthouses', isEnabled: true, isDynamic: true, isSticky: false };
-    expect(from(withTags(older, invented)).prompts).toEqual([{ id: 't1782000000000', name: 'Sailing', text: 'Find posts related to Sailing.', enabled: true, collects: false }]);
+    expect(from(withTags(older, invented)).prompts).toEqual([{ id: 't1782000000000', name: 'Sailing', text: 'Sailing', enabled: true, collects: false }]);
   });
 
   it('hide the topics that were switched off or taken out', () => {
@@ -104,12 +118,26 @@ describe('settings', () => {
       ignoredLinks: ['https://www.linkedin.com/company/tidewater-bakery/'],
       ignoredDomains: ['www.harbour-news.example']
     });
-    expect(ignored).toEqual({ authors: [], words: ['Raffle', 'free crypto'], topics: ['t17'], links: ['https://www.linkedin.com/company/tidewater-bakery/'], sites: ['harbour-news.example'] });
+    expect(ignored).toEqual({ authors: [], words: ['Raffle', 'free crypto'], topics: ['t17'], links: ['https://www.linkedin.com/company/tidewater-bakery'], sites: ['harbour-news.example'] });
     expect(paused).toBe(true);
   });
 
+  it('ignore a link in a way that can be stopped again, however it was typed', () => {
+    const settings = from({ ignoredLinks: ['https://www.linkedin.com/company/tidewater-bakery/', 'x.com/ada?ref=home', 'no link'] });
+    expect(settings.ignored.links).toEqual(['https://www.linkedin.com/company/tidewater-bakery', 'https://x.com/ada']);
+    const without = settings.ignored.links.reduce((left, value) => applyChange(left, { type: 'stop-ignoring', list: 'links', value }), settings);
+    expect(without.ignored.links).toEqual([]);
+  });
+
+  it('keep the newest of too many ignored words and links, which are the last ones', () => {
+    const many = (name) => Array.from({ length: MAXIMUM_IGNORED + 2 }, (_, i) => name(i));
+    const { words, links } = from({ ignoredKeywords: many((i) => `word ${i}`), ignoredLinks: many((i) => `https://x.com/person${i}`) }).ignored;
+    expect([words.length, words[0], words.at(-1)]).toEqual([MAXIMUM_IGNORED, 'word 2', `word ${MAXIMUM_IGNORED + 1}`]);
+    expect([links.length, links[0], links.at(-1)]).toEqual([MAXIMUM_IGNORED, 'https://x.com/person2', `https://x.com/person${MAXIMUM_IGNORED + 1}`]);
+  });
+
   it('do not ignore a whole site because of one post that had the address of the feed', () => {
-    expect(from({ ignoredLinks: ['https://www.linkedin.com/feed/', 'https://www.facebook.com/', 'https://www.linkedin.com/jobs/', 'https://x.com/ada'] }).ignored.links).toEqual(['https://x.com/ada']);
+    expect(from({ ignoredLinks: ['https://www.linkedin.com/feed/', 'https://www.facebook.com/', 'https://www.linkedin.com/jobs/', 'linkedin.com', 'www.linkedin.com/feed/', 'https://x.com/ada'] }).ignored.links).toEqual(['https://x.com/ada']);
   });
 
   describe('for a second opinion', () => {
@@ -152,7 +180,7 @@ describe('settings', () => {
     });
     expect(damaged).toEqual({
       ...defaultSettings(), hasStarted: true, hasNews: true,
-      prompts: [{ id: 't_2', name: 'Sailing', text: 'Find posts related to Sailing.', enabled: true, collects: true }],
+      prompts: [{ id: 't_2', name: 'Sailing', text: 'Sailing', enabled: true, collects: true }],
       sites: [...defaultSettings().sites, { host: 'harbour-news.example', enabled: true }],
       ignored: { authors: [], sites: [], topics: ['t17'], words: ['Raffle'], links: [] }
     });
@@ -332,11 +360,13 @@ function somebody() {
 
 /** What the worker does after its start, while nobody waits for it: reading posts, for example. @type {Promise<unknown>[]} */
 const background = [];
-const settled = () => Promise.all(background.splice(0));
+async function settled() {
+  while (background.length) await Promise.all(background.splice(0));
+}
 
 /** A start of the new version. */
-async function start(fake) {
-  const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+async function start(fake, environment = {}) {
+  const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, pause: async () => {}, ...environment });
   app.inBackground = (work) => background.push(work);
   await app.start();
   await settled();
@@ -351,12 +381,12 @@ async function expectEverythingOnce(app, fake, stored) {
   expect(new Set(posts.map(({ key }) => key)).size).toBe(8);
   expect(posts.filter((post) => post.favourite).map(({ key }) => key)).toEqual([twice, favourite]);
   expect(posts.filter(({ kept }) => kept)).toMatchObject([{ key: chosen, topic: 't5' }]);
-  expect(app.settings.prompts.map(({ id, text, enabled }) => [id, text, enabled])).toEqual([['main', 'harbours', true], ['t_1', 'Find posts related to Sailing.', true]]);
+  expect(app.settings.prompts.map(({ id, text, enabled }) => [id, text, enabled])).toEqual([['main', 'harbours', true], ['t_1', 'Sailing', true]]);
   expect(app.settings.sites.filter(({ host }) => host === 'harbour-news.example')).toEqual([{ host: 'harbour-news.example', enabled: true }]);
   expect(app.settings.ignored.words).toEqual(['raffle']);
   expect(app.status.current.upgrade.error).toBe('');
-  // The old list is still there, under one of its names, and the keys of cloud services are where they were.
-  expect(fake.local.get('stackBackupV3') ?? fake.local.get('stack')).toEqual(stored.stack);
+  // The old list is still there, also for the old version, and the keys of cloud services are where they were.
+  expect(fake.local.get('stack')).toEqual(stored.stack);
   expect(fake.local.get('secrets')).toEqual(stored.secrets);
   expect([app.status.current.keys.openai.set, app.status.current.keys.jev.set]).toEqual([true, false]);
 }
@@ -369,9 +399,8 @@ describe('the update', () => {
     await expectEverythingOnce(app, fake, stored);
     expect(app.status.current.upgrade.state).toBe('done');
     expect(await readNote(app.database, NOTE.IMPORTED)).toEqual({ at: expect.any(Number), posts: 8 });
-    const { stack, ...others } = stored;
     const { settings, ...left } = Object.fromEntries(fake.local);
-    expect(left).toEqual({ ...others, stackBackupV3: stack });
+    expect(left).toEqual(stored);
     expect(settings, 'what nobody has touched follows the defaults of a later version').toEqual(choicesIn(app.settings));
   });
 
@@ -381,6 +410,7 @@ describe('the update', () => {
     const [first, second] = await readAllPosts(app.database);
     await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [first.row] });
     await send(app, { type: MESSAGE.CHANGE_SETTINGS, change: { type: 'remove-prompt', id: 'main' } });
+    await settled();
     const again = await start(fake);
     expect((await readAllPosts(again.database))[0].key).toBe(second.key);
     expect(again.settings.prompts.map(({ id }) => id)).toEqual(['t_1']);
@@ -433,11 +463,9 @@ describe('the update', () => {
     await send(await start(fake), { type: MESSAGE.CHANGE_SETTINGS, change: { type: 'remove-prompt', id: 'main' } });
     await settled();
     globalThis.indexedDB = new IDBFactory();
-    fake.local.set('stack', []); // the person had gone back to 0.11.0 for a moment
     const app = await start(fake);
     expect(await readAllPosts(app.database)).toHaveLength(8);
     expect(app.settings.prompts.map(({ id }) => id)).toEqual(['t_1']);
-    expect(fake.local.get('stackBackupV3')).toEqual(stored.stack);
   });
 
   it('leads to posts that the model has read', async () => {
@@ -490,8 +518,8 @@ describe('an update that is interrupted', () => {
       const stored = somebody();
       const fake = createFakeBrowser({ stored });
       await importUntil(fake, step, what);
-      const { stack, stackBackupV3, settings, ...others } = Object.fromEntries(fake.local);
-      expect({ ...others, stack: stackBackupV3 ?? stack }, `what is left after step ${step}`).toEqual(stored);
+      const { settings, ...left } = Object.fromEntries(fake.local);
+      expect(left, `what is left after step ${step}`).toEqual(stored);
       await expectEverythingOnce(await start(fake), fake, stored);
     }
   });
@@ -525,16 +553,6 @@ describe('an update that is interrupted', () => {
     await expectEverythingOnce(await start(fake), fake, stored);
   });
 
-  it('is complete even when the old list could not be renamed', async () => {
-    const stored = somebody();
-    const fake = createFakeBrowser({ stored });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(fake.browser.storage.local, 'remove').mockRejectedValue(new Error('IO error'));
-    const app = await start(fake);
-    expect(app.status.current.upgrade).toEqual({ state: 'done', error: '' });
-    await expectEverythingOnce(app, fake, stored);
-  });
-
   it('adds to the posts the person has brought back from a file since then', async () => {
     const stored = somebody();
     const fake = createFakeBrowser({ stored });
@@ -554,6 +572,76 @@ describe('an update that is interrupted', () => {
     expect(others).toHaveLength(8);
     expect(others.filter(({ key }) => key === postKey)).toHaveLength(1);
   });
+});
+
+describe('the old list, after its posts have come over', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const card = (name, words, more) => itemV3({ sourcePlatform: 'harbour-news.example', postKey: `t:${name}`, sourceUrl: `https://harbour-news.example/2026/${name}?utm_source=home`, authorName: '', authorUrl: '', textSnippet: words, ...more });
+  const oldList = (fake) => (fake.local.get('stack') ?? []).map(({ textSnippet }) => textSnippet);
+  const seenOn = async (app, address, ...posts) => (await send(app, { type: MESSAGE.POSTS, posts: posts.map((post) => ({ url: '', author: '', authorUrl: '', ad: false, image: '', ...post })) }, page(address))).results;
+  const texts = async (app) => (await readAllPosts(app.database)).map(({ text }) => text);
+
+  it('loses what the person removes, once that cannot be taken back', async () => {
+    const [comment, crane] = [itemV3({ textSnippet: 'My unsent comment about my illness' }), itemV3({ textSnippet: 'The crane is back' })];
+    const fake = createFakeBrowser({ stored: storedV3({ stack: [comment, crane, null] }) });
+    const waits = [];
+    const app = await start(fake, { pause: (milliseconds) => new Promise((resolve) => { waits.push({ milliseconds, resolve }); }) });
+    const { row } = (await readAllPosts(app.database)).find(({ text }) => text.startsWith('My unsent'));
+    await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [row] });
+    expect(fake.local.get('stack')).toHaveLength(3);
+    const wait = waits.find(({ milliseconds }) => milliseconds > UNDO_SECONDS * 1000);
+    wait.resolve();
+    await settled();
+    expect(fake.local.get('stack')).toEqual([crane, null]);
+    expect(await texts(app)).toEqual(['The crane is back']);
+  });
+
+  it('loses it also when this version knows the post under a better name', async () => {
+    const stack = [card('crane', 'The old crane is open to visitors again. 3 min read'), card('library', 'The library moves into the customs house.')];
+    const fake = createFakeBrowser({ stored: { ...somebody(), stack } });
+    const app = await start(fake);
+    expect(await seenOn(app, 'https://harbour-news.example/', { key: 'u:https://harbour-news.example/2026/crane', url: 'https://harbour-news.example/2026/crane', author: 'Ada Kim', text: 'The old crane is open to visitors again.' })).toEqual(['collected']);
+    const posts = await readAllPosts(app.database);
+    expect(posts.map(({ key }) => key)).toEqual(['t:library', 'u:https://harbour-news.example/2026/crane']);
+    await send(app, { type: MESSAGE.REMOVE_POSTS, rows: posts.map(({ row }) => row) });
+    await settled();
+    expect(oldList(fake)).toEqual([]);
+    // And the page that shows them still, as this version reads it, brings neither back.
+    expect(await seenOn(app, 'https://harbour-news.example/', ...['crane', 'library'].map((name) => ({ key: `u:https://harbour-news.example/2026/${name}`, url: `https://harbour-news.example/2026/${name}`, author: 'Ada Kim', text: `The harbours: ${name}` })))).toEqual(['ignored', 'ignored']);
+  });
+
+  it('gives what the old version has collected since, because the person went back to it', async () => {
+    const fake = createFakeBrowser({ stored: storedV3({ stack: [itemV3({ textSnippet: 'The first', timestamp: NOW }), itemV3({ textSnippet: 'The second', timestamp: NOW - DAY })] }) });
+    const app = await start(fake);
+    const [second] = await readAllPosts(app.database);
+    await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [second.row] });
+    await settled();
+    fake.local.set('stack', [itemV3({ textSnippet: 'The fourth', timestamp: Date.now() + 2000 }), itemV3({ textSnippet: 'The third', timestamp: Date.now() + 1000, isFavorite: true }), ...fake.local.get('stack')]);
+
+    const again = await start(fake);
+    await tidyAsHoursLater(again);
+    expect(await texts(again)).toEqual(['The first', 'The third', 'The fourth']);
+    expect((await readAllPosts(again.database)).map(({ favourite, vector }) => [favourite, vector !== null])).toEqual([[false, true], [true, true], [false, true]]);
+    expect(oldList(fake)).toHaveLength(3);
+  });
+
+  it.each([[29, true], [31, false]])('after %s days is there: %s', async (days, isThere) => {
+    const fake = createFakeBrowser({ stored: somebody() });
+    const app = await start(fake);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + days * DAY);
+    await tidyAsHoursLater(app);
+    expect(fake.local.has('stack')).toBe(isThere);
+    expect(fake.local.has('configuration')).toBe(isThere);
+    expect(await readAllPosts(app.database)).toHaveLength(8);
+    expect(app.settings.prompts).toHaveLength(2);
+  });
+
+  /** What a start does when the last tidying was half a day ago. */
+  async function tidyAsHoursLater(app) {
+    await app.collection.setNote(NOTE.TIDIED, 1);
+    await app.tidy.whenDue();
+    await settled();
+  }
 });
 
 describe('small pictures of the trial build', () => {

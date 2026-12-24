@@ -45,7 +45,7 @@ const button = (name) => [...document.querySelectorAll('button')].find((element)
 const press = (name) => act(() => button(name).click());
 const alert = () => document.querySelector('[role="alert"]')?.textContent;
 const tabs = () => document.querySelectorAll('[role="tab"]').length;
-const until = (check) => vi.waitFor(check, { timeout: 3000, interval: 5 });
+const until = (check) => vi.waitFor(check, { interval: 5 });
 const postsTab = () => document.getElementById('tab-posts');
 
 it('asks whoever is new to begin, and then leads to the posts', async () => {

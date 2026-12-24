@@ -31,20 +31,26 @@ export function createPrompts(app) {
     if (settings === app.settings) app.tell({ type: MESSAGE.CHANGED, settings: true });
   }
 
+  /**
+   * All prompts, in the person's order. Fails when the model cannot be started.
+   * @param {Settings} [settings]   default: the current ones
+   * @returns {Promise<ReadPrompt[]>}
+   */
+  async function readAll(settings = app.settings) {
+    const work = last.then(() => complete(settings));
+    last = work.catch(() => {});
+    await work;
+    return settings.prompts.map((prompt) => {
+      const name = fingerprint(prompt.text);
+      return { ...prompt, fingerprint: name, .../** @type {any} */ (readings)[name] };
+    });
+  }
+
   return {
-    /**
-     * The prompts that are switched on, in the person's order. Fails when the model cannot be started.
-     * @param {Settings} [settings]   default: the current ones
-     * @returns {Promise<ReadPrompt[]>}
-     */
-    async read(settings = app.settings) {
-      const work = last.then(() => complete(settings));
-      last = work.catch(() => {});
-      await work;
-      return settings.prompts.filter((prompt) => prompt.enabled).map((prompt) => {
-        const name = fingerprint(prompt.text);
-        return { ...prompt, fingerprint: name, .../** @type {any} */ (readings)[name] };
-      });
+    readAll,
+    /** Those that are switched on. @param {Settings} [settings] */
+    async read(settings) {
+      return (await readAll(settings)).filter(({ enabled }) => enabled);
     }
   };
 }

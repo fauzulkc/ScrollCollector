@@ -6,7 +6,7 @@ import { loadEngine } from '../lib/engine/engine.js';
 import { MODEL } from '../lib/engine/model.js';
 import { Collection } from '../lib/collection/collection.js';
 import { NOTE, openDatabase, readNote } from '../lib/collection/database.js';
-import { importOlderData } from '../lib/collection/import-v3.js';
+import { importOlderData } from '../lib/collection/older-data.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { MESSAGE } from '../lib/messages.js';
 import { defaultSettings, readSettings, SETTINGS_KEY } from '../lib/settings/settings.js';

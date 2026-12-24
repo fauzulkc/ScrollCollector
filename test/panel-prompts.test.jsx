@@ -73,7 +73,7 @@ const text = (selector = 'body') => document.querySelector(selector)?.textConten
 const isOn = (name) => button(name).getAttribute('aria-checked') === 'true';
 /** After an event the page is drawn before the next one can arrive. */
 const drawn = () => new Promise((resolve) => setTimeout(resolve));
-const seen = (assertion) => vi.waitFor(assertion, { timeout: 3000, interval: 10 });
+const seen = (assertion) => vi.waitFor(assertion, { interval: 10 });
 const type = (element, words) => {
   element.value = words;
   element.dispatchEvent(new Event('input', { bubbles: true }));

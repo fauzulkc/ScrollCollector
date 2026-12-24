@@ -1,5 +1,5 @@
 /** What the person does to posts in the panel. */
-import { eraseOlderData } from '../lib/collection/import-v3.js';
+import { eraseOlderData } from '../lib/collection/older-data.js';
 import { asRestored } from '../lib/export/restore.js';
 import { MAXIMUM_RESTORED, MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
 import { knownTopic } from '../lib/settings/settings.js';
@@ -57,19 +57,25 @@ export function createPostCommands(app) {
     [MESSAGE.SET_KEPT]: ({ rows, kept }) => mark(rows, (post) => ({ kept: kept === true, collected: post.collected || kept === true })),
     [MESSAGE.SET_TOPIC]: ({ rows, topic }) => {
       if (topic !== null && !knownTopic(topic)) throw new Refusal('This topic does not exist.');
-      return mark(rows, () => ({ topic }));
+      return mark(rows, (post) => ({ topic, collected: post.collected || topic !== null }));
     },
 
     async [MESSAGE.REMOVE_POSTS]({ rows }) {
       const removed = await app.collection.remove(asRows(rows));
       app.tell({ type: MESSAGE.CHANGED, removed: removed.map(({ post }) => post.row) });
+      app.inBackground(app.tidy.afterRemoval());
       return { undo: offerUndo(() => app.collection.restore(removed)), removed: removed.length };
     },
     async [MESSAGE.UNDO]({ undo }) {
       const takeBack = undoable.get(undo);
       if (!takeBack) throw new Refusal('It is too late to undo this.');
-      undoable.delete(undo);
-      app.tell({ type: MESSAGE.CHANGED, rows: await takeBack() });
+      undoable.delete(undo); // at once, so that a second click does nothing
+      try {
+        app.tell({ type: MESSAGE.CHANGED, rows: await takeBack() });
+      } catch (error) {
+        undoable.set(undo, takeBack);
+        throw error;
+      }
     },
     async [MESSAGE.ERASE_EVERYTHING]() {
       undoable.clear();

@@ -151,11 +151,10 @@ describe('a start', () => {
 
   it('sends the panel several changes of its state together', async () => {
     const { app, told } = await start();
-    const states = () => told.filter(({ type }) => type === MESSAGE.STATUS);
-    await vi.waitFor(() => expect(states()).toHaveLength(1));
+    const states = () => told.filter(({ type, status }) => type === MESSAGE.STATUS && status.unread > 0);
     for (const unread of [3, 2, 1]) app.status.set({ unread });
-    await vi.waitFor(() => expect(states()).toHaveLength(2));
-    expect(states()[1].status.unread).toBe(1);
+    await vi.waitFor(() => expect(states()).not.toEqual([]));
+    expect(states().map(({ status }) => status.unread)).toEqual([1]);
   });
 
   it('goes on when nobody listens: the panel is closed, and a page has no reader', async () => {
@@ -354,6 +353,21 @@ describe('commands of the panel', () => {
     expect(await send(app, { type: MESSAGE.UNDO, undo })).toEqual({ ok: false, error: 'It is too late to undo this.' });
   });
 
+  it('takes something back at the second click when the disk refused the first', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, posts } = await start();
+    await begin(app);
+    await offer(app, post('robots'));
+    const { undo } = await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] });
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new DOMException('This is full.', 'QuotaExceededError');
+    });
+    expect(await send(app, { type: MESSAGE.UNDO, undo })).toMatchObject({ ok: false });
+    expect(await posts()).toEqual([]);
+    expect(await Promise.all([1, 2].map(() => send(app, { type: MESSAGE.UNDO, undo })))).toMatchObject([{ ok: true }, { ok: false }]);
+    expect(await posts()).toHaveLength(1);
+  });
+
   it('says how many posts it has removed: some may be gone already', async () => {
     const { app } = await start();
     await begin(app);
@@ -416,6 +430,16 @@ describe('commands of the panel', () => {
     await send(app, { type, rows: [1], [mark]: true });
     await send(app, { type, rows: [1, 2], [mark]: false });
     expect(await posts()).toMatchObject([{ collected: true, [mark]: false }, { collected: false, [mark]: false }]);
+  });
+
+  it('takes a possible match into the collection when the person chooses its topic, where it stays', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    await offer(app, post('nearly robots'), post('nearly robots again'));
+    await send(app, { type: MESSAGE.SET_TOPIC, rows: [1], topic: 't4' });
+    await send(app, { type: MESSAGE.SET_TOPIC, rows: [1, 2], topic: null });
+    expect(await posts()).toMatchObject([{ collected: true, topic: null }, { collected: false, topic: null }]);
   });
 
   it('marks posts', async () => {

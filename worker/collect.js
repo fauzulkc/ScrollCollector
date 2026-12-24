@@ -2,8 +2,7 @@
  * From a post on a page to a post in the collection: check it, read it with the model, compare it with the prompts,
  * store it. Nothing here depends on how large the collection is.
  */
-import { hasNewWords, newPost } from '../lib/collection/collection.js';
-import { isWeakKey } from '../lib/identity.js';
+import { hasBetterKey, hasNewWords, newPost } from '../lib/collection/collection.js';
 import { BAND, bestBand, collectingPrompts } from '../lib/matching/matching.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
 import { isReadable, normalizeHost, siteOf } from '../lib/sites.js';
@@ -42,7 +41,7 @@ export function createCollector(app) {
     const posts = seen.map((post) => newPost(post, siteOf(host)));
     /** @type {string[]} */
     const results = seen.map(() => POST_STATUS.IGNORED);
-    const known = await app.collection.look(posts.map((post) => post ?? { key: '', contentKey: '', text: '' }));
+    const known = await app.collection.look(posts.map((post) => post ?? { key: '', contentKey: '', site: '', text: '' }));
 
     /** @type {{ position: number, post: NewPost, isStored: boolean }[]} */
     const wanted = [];
@@ -177,5 +176,5 @@ export function createCollector(app) {
 
 /** @param {Post} stored @param {NewPost} seen */
 function addsSomething(stored, seen) {
-  return hasNewWords(stored, seen) || (!stored.author && seen.author !== '') || (!stored.url && seen.url !== '') || (isWeakKey(stored.key) && !isWeakKey(seen.key));
+  return hasNewWords(stored, seen) || (!stored.author && seen.author !== '') || (!stored.url && seen.url !== '') || hasBetterKey(stored, seen);
 }

@@ -15,7 +15,7 @@ function post(fields = {}) {
   const whole = { key: 'x:1', site: 'x.com', url: '', author: 'Ada', authorUrl: '', text: 'robots', at: 1, ad: false, collected: true, favourite: false, kept: false, topic: null, vector: VECTOR, familiar: true, answers: {}, ...fields };
   return { ...whole, contentKey: contentKeyOf(whole.text, whole.author) };
 }
-/** @type {IDBDatabase} */
+/** @type {import('../lib/collection/database.js').Database} */
 let database;
 /** @type {Collection} */
 let collection;
@@ -175,6 +175,97 @@ describe('a post under two keys', () => {
     await collection.save([post({ key: 'x:1' }), post({ key: 'x:2' }), post({ key: 't:abc', author: 'Bob' })]);
     expect(await keys()).toEqual(['x:1', 'x:2', 't:abc']);
   });
+
+  it('is not one of another site that has the same words and the same author', async () => {
+    await collection.save([post({ key: 't:abc', site: 'facebook.com' })]);
+    await collection.save([post({ key: 'u:https://copy.example/login', site: 'copy.example', url: 'https://copy.example/login' })]);
+    expect(await all()).toMatchObject([{ key: 't:abc', site: 'facebook.com', url: '' }, { site: 'copy.example' }]);
+  });
+});
+
+describe('a post with two names', () => {
+  describe('that 0.11.0 had named by its words, on a site of the person', () => {
+    const address = 'https://harbour.example/2026/crane';
+    const older = post({ key: 't:abc', alias: `u:${address}`, site: 'harbour.example', url: address, author: '', text: `${LONG} 3 min read`, favourite: true });
+    const seen = post({ key: `u:${address}`, site: 'harbour.example', url: address, author: 'Ada Kim', text: `Bakers wanted\n\n${LONG}` });
+
+    it('is found by its address, and has its good name and the words of today from then on', async () => {
+      await collection.save([older]);
+      expect(await looked(seen)).toMatchObject({ stored: { row: 1 } });
+      await collection.save([seen]);
+      expect(await all()).toEqual([{ ...seen, row: 1, favourite: true }]);
+    });
+
+    it('stays away once it is removed, whatever the page says about it now', async () => {
+      await collection.save([older]);
+      const removed = await collection.remove([1]);
+      expect(await looked({ ...seen, text: 'Something else.', contentKey: 'other' })).toEqual({ stored: undefined, removed: true });
+      expect(await collection.save([seen])).toEqual([null]);
+      await collection.restore(removed);
+      expect(await looked(seen)).toMatchObject({ stored: { row: 1 }, removed: false });
+    });
+
+    it('is not the page its address leads to when that says something else', async () => {
+      const linked = post({ ...seen, text: 'The library moves into the old customs house, and everybody can help to carry the books.' });
+      await collection.save([older]);
+      await collection.save([linked]);
+      expect(await keys()).toEqual(['t:abc', linked.key]);
+      // Found by its words, it takes its real address, and the wrong one means nothing any more.
+      await collection.save([{ ...older, key: 'u:https://harbour.example/bakers', alias: undefined, url: 'https://harbour.example/bakers' }]);
+      await collection.erase();
+      await collection.save([older]);
+      await collection.save([{ ...older, key: 'u:https://harbour.example/bakers', alias: undefined, url: 'https://harbour.example/bakers' }]);
+      expect(await collection.save([seen])).toEqual([Number((await all())[0].row) + 1]);
+    });
+
+    it('comes back from a file it was saved in under its old name', async () => {
+      await collection.save([seen]);
+      await collection.save([older], { evenRemoved: true });
+      expect(await all()).toMatchObject([{ key: seen.key, favourite: true }]);
+      await collection.remove([1]);
+      await collection.save([older], { evenRemoved: true });
+      expect(await looked(seen)).toMatchObject({ stored: { key: 't:abc' }, removed: false });
+    });
+  });
+
+  describe('on Facebook, where a photo has a number of its own', () => {
+    const address = 'https://www.facebook.com/tidewater/posts/pfbid02Walnut';
+    const facebook = { site: 'facebook.com', author: 'Tidewater Bakery', text: LONG };
+    const older = post({ ...facebook, key: 'fb:pfbid02Walnut', url: address });
+    const onItsPage = post({ ...newPost({ key: 'fb:12210', url: address, author: 'Tidewater Bakery', text: LONG }, 'facebook.com'), collected: true });
+    const inTheFeed = post({ ...facebook, key: 'fb:12210' });
+
+    it('has the number of its address as well', () => {
+      expect(onItsPage.alias).toBe('fb:pfbid02Walnut');
+      expect(newPost({ key: 'fb:12210', url: 'https://www.facebook.com/photo/?fbid=12210', text: LONG }, 'facebook.com')?.alias).toBe(undefined);
+      expect(newPost({ key: 'hn:1', url: 'https://github.com/ada/robots', text: LONG }, 'news.ycombinator.com')?.alias).toBe(undefined);
+    });
+
+    it.each([
+      ['0.11.0 had stored it under the other one', [older, onItsPage, inTheFeed]],
+      ['it is shown with its photo first', [onItsPage, older, inTheFeed]]
+    ])('is stored once when %s', async (_, sightings) => {
+      for (const seen of sightings) await collection.save([seen]);
+      expect(await all()).toMatchObject([{ key: 'fb:12210', alias: 'fb:pfbid02Walnut' }]);
+      await collection.erase();
+      await collection.save(sightings);
+      expect(await all()).toMatchObject([{ key: 'fb:12210', alias: 'fb:pfbid02Walnut' }]);
+    });
+
+    it('stays away under both once it is removed', async () => {
+      await collection.save([onItsPage]);
+      await collection.remove([1]);
+      for (const seen of [older, onItsPage, inTheFeed]) expect((await looked(seen)).removed, seen.key).toBe(true);
+    });
+  });
+
+  it('is recognised among many that the person has removed', async () => {
+    await collection.save([post({ key: 't:abc', alias: 'u:https://harbour.example/crane', site: 'harbour.example', text: 'The crane is back.' }), post({ key: 'li:urn:li:activity:7' })]);
+    await collection.remove([1, 2]);
+    const isRemoved = await collection.removalTest();
+    const sightings = [post({ key: 'u:https://harbour.example/crane' }), post({ key: 't:xyz', text: 'The crane is back.' }), post({ key: 'li:urn:li:share:8' }), post({ key: 'li:urn:li:activity:9' }), post({ key: 'x:5', text: 'gardens' })];
+    expect(sightings.map(isRemoved)).toEqual([true, true, true, false, false]);
+  });
 });
 
 describe('removing', () => {
@@ -279,16 +370,18 @@ describe('removing a long list', () => {
 describe('making room', () => {
   it('drops posts without remembering them', async () => {
     await collection.save([post(), post({ key: 'x:2' })]);
-    expect(await collection.drop([1, 99])).toEqual([1]);
+    expect(await collection.drop([(await all())[0], { row: 99, collected: true }])).toEqual([1]);
     expect(await looked(post())).toEqual({ stored: undefined, removed: false });
   });
 
-  it('spares a post that the person has marked in the meantime', async () => {
-    await collection.save([post(), post({ key: 'x:2' }), post({ key: 'x:3' })]);
+  it('spares a post that the person has marked, or a prompt has collected, in the meantime', async () => {
+    await collection.save([post(), post({ key: 'x:2' }), post({ key: 'x:3', collected: false }), post({ key: 'x:4', collected: false })]);
+    const before = await all();
     await collection.change([1], () => ({ favourite: true }));
     await collection.change([2], () => ({ kept: true }));
-    expect(await collection.drop([1, 2, 3])).toEqual([3]);
-    expect(await keys()).toEqual(['x:1', 'x:2']);
+    await collection.change([3], () => ({ collected: true }));
+    expect(await collection.drop(before)).toEqual([4]);
+    expect(await keys()).toEqual(['x:1', 'x:2', 'x:3']);
   });
 });
 
