@@ -82,6 +82,13 @@ CEO
 - **A render seeded before the service worker finishes startup gets overwritten**: wait about 3 s after
   `schemaVersion` appears, then seed (`scratchpad/design/proto-wide.mjs`). The panel also remembers the last
   tab across pages: click `[data-tab="stream"]` before you screenshot the stream.
+- **The released build is not the working tree** (2026-10-21: 0.11.0 shipped D-6 from `feat/prompt-lenses`
+  while this branch had none of it). Render what shipped from a clean `git archive origin/main` built outside
+  the repo (`~/scratch/design-main`; link `eval/.cache` for the models, or `build:ext` stops at "Missing model
+  file"); `node scratchpad/design/look-main.mjs` seeds and renders it. Drive WSL through script files: inline
+  `wsl.exe bash -c` with `$`, `(` or quotes breaks in Git Bash.
+- **The list is virtualised:** a card below the fold is not in the DOM. Scroll the list's scroller before
+  measuring a late card (`scratchpad/design/probe-hidden.mjs`).
 
 ## Done means here
 A ruling in `docs/DESIGN.md` carrying the measurement that forced it, a render of the surface in Chrome

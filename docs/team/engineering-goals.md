@@ -7,8 +7,8 @@ date, never written over.
 
 | Goal | For decision | State |
 |---|---|---|
-| **ENG-1** · lenses data model | DEC-6 | green 2026-10-11: `5090b29` + `1b9bdfd` + `2da7ff5` (schema v3) on `feat/prompt-lenses`, unit 836/836, e2e 42/42 (my runs); awaits ⚖️ Bar Raiser; merge after the store submission |
-| **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | draft plan; queued after ENG-1 (DEC-8) |
+| **ENG-1** · lenses data model | DEC-6 | **shipped in 0.11.0** (tag `v0.11.0`, origin/main `dad4faa`): merged leg 842/842 unit, 42/42 e2e (🧭 CEO's run) |
+| **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | trial built: `0ea9017` + `b13a446` on `feat/image-previews`, synced to `D:\code\ScrollCollector-previews-dev`; M1/M2 await the owner's feed |
 | **ENG-3** · meet the System 1 tag gates honestly | DEC-9 | parked 2026-10-11: probe + pre-registered genre cues failed; gates stay red (see Record) |
 
 ---
@@ -349,3 +349,73 @@ false-friend posts carry genre labels (News / Personal Opinion / Blog) that are 
   collected set = pre-migration set) fails 3 of 5 on `4f9eca6`, passes 5 of 5 on `3c4fac1`; unit 842/842,
   e2e migration + lenses-collect 5/5 (my runs). F2 (three stale gate comments) and F4 (manual items never marked)
   fixed in the same commit.
+- 2026-10-11 (after `8830d84`) · **ENG-2 started; PRE-REGISTERED before any measurement or code.** Base: a branch off
+  origin/main `10e744a`. Form: DESIGN.md D-4 (48 × 48 px thumbnail, grows to `min(240px, panel − 48px)`, shows only
+  the stored image, no image = no box). Split by file: capture (`content.js`, `lib/content/`) is 🧷 Extension's team,
+  called once the data shape below is fixed; fetch, shrink, store, delete and the pipeline are Engineering's.
+  - **Data shape (fixed now):** the content script sends at most one image URL per post (`imageUrl`, the post's own
+    first content image, never an avatar, logo or favicon; http(s) only). The background fetches it once, at capture
+    time, `credentials: 'omit'`, no referrer, with a deadline; decodes with `createImageBitmap`; shrinks on an
+    `OffscreenCanvas` to the edge chosen below; encodes WebP; stores the bytes in IndexedDB keyed by item id, **outside
+    the locked stack**; sets `item.thumb = { key, w, h, bytes }`. Deleted with its post and on eviction. Never sent to
+    any provider (DEC-5): it never enters a decision request. Any failure: no `thumb`, the post is unchanged. The fetch
+    queue is bounded (trap `6dcd335`).
+  - **M1 · size (decides edge and quality):** on a corpus of photo-like post images (source to be approved by the owner
+    before download; never golden or private data), WebP byte size at longest edge **480 px and 320 px**, quality
+    ladder 0.8 / 0.7 / 0.6 / 0.5 / 0.4, in Chrome for Testing's own encoder. Report p50 / p95 / p99 per cell.
+  - **Byte-cap rule (fixed now):** storage budget 64 MB for a full 2,000-post stack ⇒ hard ceiling **32 KB**.
+    Choose **480 px** if some quality ≥ 0.5 has p95 ≤ 24 KB, else 320 px under the same test, else 320 px at 0.4.
+    Take the highest such quality. **Cap = min(32 KB, p99 at the chosen setting rounded up to the next KB).** At capture,
+    an image over the cap is re-encoded down the ladder; still over at 0.4 ⇒ no thumbnail. Not moved after M1 runs.
+  - **M2 · fetch works without the page's cookies:** measured only on live feeds (LinkedIn, X, YouTube) in the owner's
+    Chrome after the build, by success rate per site. Below 80 % on a site: report to 🧭 CEO, no workaround that sends
+    cookies.
+  - **M3 · cost:** fetch → decode → encode → store, per image, in Chrome for Testing on served fixture images; p95 ≤
+    150 ms and never on the content script's thread; else the queue is throttled, not the cap moved.
+  - **Listing (DEC-2):** no new manifest permission (`<all_urls>` and `unlimitedStorage` already cover it), but the
+    host-access justification gains "fetches the post's preview image from the site's own image server", the
+    `unlimitedStorage` line gains thumbnails, and the data-use "Website content" row gains "a small preview image".
+    That widens what the listing says ⇒ 🧭 CEO before it lands; edited in `docs/STORE-LISTING.md` in the same commit.
+- 2026-10-11 (after `54c1d6b`) · **ENG-2 M1 amended by 🧭 CEO ruling** (the owner had approved a download; the CEO ruled
+  none, and the owner was told). ~~"a corpus of photo-like post images (source to be approved by the owner before
+  download)"~~ → **M1 runs with M2 on the trial build in the owner's Chrome, from feed images the browser loads
+  anyway.** For every captured image the trial records, on the device, the WebP bytes at **480 px and 320 px** for each
+  ladder quality (0.8 … 0.4), plus the site host and source dimensions (no image bytes, no URL path). The edge and
+  quality are then chosen by the **unchanged** byte-cap rule. Until then the trial stores 480 px, walking the ladder
+  down, then 320 px, under the **hard 32 KB ceiling**; over it at 320 / 0.4 ⇒ no thumbnail. Unit tests use synthetic
+  images generated locally (no network). Listing widening approved by the CEO as worded (+ the same sentence in
+  PRIVACY.md), landing only in the release that ships previews, on that release's branch: `docs/STORE-LISTING.md` and
+  `docs/PRIVACY.md` on main stay as 0.11.0 ships.
+- 2026-10-11 (commits `0ea9017`, `b13a446` on `feat/image-previews`) · **ENG-2 trial built.** Unit 990/990 uncached,
+  test.mjs 18/0, build 99 files, e2e 42/42 (my runs, node v24.14.0). Probe in Chrome for Testing (served LinkedIn-style
+  feed, photo from a real local HTTP server): 2 of 2 photo posts got a 480 × 320 WebP of 28,736 B, the photo-less post
+  none; the extension's fetches carried no Cookie or Referer; the panel showed two 48 px thumbs from `blob:` URLs and the
+  D-4 grow on hover. **M3 (CfT, synthetic):** p95 175 ms > 150 ms ⇒ concurrency 1 (rule: throttle, never move the cap).
+  Rulings during the build: orphan sweep at startup (`listThumbKeys`); a post sent before its image loads is re-sent once
+  and fetched at most once (`thumbAttempted`). Known gaps: a worker killed mid-fetch may retry a post once. For 📐 Design:
+  the grown view also closes on scroll (not in D-4). Next: the owner browses LinkedIn / X / YouTube on the trial; M1
+  (sizes at 480/320 per quality) and M2 (fetch success per site) are read from `THUMB_MEASUREMENTS_GET`, and the cap is
+  set by the pre-registered rule.
+- 2026-10-11 (commit `d5cb1d4` on `feat/image-previews`) · **YouTube previews fixed** after the owner's trial (LinkedIn
+  worked, YouTube 0 of 168). The owner's own measurement record could not be read inside the scope they gave
+  (Claude-in-Chrome cannot open `chrome-extension://` pages; `chrome://extensions` would show other extensions), so
+  their 0/168 stays unexplained. Reproduced in Chrome for Testing on real public youtube.com: fetch fine (56/56), capture
+  the weak point (44 of 89 attempted on a lazy channel grid). Fix: source = `i.ytimg.com/vi/<ID>/hqdefault.jpg` from the
+  permalink, always on YouTube (same host as the page; no listing change), plus a paced backfill of YouTube items never
+  attempted (their URLs don't expire). After: **89 of 89** on the same grid, 89/89 fetched, 0 errors; unit 1042/1042
+  three runs; test.mjs 18/0; **e2e 42/42** on this tree (the count `d5cb1d4`'s message points to). Measurement log
+  evicts backfill rows first, so M1 capture rows survive. Trial re-synced to `D:\code\ScrollCollector-previews-dev`.
+- 2026-10-11 (after `2618b14`) · **Listing and privacy wording for the previews release, 🧭 CEO ruling (exact text;
+  supersedes the sentence approved on `54c1d6b`).** In `docs/STORE-LISTING.md` (host-access justification) and in
+  `docs/PRIVACY.md`, the extension: "fetches the post's preview image from the site's own image server when the post is
+  collected, and for YouTube videos already collected, later in the background". Reason: since `d5cb1d4` the backfill
+  fetches YouTube posters with no YouTube page open; the listing must never claim less than the code does. Lands only on
+  the previews release branch, by 🧷 Extension's team, word for word; main keeps the 0.11.0 text.
+- 2026-10-11 (commits `b6c083a`, `caa202d` on `feat/image-previews`) · **Trial-only "Image size stats" in Diagnostics**
+  (🧭 CEO ruling: the owner reads M1/M2 from their own trial and pastes it; no in-scope route existed for Engineering).
+  Pure summary + the pre-registered rule in `lib/pipeline/thumb-stats.js`; the block and "Copy" by 🧷 Extension's team,
+  behind `SHOW_IMAGE_STATS` (removed before the previews release). Aggregates only: host names, counts, byte percentiles,
+  the pick; copied text opens with "ScrollCollector trial: image size stats (aggregates only; no web addresses, images or
+  post text)". The record is not reset (DB unchanged). Unit 1080/1080 five runs, test.mjs 18/0, e2e 42/42, CfT render +
+  Copy capture checked (my runs). **When the owner pastes it, Engineering re-derives the pick from the pasted cells by
+  hand before recording the cap.**
