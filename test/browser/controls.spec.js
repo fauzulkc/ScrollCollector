@@ -1,5 +1,6 @@
 /** The frame of the panel and the controls every page is made of, in the real browser: sizes, colours, keyboard, focus. */
 import { expect, test } from '@playwright/test';
+import { MAXIMUM_PROMPTS } from '../../lib/settings/settings.js';
 import { promptColour, siteColour } from '../../panel/format.js';
 import { startExtension } from './helpers/extension.js';
 import { manyPosts, seed } from './helpers/seed.js';
@@ -425,7 +426,7 @@ test.describe('a collection of 60 posts', () => {
 
   test('the letter of every site can be read, and the dot of every prompt be seen', async () => {
     const grounds = Array.from({ length: 400 }, (_, i) => siteColour(`site-${i}.example`));
-    const dots = Array.from({ length: 40 }, (_, i) => promptColour(i));
+    const dots = Array.from({ length: MAXIMUM_PROMPTS }, (_, i) => promptColour(i));
     expect(new Set(grounds).size).toBeGreaterThan(200);
     const [letters, dark, light] = await panel.evaluate(([sites, prompts]) => {
       const brush = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });

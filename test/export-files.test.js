@@ -11,8 +11,8 @@ import { IGNORED } from '../panel/view.js';
 
 const AT = new Date(2026, 11, 24, 14, 32).getTime();
 const DAY = 24 * 60 * 60 * 1000;
-const COOKING = { id: 'cooking', name: 'Cooking', text: 'recipes people cook at home', enabled: true, collects: true };
-const FOOTBALL = { id: 'football', name: '', text: 'football <b>finals</b>', enabled: true, collects: false };
+const COOKING = { id: 'cooking', name: 'Cooking', text: 'recipes people cook at home', enabled: true, collects: true, colour: 4 };
+const FOOTBALL = { id: 'football', name: '', text: 'football <b>finals</b>', enabled: true, collects: false, colour: 0 };
 /** Quotes, commas, line breaks, an emoji, Arabic, a formula and two attempts to run something. */
 const WORDS = 'She said "soup, again",\nand left \u{1f600}.\n\n=HYPERLINK("https://evil.example","open")\nمرحبا بالعالم، هذا نص\n</script><img src=x onerror="window.hacked=1">';
 /** The same, cut in the middle of another emoji. */

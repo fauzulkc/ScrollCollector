@@ -70,7 +70,8 @@ own; 43 ms at the limit are not worth a second store that must be kept in step. 
 everywhere. Stores: `posts`, `previews` (row -> small picture), `removed` (keys that must not come back), `notes`.
 
 **Settings**: one object in `chrome.storage.local`, `lib/settings/settings.js`. Only choices are stored;
-`readSettings()` completes and repairs whatever it is given. Every change is one of `lib/settings/changes.js`.
+`readSettings()` completes and repairs whatever it is given. Every change is one of `lib/settings/changes.js`. A prompt
+keeps the number of its colour for as long as it is there, wherever it stands in the list: people know it by that.
 
 **Keys** of cloud services: `lib/settings/secrets.js`. The panel learns only whether one is set and how it ends.
 

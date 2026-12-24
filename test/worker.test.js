@@ -530,6 +530,15 @@ describe('open pages', () => {
     expect(toldTabs).toEqual([]);
   });
 
+  it('hear nothing of the colours that the prompts of an older version get with the next change', async () => {
+    const stored = { settings: { hasStarted: true, prompts: [{ id: 'p', text: 'robots' }, { id: 'q', text: 'music' }] } };
+    const { app, local, toldTabs } = await start(createFakeBrowser({ stored, tabs: [{ id: 4, url: 'https://www.linkedin.com/feed/' }] }));
+    await change(app, { type: 'set', name: 'theme', value: 'dark' });
+    expect(local.get('settings').prompts).toMatchObject([{ id: 'p', colour: 0 }, { id: 'q', colour: 1 }]);
+    await new Promise((resolve) => setTimeout(resolve, 20)); // time in which they would hear of it
+    expect(toldTabs).toEqual([]);
+  });
+
   it('are in trouble until a post of the site can be read, also after Chrome has stopped the worker', async () => {
     const fake = createFakeBrowser();
     const troubled = async (/** @type {any} */ { app }) => (await send(app, { type: MESSAGE.GET_STATUS })).status.troubledSites;

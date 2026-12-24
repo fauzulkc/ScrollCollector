@@ -218,9 +218,9 @@ describe('restoring posts', () => {
     expect(store.settings.prompts.map(({ text }) => text)).toEqual(['robots']);
     press('Add: trains');
     await vi.waitFor(() => expect(labelled('Added: trains')).toBeTruthy());
-    await vi.waitFor(() => expect(store.settings.prompts.at(-1)).toMatchObject({ text: 'trains', enabled: false, collects: true }));
+    await vi.waitFor(() => expect(store.settings.prompts.at(-1)).toMatchObject({ text: 'trains', enabled: false, collects: true, colour: 2 }));
     press('Add: music');
-    await vi.waitFor(() => expect(store.settings.prompts.at(-1)).toMatchObject({ text: 'music', enabled: true, collects: false }));
+    await vi.waitFor(() => expect(store.settings.prompts.at(-1)).toMatchObject({ text: 'music', enabled: true, collects: false, colour: 1 }));
     expect(store.settings.prompts).toHaveLength(3);
   });
 

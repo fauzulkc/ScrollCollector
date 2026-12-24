@@ -113,6 +113,43 @@ test('prompts are added, reworded, moved, switched, removed and brought back wit
   await expect(collects).not.toBeChecked();
 });
 
+test('people know a prompt by its colour: it stays the same on every page when the list changes', async ({ extension, open }) => {
+  const names = ['robots', 'gardens', 'trains'];
+  const panel = await open({ prompts: names.map((text) => ({ id: text, text })), posts: names.flatMap((text) => matches(text, 1)) });
+  /** The colour of the dot beside every prompt: in the list of prompts, above the posts, and on the cards. */
+  const colours = async () => {
+    const dots = {};
+    for (const [page, places] of [['Prompts', ['.prompt-title']], ['Posts', ['.pill', '.chip']]]) {
+      await panel.getByRole('tab', { name: page }).click();
+      for (const place of places) dots[place] = await panel.locator(`${place}:has(.prompt-dot)`).evaluateAll((all) => Object.fromEntries(all.map((element) => [element.textContent.replace(/\d+$/, ''), getComputedStyle(element.querySelector('.prompt-dot')).backgroundColor])));
+    }
+    await panel.getByRole('tab', { name: 'Prompts' }).click();
+    return dots;
+  };
+  const before = await colours();
+  expect(new Set(Object.values(before['.prompt-title'])).size).toBe(3);
+  for (const place of ['.pill', '.chip']) expect(before[place], place).toEqual(before['.prompt-title']);
+
+  await panel.getByRole('button', { name: 'Move “trains” up' }).click();
+  await expect(titles(panel)).toHaveText(['robots', 'trains', 'gardens']);
+  expect(await colours()).toEqual(before);
+
+  await panel.getByRole('button', { name: 'Remove “robots”' }).click();
+  await expect(titles(panel)).toHaveText(['trains', 'gardens']);
+  const { robots, ...others } = before['.prompt-title'];
+  expect(await colours()).toEqual({ '.prompt-title': others, '.pill': others, '.chip': others });
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(titles(panel)).toHaveText(['robots', 'trains', 'gardens']);
+  expect(await colours()).toEqual(before);
+
+  // A new prompt stands first and takes no colour away.
+  await extension.change(panel, { type: 'add-prompt', prompt: { id: 'bread', text: 'bread' }, at: 0 });
+  await expect(titles(panel)).toHaveText(['bread', 'robots', 'trains', 'gardens']);
+  const { bread, ...older } = (await colours())['.prompt-title'];
+  expect(older).toEqual(before['.prompt-title']);
+  expect(Object.values(older)).not.toContain(bread);
+});
+
 test('the numbers tell what words find before they are saved, and stay true after', async ({ open }) => {
   const panel = await open({ prompts: [{ id: 'visas', text: VISAS }], posts: [...manyPosts(60), ...matches(DESIGN, 14), ...possible(DESIGN, 9), ...matches(VISAS, 5)] });
   await expect(panel.getByRole('button', { name: /^5 posts match\. Open the posts of “news about visas/ })).toBeVisible();

@@ -89,7 +89,7 @@ function Prompts({ store }) {
               disabled={!isRead}
               tabIndex={isChosen ? 0 : -1}
               title={`${name}${isRead ? '' : ' (the model has not read this prompt yet)'}${collects ? '' : ' (only sorts what other prompts collect)'}`}
-              style={{ '--colour': promptColour(settings.prompts.indexOf(prompt)) }}
+              style={{ '--colour': promptColour(prompt.colour) }}
               onClick={() => store.choose({ prompt: isChosen ? null : id })}
             >
               <span class="prompt-dot" />

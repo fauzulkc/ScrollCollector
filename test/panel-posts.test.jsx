@@ -10,6 +10,7 @@ import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 import { defaultSettings } from '../lib/settings/settings.js';
+import { promptColour } from '../panel/format.js';
 import { PostsPage } from '../panel/pages/PostsPage.jsx';
 import { Card } from '../panel/posts/Card.jsx';
 import { whyEmpty } from '../panel/posts/Empty.jsx';
@@ -113,7 +114,7 @@ describe('what the page says', () => {
   /** What the panel knows. @param {object[]} posts newest last @param {object[]} prompts @param {object} [more] choices, status, settings */
   async function panelOf(posts, prompts, { choices, status = { unread: 0, upgrade: { state: 'idle' } }, ignored = {}, ...more } = {}) {
     const table = await VectorTable.create(openFile);
-    const settings = { ...defaultSettings(), prompts: prompts.map((prompt) => ({ id: prompt.text, name: '', enabled: true, collects: true, ...prompt })), ...more };
+    const settings = { ...defaultSettings(), prompts: prompts.map((prompt, colour) => ({ id: prompt.text, name: '', enabled: true, collects: true, colour, ...prompt })), ...more };
     Object.assign(settings.ignored, ignored);
     const stored = posts.map((post, i) => {
       if (post.isRead !== false) table.set(i, engine.readPost(post.text).vector);
@@ -154,6 +155,12 @@ describe('what the page says', () => {
     const post = { text: 'robots in gardens' };
     expect((await cardOf(post, prompts)).matches).toEqual(['robots', 'gardens', 'Factories']);
     expect((await cardOf(post, prompts, { choices: { prompt: 'robots at work' } })).matches).toEqual(['Factories!', 'robots', 'gardens']);
+  });
+
+  it('on a card has the colour that belongs to the prompt, wherever that stands in the list', async () => {
+    const panel = await panelOf([{ text: 'robots in gardens' }], [{ text: 'robots', colour: 4 }, { text: 'gardens', colour: 1 }]);
+    const { matches } = factsOf(panel, { post: panel.posts[0], position: 0, group: 'list' });
+    expect(matches.map(({ colour }) => colour)).toEqual([promptColour(4), promptColour(1)]);
   });
 
   it('instead of an empty list is why it is empty, and what to do', async () => {

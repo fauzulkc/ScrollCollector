@@ -20,7 +20,7 @@ import { calledPrompt, foundText } from './words.js';
  * @param {() => void} props.onMove
  */
 export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, onMove }) {
-  const { id, name, text, enabled, collects } = prompt;
+  const { id, name, text, enabled, collects, colour } = prompt;
   const { prompts } = store.settings;
   const called = calledPrompt(prompt);
   const focusRow = () => focusLater(editButtonId(id));
@@ -51,7 +51,7 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
 
   return (
     <div class="prompt">
-      <h3 class="prompt-title" title={name ? undefined : text}><span class="prompt-dot" style={{ '--colour': promptColour(at) }} />{name || text}</h3>
+      <h3 class="prompt-title" title={name ? undefined : text}><span class="prompt-dot" style={{ '--colour': promptColour(colour) }} />{name || text}</h3>
       {name && <p class="prompt-text quiet" title={text}>{text}</p>}
       <Finds store={store} called={called} isOn={enabled} finds={finds} open={open} readNow={readNow} />
       <div class="prompt-controls">

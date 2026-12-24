@@ -5,11 +5,11 @@ import { DEFAULT_SITES, normalizeHost } from '../lib/sites.js';
 import { choicesIn, defaultSettings, IGNORE_LISTS, MAXIMUM_IGNORED, MAXIMUM_NAME_LENGTH, MAXIMUM_PROMPTS, MAXIMUM_PROMPT_LENGTH, readSettings, serviceAddress, STRICTNESS, THEMES } from '../lib/settings/settings.js';
 import { asText } from '../lib/text.js';
 
-const prompt = { id: 'p1', name: 'Robots', text: 'Posts about robots', enabled: false, collects: false };
+const prompt = { id: 'p1', name: 'Robots', text: 'Posts about robots', enabled: false, collects: false, colour: 3 };
 /** What a person who has used everything has stored. */
 const used = {
   ...defaultSettings(),
-  hasStarted: true, paused: true, prompts: [prompt, { ...prompt, id: 'p2', name: '' }], strictness: 'more', everySite: true, collectAds: true, rememberSkipped: true, theme: 'dark',
+  hasStarted: true, paused: true, prompts: [prompt, { ...prompt, id: 'p2', name: '', colour: 0 }], strictness: 'more', everySite: true, collectAds: true, rememberSkipped: true, theme: 'dark',
   sites: [...defaultSettings().sites.map((site) => ({ ...site, enabled: site.host !== 'x.com' })), { host: 'example.com', enabled: true }],
   ignored: { authors: ['Bob'], sites: ['ada.medium.com'], topics: ['t2'], words: ['crypto', '番茄'], links: ['https://example.com/blog'] },
   hiddenTopics: ['t3'],
@@ -24,6 +24,8 @@ function expectValid(settings) {
   expect(THEMES).toContain(settings.theme);
   expect(settings.prompts.length).toBeLessThanOrEqual(MAXIMUM_PROMPTS);
   expect(new Set(settings.prompts.map((/** @type {any} */ { id }) => id)).size).toBe(settings.prompts.length);
+  const colours = settings.prompts.map((/** @type {any} */ { colour }) => colour);
+  expect(colours.every((/** @type {any} */ colour, /** @type {number} */ at) => Number.isInteger(colour) && colour >= 0 && colour < MAXIMUM_PROMPTS && colours.indexOf(colour) === at), `one of its own for every prompt: ${colours}`).toBe(true);
   for (const { id, name, text, enabled, collects } of settings.prompts) {
     expect(id).toMatch(/./);
     expect(name.length).toBeLessThanOrEqual(MAXIMUM_NAME_LENGTH);
@@ -69,7 +71,7 @@ describe('stored settings', () => {
     for (const [name, value] of Object.entries(used)) expect(readSettings({ [name]: value }), name).toEqual({ ...defaultSettings(), [name]: value });
     expect(readSettings({ secondOpinion: { cloud: 'openai' } }).secondOpinion).toEqual({ ...defaultSettings().secondOpinion, cloud: 'openai' });
     expect(readSettings({ ignored: { words: ['robots'] } }).ignored).toEqual({ ...defaultSettings().ignored, words: ['robots'] });
-    expect(readSettings({ prompts: [{ id: 'p', text: 'robots' }] }).prompts).toEqual([{ id: 'p', name: '', text: 'robots', enabled: true, collects: true }]);
+    expect(readSettings({ prompts: [{ id: 'p', text: 'robots' }] }).prompts).toEqual([{ id: 'p', name: '', text: 'robots', enabled: true, collects: true, colour: 0 }]);
     expect(readSettings({ sites: [{ host: 'example.com' }] }).sites.at(-1)).toEqual({ host: 'example.com', enabled: true });
   });
 
@@ -80,7 +82,7 @@ describe('stored settings', () => {
       path.slice(0, -1).reduce((part, name) => part[name], copy)[/** @type {string} */ (path.at(-1))] = value;
       return copy;
     };
-    const paths = [...Object.keys(used).map((name) => [name]), ...Object.keys(used.ignored).map((name) => ['ignored', name]), ...Object.keys(used.secondOpinion).map((name) => ['secondOpinion', name]), ['secondOpinion', 'openai', 'address'], ['secondOpinion', 'openai', 'model'], ['prompts', '0'], ['prompts', '0', 'id'], ['prompts', '0', 'text'], ['prompts', '0', 'enabled'], ['sites', '1'], ['sites', '1', 'host'], ['sites', '1', 'enabled']];
+    const paths = [...Object.keys(used).map((name) => [name]), ...Object.keys(used.ignored).map((name) => ['ignored', name]), ...Object.keys(used.secondOpinion).map((name) => ['secondOpinion', name]), ['secondOpinion', 'openai', 'address'], ['secondOpinion', 'openai', 'model'], ['prompts', '0'], ['prompts', '0', 'id'], ['prompts', '0', 'text'], ['prompts', '0', 'enabled'], ['prompts', '1', 'colour'], ['sites', '1'], ['sites', '1', 'host'], ['sites', '1', 'enabled']];
     for (const path of paths) for (const value of wrong) expectValid(readSettings(put(used, path, value)));
   });
 
@@ -106,6 +108,21 @@ describe('stored settings', () => {
     });
     expect(sites.slice(DEFAULT_SITES.length)).toEqual([{ host: 'example.com', enabled: false }, { host: 'xn--bcher-kva.de', enabled: true }]);
     expect(ignored.sites).toEqual(['example.com', 'facebook.com', 'ada.medium.com']);
+  });
+});
+
+describe('the colours of prompts', () => {
+  /** What becomes of the numbers of a stored list. @param {unknown[]} colours */
+  const coloursOf = (colours) => readSettings({ prompts: colours.map((colour, i) => ({ id: `p${i}`, text: `robots ${i}`, colour })) }).prompts.map(({ colour }) => colour);
+
+  it('are those of the places in a list that an older version stored without any, as they always were', () => {
+    expect(coloursOf([undefined, undefined, undefined])).toEqual([0, 1, 2]);
+  });
+
+  it('stay with their prompts, and a prompt without one of its own gets the lowest that is free', () => {
+    expect(coloursOf([2, 0, 1])).toEqual([2, 0, 1]);
+    expect(coloursOf([undefined, 0, 5, 5, -1, 1.5, '2', MAXIMUM_PROMPTS])).toEqual([1, 0, 5, 2, 3, 4, 6, 7]);
+    expect(new Set(coloursOf(Array(MAXIMUM_PROMPTS).fill(7))).size).toBe(MAXIMUM_PROMPTS);
   });
 });
 
