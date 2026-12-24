@@ -40,8 +40,8 @@ afterEach(() => {
  * The Settings page and a worker that talk to each other as in the browser. The test answers Chrome's questions
  * (`chrome.says`) and says what the worker reports about second opinions (`report`).
  */
-async function open({ changes = [], posts = [], status = {} } = {}) {
-  const fake = createFakeBrowser({ allowed: DEFAULT_SITES.flatMap((site) => site.pages) });
+async function open({ changes = [], posts = [], status = {}, stored = {} } = {}) {
+  const fake = createFakeBrowser({ stored, allowed: DEFAULT_SITES.flatMap((site) => site.pages) });
   const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, fetch: () => Promise.reject(new Error('no network in a test')) });
   await app.start();
 
@@ -808,6 +808,27 @@ describe('your data', () => {
     [...document.querySelectorAll('dialog button')].at(-1).click();
     await sees('All posts were erased.', '0 posts of at most 10,000');
     expect(store.settings.prompts).toHaveLength(1);
+    expect(seen()).not.toContain('last version');
+  });
+
+  it('says how long possible matches stay, and how many', async () => {
+    const { offer } = await open({ changes: [{ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }] });
+    await offer({ text: 'robots' });
+    await sees('1 post of at most 10,000');
+    expect(seen()).not.toContain('stored besides');
+    await offer({ text: 'nearly robots' });
+    await sees('1 post of at most 10,000', '1 possible match or remembered post is stored besides: the newest 2,000 at most, for up to 14 days.');
+  });
+
+  it('says that the list of the last version is still there, and erases it with the rest', async () => {
+    const { store } = await open({ stored: { configuration: {}, stack: [{ id: 'a', postKey: 'x:1', timestamp: Date.now(), sourcePlatform: 'x', sourceUrl: 'https://x.com/a/status/1', textSnippet: 'an old post about robots' }] } });
+    await sees('1 post of at most 10,000', 'The list of the last version is kept too, for 30 days after the update');
+    click('Erase everything');
+    await sees('second opinions go too, and so does the list of the last version. Your prompts');
+    [...document.querySelectorAll('dialog button')].at(-1).click();
+    await sees('0 posts of at most 10,000');
+    await until(() => expect(seen()).not.toContain('last version'));
+    expect(await store.browser.storage.local.get('stack')).toEqual({});
   });
 });
 

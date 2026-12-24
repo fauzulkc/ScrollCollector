@@ -20,6 +20,7 @@ export function createFakeBrowser({ stored = {}, allowed = [], tabs = [] } = {})
     async set(items) { for (const [name, value] of Object.entries(items)) map.set(name, structuredClone(value)); },
     async remove(keys) { for (const name of [keys].flat()) map.delete(name); },
     async clear() { map.clear(); },
+    async getBytesInUse(keys) { return Object.values(await this.get(keys)).reduce((bytes, value) => bytes + JSON.stringify(value).length, 0); },
     async setAccessLevel() {}
   });
   const browser = {
