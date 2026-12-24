@@ -38,15 +38,16 @@ export async function recordMessages(worker) {
   await worker.evaluate(() => {
     /** @type {any} */ (globalThis).recorded = [];
     chrome.runtime.onMessage.addListener((message, sender) => {
-      if (!sender.url?.startsWith('chrome-extension:')) /** @type {any} */ (globalThis).recorded.push(message);
+      if (!sender.url?.startsWith('chrome-extension:')) /** @type {any} */ (globalThis).recorded.push({ ...message, page: sender.url });
     });
   });
+  /** @returns {Promise<any[]>} */
   const messages = () => worker.evaluate(() => /** @type {any} */ (globalThis).recorded);
   return {
-    /** @returns {Promise<any[]>} every message, oldest first */
+    /** @returns {Promise<any[]>} every message with the address of its `page`, oldest first */
     messages,
-    /** @returns {Promise<import('../../../lib/messages.js').PagePost[]>} every post in them, oldest first */
-    posts: async () => (await messages()).flatMap((/** @type {any} */ message) => message.posts ?? [])
+    /** @param {string} [host]   only from pages of this one @returns {Promise<import('../../../lib/messages.js').PagePost[]>} every post in them, oldest first */
+    posts: async (host) => (await messages()).filter(({ page }) => !host || new URL(page).host === host).flatMap(({ posts }) => posts ?? [])
   };
 }
 

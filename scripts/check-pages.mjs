@@ -27,14 +27,13 @@ try {
   const panel = await startCollecting(extension);
   await extension.change(panel, { type: 'set', name: 'everySite', value: true });
   const sent = await recordMessages(extension.worker);
-  for (const address of PAGES) console.log(`${address}: ${await check(address, sent.posts)}`);
+  await Promise.all(PAGES.map(async (address) => console.log(`${address}: ${await check(address, () => sent.posts(new URL(address).host))}`)));
 } finally {
   await extension.stop();
 }
 
 /** @param {string} address @param {() => Promise<import('../lib/messages.js').PagePost[]>} postsSent */
 async function check(address, postsSent) {
-  const before = (await postsSent()).length;
   const page = await extension.context.newPage();
   try {
     const status = (await page.goto(address, { waitUntil: 'domcontentloaded' }))?.status() ?? 0;
@@ -53,7 +52,7 @@ async function check(address, postsSent) {
     await page.close();
   }
   // A post that has grown is sent again.
-  const posts = Array.from(new Map((await postsSent()).slice(before).map((post) => [post.key, post])).values());
+  const posts = Array.from(new Map((await postsSent()).map((post) => [post.key, post])).values());
   if (!posts.length) process.exitCode = 1;
   return `${posts.length} posts, ${posts.filter(({ author }) => author).length} with author, ${posts.filter(({ url }) => url).length} with address`;
 }
