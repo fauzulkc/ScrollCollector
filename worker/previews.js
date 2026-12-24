@@ -32,6 +32,8 @@ export function createPreviews(app) {
     const [post] = await readPosts(app.database, [row]);
     const site = DEFAULT_SITES.find(({ host }) => host === post?.site);
     if (!site || (await readPreview(app.database, row))) return;
+    // Without Chrome's permission the picture server would be told which extension asks, and nothing would come back.
+    if (!(await app.environment.browser.permissions.contains({ origins: [...site.images] }))) return;
     const preview = await shrink(await fetchPicture(image, site.images, app.environment.fetch));
     if (await app.collection.setPreview(row, preview)) app.tell({ type: MESSAGE.CHANGED, rows: [row] });
   }

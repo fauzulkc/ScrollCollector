@@ -182,6 +182,16 @@ describe('an answer', () => {
     expect(changes.map(({ rows }) => rows)).toEqual([[3], [2], [1]]);
   });
 
+  it('no takes nothing away that was collected before', async () => {
+    const model = createMockLanguageModel({ answer: () => 'no' });
+    const worker = await startWorker({ model });
+    await worker.begin();
+    await worker.show(post('nearly robots'));
+    await worker.addPrompt('robots');
+    await worker.idle();
+    expect((await worker.posts())[0]).toMatchObject({ collected: true, answers: { [fingerprint('robots')]: { probability: 0.1 } } });
+  });
+
   it('is only asked for possible matches of prompts that collect', async () => {
     const model = createMockLanguageModel();
     const worker = await collecting({ model });
@@ -506,6 +516,18 @@ describe('a cloud service', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await worker.idle();
     expect(sentAbout()).toEqual(['nearly robots 3', 'nearly robots 1']);
+  });
+
+  it('is not asked for a prompt that was removed while the question waited', async () => {
+    stopTheClock();
+    const worker = await collectingWith('jev');
+    await worker.addPrompt('gardens');
+    await worker.show(post('nearly gardens'), post('nearly robots'));
+    await until(() => worker.status.waiting === 1);
+    await worker.change({ type: 'remove-prompt', id: 'gardens' });
+    await letItFinish(worker);
+    expect(sentAbout()).toEqual(['nearly robots']);
+    expect(worker.status.waiting).toBe(0);
   });
 
   it('is asked once Chrome allows it, about the posts that come then', async () => {

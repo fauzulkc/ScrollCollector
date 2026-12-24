@@ -28,6 +28,21 @@ const entry = (facts = {}, { matches = [], topic = null, place = PLACE.LIST } = 
 });
 const whole = (pieces) => [...pieces].join('');
 
+/** The cells as a spreadsheet finds them that expects another separator: only a quote that begins a cell protects what follows it. */
+function cellsBetween(file, separator) {
+  const cells = [''];
+  let isQuoted = false;
+  for (let i = 0; i < file.length; i++) {
+    const isFirst = i === 0 || (!isQuoted && [separator, '\n'].includes(file[i - 1]));
+    if (file[i] === '"' && isFirst) isQuoted = true;
+    else if (isQuoted && file[i] === '"' && file[i + 1] === '"') cells[cells.length - 1] += file[i++];
+    else if (isQuoted && file[i] === '"') isQuoted = false;
+    else if (!isQuoted && [separator, '\n'].includes(file[i])) cells.push('');
+    else cells[cells.length - 1] += file[i];
+  }
+  return cells;
+}
+
 describe('file names', () => {
   it('say when the file was saved and how many posts are in it', () => {
     expect(fileName('json', 12, AT)).toBe('scrollcollector-2026-12-24-1432-12-posts.json');
@@ -89,7 +104,7 @@ describe('CSV', () => {
 
   it('keeps a difficult text in one cell, without the half emoji', () => {
     const [, [, , , , , text]] = cellsOf(whole(toCsv([entry({ text: DIFFICULT })])));
-    expect(text).toBe(WITHOUT_HALF_EMOJI);
+    expect(text).toBe(WITHOUT_HALF_EMOJI.replace('=HYPERLINK', "'=HYPERLINK"));
   });
 
   it('never gives a spreadsheet something to calculate', () => {
@@ -98,6 +113,21 @@ describe('CSV', () => {
     expect(texts).toEqual(starts.map((text) => `'${text}`));
     const [, [, , author, , , text]] = cellsOf(whole(toCsv([entry({ author: '\ud83d=cmd()', text: '2 + 2' })])));
     expect([author, text]).toEqual(["'=cmd()", '2 + 2']);
+  });
+
+  it('gives nothing to calculate to a spreadsheet either that separates cells at semicolons or at tabs', () => {
+    const texts = ['Three rules;=1+1;paint', 'Rules\n=HYPERLINK("https://evil.example";"open")', 'Rules;"=1+1;', 'Rules\t@SUM(A1)', 'Rules; +cmd|x', 'Rules;＝1+1', "Rules;-SUM(A1)"];
+    const file = whole(toCsv(texts.map((text) => entry({ text }))));
+    for (const separator of [';', '\t']) {
+      const cells = cellsBetween(file, separator);
+      expect(cells.length).toBeGreaterThan(texts.length);
+      expect(cells.filter((cell) => /^\s*[=+\-@＝＋－＠]/.test(cell))).toEqual([]);
+    }
+  });
+
+  it('leaves the points of a list as they are', () => {
+    const text = 'For six:\n- bread\n- soup; + salt\n@ada brings wine';
+    expect(cellsOf(whole(toCsv([entry({ text })])))[1][5]).toBe(text);
   });
 
   it('breaks a line inside a cell with one character, whatever the text had', () => {

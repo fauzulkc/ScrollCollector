@@ -209,6 +209,8 @@ describe('collecting', () => {
     expect(await offer(app, post('gardens'))).toEqual([POST_STATUS.COLLECTED]);
     await change(app, { type: 'edit-prompt', id: 'robots', collects: true });
     expect(await offer(app, post('gardens again'))).toEqual([POST_STATUS.SKIPPED]);
+    await addPrompt(app, 'gardens', { collects: false });
+    expect(await offer(app, post('gardens and nothing else'))).toEqual([POST_STATUS.SKIPPED]);
     await change(app, { type: 'edit-prompt', id: 'robots', enabled: false });
     expect(await offer(app, post('gardens once more'))).toEqual([POST_STATUS.COLLECTED]);
   });
@@ -277,6 +279,14 @@ describe('collecting', () => {
     await change(app, { type: 'set-site', host: 'linkedin.com', enabled: false });
     expect(await offer(app, post('robots'))).toEqual([POST_STATUS.IGNORED]);
     expect(await posts()).toHaveLength(1);
+  });
+
+  it('takes promoted posts when the person wants them', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await change(app, { type: 'set', name: 'collectAds', value: true });
+    expect(await offer(app, post('robots', { ad: true }))).toEqual([POST_STATUS.COLLECTED]);
+    expect(await posts()).toMatchObject([{ ad: true }]);
   });
 
   it('asks the page to come back when the model fails, stores nothing, and starts the model again a little later', async () => {
@@ -723,7 +733,9 @@ describe('while posts are being read', () => {
     const { app, posts } = await start();
     await begin(app);
     const goOn = hold(app.model, 'readPost');
+    const reading = vi.spyOn(app.model, 'readPost');
     const answer = offer(app, post('robots', { author: 'Bob' }), post('trains'));
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
     await change(app, { type: 'ignore', list: 'authors', value: 'bob' });
     goOn();
     await answer;

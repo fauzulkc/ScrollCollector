@@ -39,7 +39,8 @@ afterEach(() => {
 /** The page with its store and the worker behind it, as in the browser. */
 async function open() {
   const { browser } = createFakeBrowser();
-  const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+  // Without a pause the collection is tidied when the worker starts, not seconds later in the middle of a test.
+  const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, pause: async () => {} });
   await app.start();
   const listeners = [];
   const panelBrowser = { ...browser, runtime: { ...browser.runtime, onMessage: { addListener: (listener) => listeners.push(listener) }, sendMessage: (message) => send(app, message) } };
@@ -234,10 +235,10 @@ describe('restoring posts', () => {
     let calls = 0;
     store.ask = (type, fields) => (type === MESSAGE.RESTORE_POSTS && ++calls === 2 ? Promise.resolve({ ok: false, error: 'The extension did not answer.' }) : ask.call(store, type, fields));
     expect(await restore(JSON.stringify(file))).toBe('The extension did not answer. 200 of 450 posts were restored. Choose the same file again to restore the others.');
-    expect(store.posts).toHaveLength(MAXIMUM_RESTORED);
+    await vi.waitFor(() => expect(store.posts).toHaveLength(MAXIMUM_RESTORED));
     expect(words()).not.toContain('will be deleted');
     expect(await restore(JSON.stringify(file))).toBe('Added 250 posts, 200 were already there.');
-    expect(store.posts).toHaveLength(450);
+    await vi.waitFor(() => expect(store.posts).toHaveLength(450));
     expect(words()).toContain('You now have 450 posts, and the collection holds 400. The others will be deleted within a day');
   });
 });

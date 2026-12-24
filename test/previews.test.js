@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readPreview } from '../lib/collection/database.js';
 import { MESSAGE } from '../lib/messages.js';
+import { DEFAULT_SITES } from '../lib/sites.js';
 import { createApp } from '../worker/app.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
@@ -36,7 +37,7 @@ function answer(body, { type = 'image/jpeg', status = 200, url = PICTURE, header
 
 /** @param {(address: string, options: RequestInit) => Promise<Response>} fetch */
 async function start(fetch) {
-  const { browser, told } = createFakeBrowser();
+  const { browser, told, allowed } = createFakeBrowser({ allowed: DEFAULT_SITES.flatMap(({ images }) => images) });
   const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, fetch: /** @type {any} */ (vi.fn(fetch)) });
   await app.start();
   await send(app, { type: MESSAGE.CHANGE_SETTINGS, change: { type: 'set', name: 'hasStarted', value: true } });
@@ -44,6 +45,8 @@ async function start(fetch) {
   return {
     app,
     told,
+    /** What Chrome allows the extension. */
+    allowed,
     fetch: vi.mocked(app.environment.fetch),
     /** A page shows a post with a picture. @returns {Promise<number>} its row */
     async collect(image, sender = LINKEDIN, key = `li:urn:li:activity:${++number}`) {
@@ -62,6 +65,15 @@ describe('the picture of a post', () => {
     expect(fetch).toHaveBeenCalledExactlyOnceWith(PICTURE, expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' }));
     await vi.waitFor(() => expect(told.at(-1)).toEqual({ type: MESSAGE.CHANGED, rows: [row] }));
     expect(JSON.stringify(told)).not.toContain('one.jpg');
+  });
+
+  it('is not asked for where Chrome does not allow it, because the request would name the extension', async () => {
+    const { allowed, collect, fetch } = await start(async (url) => answer('1200x800', { url }));
+    allowed.splice(allowed.indexOf('https://media.licdn.com/*'), 1);
+    await collect(PICTURE);
+    const elsewhere = 'https://pbs.twimg.com/media/one.jpg';
+    await collect(elsewhere, page('https://x.com/home'), 'x:1');
+    await vi.waitFor(() => expect(fetch.mock.calls.map(([address]) => address)).toEqual([elsewhere]));
   });
 
   it('waits until a person who has updated knows about pictures', async () => {

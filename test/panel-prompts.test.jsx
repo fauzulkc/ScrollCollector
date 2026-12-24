@@ -365,7 +365,9 @@ describe('a prompt in the list', () => {
     expect(store.view.list).toHaveLength(2);
   });
 
-  it('says when the model never read it, and is read again on request', async () => {
+  it('says when the model never read it, and is read again on request', async ({ onTestFinished }) => {
+    const writing = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => writing.mockRestore());
     const engine = createFakeEngine();
     engine.fails = true;
     const { store } = await start({ engine, changes: [prompt('a', 'robots')] });
