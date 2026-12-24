@@ -55,7 +55,7 @@ describe('vectors', () => {
 
   it('are the bytes this version stores: who changes them on purpose changes READING too, so that stored posts are read again', () => {
     expect({ READING, vectors: sha256(new Uint8Array(vectors.flatMap((vector) => [...vector]))) })
-      .toEqual({ READING: `${MODEL.sha256} 1`, vectors: '8be59a9072791c6c85785ca4ff9bdad7a24b7b69ee6953ccb20e3bbc56e73f87' });
+      .toEqual({ READING: `${MODEL.sha256} 2`, vectors: '8be59a9072791c6c85785ca4ff9bdad7a24b7b69ee6953ccb20e3bbc56e73f87' });
   });
 
   it('read the beginning of a long text and nothing after it', () => {
@@ -92,11 +92,12 @@ describe('texts the model cannot say anything about', () => {
 
   it('knows which posts are written in a language it reads well', () => {
     for (const text of ['We are hiring two bakers for the new shop near the station.', 'Night trains are back 🎉 https://trains.example.com/night?from=lisbon #travel',
-      'Our Kubernetes operator now restarts pods in parallel, see CHANGELOG.md', 'NVIDIA/garak\n\nthe LLM vulnerability scanner', 'Did Google just dethrone OpenAI and Anthropic?']) {
+      'Our Kubernetes operator now restarts pods in parallel, see CHANGELOG.md', 'NVIDIA/garak\n\nthe LLM vulnerability scanner', 'Did Google just dethrone OpenAI and Anthropic?',
+      'Verstappen wins at Suzuka! 🏁', 'PostgreSQL 18 Released', 'Firecracker vs. GVisor for AI Agent Sandboxes', '𝗣𝗼𝘀𝘁𝗴𝗿𝗲𝗦𝗤𝗟 18 Released']) {
       expect(engine.readPost(text).familiar, text).toBe(true);
     }
     for (const text of ['L’été dernier, nous avons planté des haricots près de la rivière.', 'Die neue Radspur in der Innenstadt ist seit Montag offen.',
-      'El ayuntamiento abrió una biblioteca nueva junto al mercado.', 'আজ বিকেলে বাগানে বৃষ্টি হয়েছে।', '我們在花園裡種番茄。', 'Сегодня в саду шёл дождь.']) {
+      'El ayuntamiento abrió una biblioteca nueva junto al mercado.', 'Verstappen gewinnt in Suzuka', 'Grève SNCF ce mardi', 'Tesla senkt Preise erneut', 'Curso de Python gratis', 'আজ বিকেলে বাগানে বৃষ্টি হয়েছে।', '我們在花園裡種番茄。', 'Сегодня в саду шёл дождь.']) {
       expect(engine.readPost(text).familiar, text).toBe(false);
     }
   });

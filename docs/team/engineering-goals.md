@@ -543,7 +543,9 @@ prompt made of names never collected anything, and that titles full of names cou
 lines and the topic layer are those of the exam. Two things around them changed, both decided on `dev` alone:
 - **What the model reads of a prompt** (`lib/engine/subject.js`): the subject, without request words, emojis and end marks.
 - **What counts as familiar** (`lib/engine/engine.js`): a prompt in Latin letters; a post with half of its words known and
-  a common English one among them. "No change afterwards" was said above of the model, the lines and the layer; this limit
+  a common English one among them; a title of fewer than twelve words with four in ten known, when no letter and no small
+  word belongs to another language. Of 267 titles taken from Hacker News, GitHub and YouTube that is true of 264
+  (250 on commit 396af05), and of 6 of 40 invented titles in other languages. "No change afterwards" was said above of the model, the lines and the layer; this limit
   was frozen with them, so the change is recorded here as what it is.
 
 The numbers of the exam therefore describe commit 396af05, not the release. No surface quotes them (DEC-9, DEC-13).
@@ -557,4 +559,4 @@ The numbers of the exam therefore describe commit 396af05, not the release. No s
 | ... with an emoji on each side | 220 / 365 | 182 / 187 |
 
 Mean average precision over all prompts of `dev`: 0.526 before, 0.519 now, a tie by the rule above. Matches of the balanced
-line: precision 0.491 → 0.501, recall 0.438 → 0.428. Of 1,270 posts none got another vector, and 6 became familiar.
+line: precision 0.491 → 0.501, recall 0.438 → 0.428. Of 1,270 posts none got another vector, and 7 became familiar.

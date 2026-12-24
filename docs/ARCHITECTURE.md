@@ -104,10 +104,11 @@ this. It runs inside the service worker; the model file is streamed into its mem
 worker the memory is gone; starting again takes a fraction of a second. No offscreen document, no threads.
 
 The model reads English. `Reading.familiar` says whether it knows enough of a text's words; names are unknown words too,
-so half of them are enough when one is a common English one. For other languages "alike" often only means "the same
-language", so such a post is never more than a possible match. A prompt only has to be in Latin letters: it is short, and
-often a list of names. So a prompt in another language usually counts, and still finds little. The Prompts page says so by
-a rule of its own, which asks Chrome for the language and decides nothing (`panel/prompts/language.js`).
+so half of them are enough when one is a common English one, and fewer in a title without a sign of another language. For
+other languages "alike" often only means "the same language", so such a post is never more than a possible match. A
+prompt only has to be in Latin letters: it is short, and often a list of names. So a prompt in another language usually
+counts, and still finds little. The Prompts page says so by a rule of its own, which asks Chrome for the language and
+decides nothing (`panel/prompts/language.js`).
 
 A prompt is read without what only asks for it (`subject.js`): "Find me posts about X!" is read as X. Such words and marks
 make every post look more alike to the prompt than the match lines expect.
