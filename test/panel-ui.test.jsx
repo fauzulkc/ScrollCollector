@@ -175,6 +175,19 @@ describe('messages', () => {
     expect(messages()).toEqual(['Link copied.', 'Saved.']);
   });
 
+  it('are answered with the key the browser takes for Z, whatever letter it writes', async () => {
+    const { store, taken } = createRemovals('one', 'two');
+    await show(<Panel store={store} />);
+    button('before').focus();
+    await press('я', { keyCode: 90, ctrlKey: true }); // Russian
+    expect(taken).toEqual(['two']);
+    await press('y', { keyCode: 89, code: 'KeyZ', ctrlKey: true }); // German: Y is where others have Z
+    await press('ż', { keyCode: 90, ctrlKey: true, altKey: true }); // Polish: a letter, written with Ctrl and Alt
+    expect(taken).toEqual(['two']);
+    await press('z', { keyCode: 90, code: 'KeyY', ctrlKey: true });
+    expect(taken).toEqual(['two', 'one']);
+  });
+
   it('leave Ctrl+Z to a text box in which somebody has written since', async () => {
     const { store, taken } = createRemovals('one', 'two');
     await show(<Panel store={store} />);

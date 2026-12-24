@@ -261,7 +261,9 @@ export function Notices({ store }) {
       if (event instanceof InputEvent && event.target) written.set(event.target, store.notices.at(-1)?.id ?? 0);
     };
     const onKeyDown = (/** @type {KeyboardEvent} */ event) => {
-      if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+      // The browser goes by the number of the key: on a Greek or Russian keyboard it writes another letter.
+      const isZ = event.key === 'z' || event.keyCode === 90;
+      if (!isZ || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
       const undoable = store.notices.findLast(({ action }) => action?.label === 'Undo');
       // What was written after the message is taken back first, by the browser.
       if (!undoable || (written.get(event.target ?? document) ?? 0) >= undoable.id) return;
