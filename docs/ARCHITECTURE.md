@@ -27,7 +27,8 @@ Rules that keep it that way (a review rejects a change that breaks one):
 
 ## 2. Budgets
 
-`npm run perf` measures them in Chrome for Testing, the released version beside the new build.
+`npm run perf` measures them in Chrome for Testing, the released version beside the new build. The times are also in
+`scripts/perf/budgets.mjs`, for the browser tests: they fail when something takes two and a half times as long.
 
 | What a person feels | Budget |
 |---|---|
@@ -38,7 +39,10 @@ Rules that keep it that way (a review rejects a change that breaks one):
 | Reading one 40-token post with the model | at most 25 ms |
 | A changed prompt is applied to 10,000 posts | at most 150 ms |
 | Opening the panel on 2,000 posts until the list is drawn | at most 500 ms |
+| The same on 10,000 posts with 50 prompts | at most 1.5 s |
 | One key typed in the search box, 10,000 posts | at most 16 ms of computing |
+| One post arrives, changes or is marked, 10,000 posts | at most 16 ms of computing |
+| The same with 50 prompts | at most 40 ms of computing |
 | Nodes in the panel's page | at most 3,000 |
 
 ## 3. Map
@@ -111,8 +115,8 @@ The model reads English. `Reading.familiar` says whether it knows enough of a te
 so half of them are enough when one is a common English one, and fewer in a title without a sign of another language. For
 other languages "alike" often only means "the same language", so such a post is never more than a possible match. A
 prompt only has to be in Latin letters: it is short, and often a list of names. So a prompt in another language usually
-counts, and still finds little. The Prompts page says so by a rule of its own, which asks Chrome for the language and
-decides nothing (`panel/prompts/language.js`).
+counts, and still finds little. The Prompts page says so by a rule of its own, which asks Chrome for the language and the
+model for one longer word it knows (`Reading.knowsLongWord`), and decides nothing (`panel/prompts/language.js`).
 
 A prompt is read without what only asks for it (`subject.js`): "Find me posts about X!" is read as X. Such words and marks
 make every post look more alike to the prompt than the match lines expect.
@@ -141,7 +145,9 @@ parts share. Every module exports one `create…(app)`.
 - `settings.js`: applies a change; the new prompt is read before anybody hears of it.
 - `pages.js`: where the page reader runs: default sites from the manifest, added sites once Chrome allows them. The first
   start after an installation, an update or switching the extension on also reaches the tabs that are open already.
-- `opinions.js`, `previews.js`, `tidy.js`, `status.js`, `model.js`, `posts.js`.
+- `posts.js`: what the person does to posts. Every mark and every removal can be taken back for ten seconds, with all that
+  came with it: a possible match that became a favourite is a possible match again.
+- `opinions.js`, `previews.js`, `tidy.js`, `status.js`, `model.js`.
 
 Chrome may stop the worker at any time. So nothing waits only in memory that matters: unread posts and the open questions
 for Chrome's model are found again from the facts at the next start. Questions for a cloud service are not looked for again
@@ -175,10 +181,15 @@ One table of sites (`content/sites/*.js`, the shape is in `content/site.js`), on
 
 ## 9. The panel
 
-`store.js` reads all posts once and then only the rows the worker names. `view.js` computes what is shown in two
-steps: `study()` (matches, topics, places; when facts change) and `arrange()` (filters, words, counts; one pass). What
-follows from the posts alone, or from one prompt, is kept until the posts change: a new prompt costs one comparison. Every number beside a filter is the length of the list it opens. Pages are Preact components; the list keeps only
-the visible cards in the page. Changes are messages to the worker; what cannot be done comes back as a sentence.
+`store.js` reads all posts once and then only the rows the worker names; what has arrived meanwhile is taken in together.
+`view.js` computes what is shown in two steps: `study()` (matches, topics, places, authors, order; when facts change) and
+`arrange()` (filters and words; one pass). `study()` takes the last study over and only looks at the posts that have
+changed since; a new prompt costs one comparison with every post. test/panel-keeps-up.test.js plays long random sequences,
+and after every step the panel has to know exactly what one knows that is opened at that moment.
+
+Every number beside a filter is the length of the list it opens, and is counted when a page shows it. Pages are Preact
+components; the list keeps only the visible cards in the page. Changes are messages to the worker; what cannot be done
+comes back as a sentence. A page, a part of the settings or a card that cannot be drawn takes nothing else with it (`Guard`).
 
 First run: the panel says what is read, where it stays, and what is never done. No page is read before "Start". After an
 update that reads or keeps something differently, `WhatChanged.jsx` stands above the pages until it was read
