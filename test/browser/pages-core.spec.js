@@ -11,6 +11,11 @@ import { recordMessages, servePages, startCollecting, storedPosts } from './help
 const FEED = 'https://feed.example/';
 const ALL = [...EVERYWHERE, ...HACKER_NEWS, ...MEDIUM, ...GITHUB];
 const FIXTURES = Object.fromEntries(ALL.map(({ file, address }) => [address, `pages/${file}`]));
+/** The pages in parts that run side by side. Those of one site stay together, because a post can be on several of them. @type {(typeof ALL)[]} */
+const PARTS = Array.from({ length: 6 }, () => []);
+for (const pages of Object.values(Object.groupBy(ALL, ({ address }) => new URL(address).host)).sort((a, b) => b.length - a.length)) {
+  PARTS.reduce((shortest, part) => (part.length < shortest.length ? part : shortest)).push(...pages);
+}
 
 /** @typedef {{ extension: Awaited<ReturnType<typeof startExtension>>, panel: import('@playwright/test').Page, recorded: Awaited<ReturnType<typeof recordMessages>>, open: (address: string) => Promise<import('@playwright/test').Page> }} Started */
 
@@ -62,10 +67,10 @@ async function readThrough(page) {
   }
 }
 
-test('every post of a page is sent once, with its author and its address, and nothing else; the page stays as it was', async () => {
+PARTS.forEach((pages, part) => test(`every post of a page is sent once, with its author and its address, and nothing else; the page stays as it was (part ${part + 1})`, async () => {
   test.slow();
   await withPages(FIXTURES, async ({ open, recorded, panel }) => {
-    for (const { file, address, posts } of ALL) {
+    for (const { file, address, posts } of pages) {
       const before = (await recorded.posts()).length;
       const sent = async () => (await recorded.posts()).slice(before).map(({ url, author, authorUrl, text }) => ({ url, author, authorUrl, text: abridged(text) }));
       const page = await open(address);
@@ -80,10 +85,10 @@ test('every post of a page is sent once, with its author and its address, and no
     }
     // A post that was seen in a list and on its own page is one post, with the longer of the two texts.
     const longest = new Map();
-    for (const { url, text } of ALL.flatMap(({ posts }) => posts)) if (text.length > (longest.get(url)?.length ?? 0)) longest.set(url, text);
+    for (const { url, text } of pages.flatMap(({ posts }) => posts)) if (text.length > (longest.get(url)?.length ?? 0)) longest.set(url, text);
     expect(new Map((await storedPosts(panel)).map(({ url, text }) => [url, abridged(text)]))).toEqual(longest);
   });
-});
+}));
 
 test('the words of a post are those on the screen', async () => {
   const words = {
@@ -108,11 +113,11 @@ async function write(page) {
   await page.keyboard.insertText('answer that nobody else may see, longer than most of the posts on this page are. ');
 }
 
-test('what somebody is typing is in no message of any page', async () => {
+PARTS.forEach((pages, part) => test(`what somebody is typing is in no message of any page (part ${part + 1})`, async () => {
   test.slow();
   const empty = 'https://feed.example/pictures';
   await withPages({ ...FIXTURES, [empty]: feedOf(postOf('one', '') + postOf('two', '<img src="/two.jpg" width="300" height="100">') + postOf('three', 'Who has the key?')) }, async ({ open, recorded, panel }) => {
-    for (const address of [empty, ...Object.keys(FIXTURES)]) {
+    for (const address of [empty, ...pages.map(({ address }) => address)]) {
       const page = await open(address);
       // Below the first words of the page, and at the end of what looks like a post.
       await page.evaluate((fields) => {
@@ -131,7 +136,7 @@ test('what somebody is typing is in no message of any page', async () => {
     expect(JSON.stringify(await recorded.messages())).not.toContain('DRAFT');
     expect(JSON.stringify(await storedPosts(panel))).not.toContain('DRAFT');
   });
-});
+}));
 
 test('a comment below a post without words does not become this post, on Facebook and on LinkedIn', async () => {
   const facebook = `<div role="article" aria-posinset="1"><h4><a href="https://www.facebook.com/ola.berg.oven"><strong>Ola Berg</strong></a></h4>

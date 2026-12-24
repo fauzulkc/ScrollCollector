@@ -149,7 +149,7 @@ test('everything from 0.11.0 is there once', async () => {
   expect(prompts).toEqual([
     { id: 'main', name: '', text: 'harbours and ferries', enabled: true, collects: true },
     { id: own.id, name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true },
-    { id: bread.id, name: 'Bread', text: 'Bread', enabled: true, collects: false },
+    { id: bread.id, name: 'Bread', text: 'Find posts related to Bread.', enabled: true, collects: false },
     { id: 't1', name: 'Health', text: 'sleep, and food for runners', enabled: true, collects: false }
   ]);
   expect(sites).toHaveLength(9);

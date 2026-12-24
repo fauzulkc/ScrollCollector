@@ -500,7 +500,7 @@ test.describe('the cards', () => {
     await first.getByRole('button', { name: 'More actions' }).click();
     await panel.getByRole('menuitem', { name: 'Ignore Ada Kim' }).click();
     // 14 posts are by Ada Kim; the favourite stays.
-    await expect(notice()).toContainText('Ignoring Ada Kim. 13 posts are hidden.');
+    await expect(notice()).toContainText('Ignoring everybody called Ada Kim. 13 posts are hidden.');
     expect(await listed()).toBe(all - 13);
     await expect(first).toHaveCount(0);
     expect(await focusedText()).not.toBe('');
