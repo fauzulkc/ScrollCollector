@@ -12,7 +12,7 @@ import { fieldId, useFocusLater } from '../prompts/focus.js';
 import { PromptField } from '../prompts/PromptEditor.jsx';
 import { Button, Icon } from '../ui.jsx';
 
-const EXAMPLES = ['Remote jobs', 'Easy recipes', 'Travel tips'];
+const EXAMPLES = ['Remote jobs', 'Easy recipes', 'Places to visit'];
 
 /** @param {{ store: import('../store.js').Store }} props */
 export function Welcome({ store }) {
