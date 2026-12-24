@@ -25,8 +25,9 @@ async function look(posts, prompts = [], { ignored = {}, choices = {}, ...more }
     return { row: i + 1, at: 1000 + i, site: 'x.com', url: '', author: '', authorUrl: '', ad: false, collected: true, favourite: false, kept: false, topic: null, isRead: true, familiar, answers: {}, ...post };
   });
   const read = prompts.map((prompt) => ({ id: prompt.text, name: '', enabled: true, collects: true, fingerprint: fingerprint(prompt.text), ...engine.readPrompt(prompt.text), ...prompt }));
-  const studied = study({ posts: stored, table, prompts: read, knowsPrompts: true, settings, rules: compileIgnoreRules(settings.ignored) });
-  return { studied, view: (/** @type {object} */ now = {}) => arrange(studied, { ...NO_CHOICES, ...choices, ...now }), rows: (positions) => positions.map((i) => stored[i].row) };
+  const facts = { posts: stored, table, prompts: read, knowsPrompts: true, settings, rules: compileIgnoreRules(settings.ignored) };
+  const studied = study(facts);
+  return { facts, studied, view: (/** @type {object} */ now = {}) => arrange(studied, { ...NO_CHOICES, ...choices, ...now }), rows: (positions) => positions.map((i) => stored[i].row) };
 }
 
 describe('without a prompt', () => {
@@ -82,6 +83,14 @@ describe('with prompts', () => {
     expect(rows(view().list)).toEqual([1]);
   });
 
+  it('knows where a post belongs as soon as one more prompt has been read', async () => {
+    const { facts } = await look(posts, [{ text: 'robots' }, { text: 'gardens' }]);
+    const half = study({ ...facts, prompts: facts.prompts.slice(0, 1), knowsPrompts: false });
+    const whole = study(facts, { study: half, changed: new Set() });
+    expect(whole.places).toEqual(study(facts).places);
+    expect(whole.places).not.toEqual(half.places);
+  });
+
   it('names the prompts of a post in the order of the person, with who decided', async () => {
     const answers = { [fingerprint('gardens')]: { probability: 0.9, by: 'browser', at: 1 } };
     const { studied } = await look([{ text: 'robots', answers }], [{ text: 'gardens' }, { text: 'music' }, { text: 'robots' }]);
@@ -118,6 +127,18 @@ describe('filters', () => {
     expect([found('hiring'), found('❤'), found('❤️')]).toEqual([[3], [3], [3]]);
     expect([found('বাগান'), found('JOSÉ'), found('🍅')]).toEqual([[4], [4], [4]]);
     expect(found('nothing like it')).toEqual([]);
+  });
+
+  it('finds the same while somebody types, goes back and starts again as when they search at once', async () => {
+    const texts = ['a garden gate', 'the gardener waits', 'gates and wagons', 'war and garlic', 'a garnet ring', 'nothing'].map((text) => ({ text }));
+    const { view, rows } = await look(texts);
+    const typed = ['g', 'ga', 'gar', 'gard', 'garde', 'gard', 'gar', 'gar w', 'gar wa', 'gar wai', 'gar wa', 'r wa', 'wa', 'wag', 'wa', 'w', '', 'nothing', 'ate', 'gate', 'gate a', 'arden', 'garden'];
+    const found = typed.map((words) => rows(view({ words }).list));
+    for (const [i, words] of typed.entries()) {
+      const { view: viewOnce, rows: rowsOnce } = await look(texts);
+      expect(found[i], words).toEqual(rowsOnce(viewOnce({ words }).list));
+    }
+    expect([found[typed.indexOf('garde')], found[typed.indexOf('gar wa')], found.at(-1)]).toEqual([[2, 1], [4, 2], [2, 1]]);
   });
 
   it('gives every option the length of the list it opens', async () => {

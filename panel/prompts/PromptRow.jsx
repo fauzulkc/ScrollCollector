@@ -13,7 +13,7 @@ import { calledPrompt, foundText } from './words.js';
  * @param {import('../store.js').Store} props.store
  * @param {import('../../lib/settings/settings.js').Prompt} props.prompt
  * @param {number} props.at   its place in the list
- * @param {import('../view.js').View|undefined} props.finds   undefined: switched off, or not read by the model
+ * @param {import('./finds.js').Found|undefined} props.finds   undefined: switched off, or not read by the model
  * @param {import('../App.jsx').PageProps['show']} props.show
  * @param {(...elementIds: string[]) => void} props.focusLater
  * @param {() => void} props.onEdit
@@ -70,7 +70,7 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
 
 /**
  * How many posts a prompt finds, as a button that opens them, or why it finds none.
- * @param {{ store: import('../store.js').Store, called: string, isOn: boolean, finds: import('../view.js').View|undefined, open: () => void, readNow: () => void }} props
+ * @param {{ store: import('../store.js').Store, called: string, isOn: boolean, finds: import('./finds.js').Found|undefined, open: () => void, readNow: () => void }} props
  */
 function Finds({ store, called, isOn, finds, open, readNow }) {
   if (!isOn) return <p class="quiet">Switched off, so it finds nothing.</p>;
@@ -83,7 +83,7 @@ function Finds({ store, called, isOn, finds, open, readNow }) {
     );
   }
   if (!store.posts.length) return null; // a number would sound as if the words were wrong
-  const found = foundText(finds.list.length, finds.possible.length);
-  if (!finds.list.length && !finds.possible.length) return <p class="quiet">{found}</p>;
+  const found = foundText(finds.matches, finds.possible);
+  if (!finds.matches && !finds.possible) return <p class="quiet">{found}</p>;
   return <button type="button" class="prompt-link" aria-label={`${found}. Open the posts of ${called}`} onClick={open}>{found}</button>;
 }

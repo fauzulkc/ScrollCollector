@@ -264,7 +264,7 @@ describe('a large collection', () => {
     expect(texts()).toHaveLength(3);
   });
 
-  it('is compared only with a prompt that is new, as long as the posts stay the same', async () => {
+  it('is compared only with a prompt that is new, not when posts arrive or something else changes', async () => {
     const { store, offer, texts } = await startBoth();
     await store.change({ type: 'set', name: 'hasStarted', value: true });
     await offer('robots', 'gardens', 'music');
@@ -283,9 +283,9 @@ describe('a large collection', () => {
     expect(await comparisons(() => store.change({ type: 'edit-prompt', id: 'q', name: 'Gardens' }))).toBe(0);
     expect(await comparisons(() => store.change({ type: 'edit-prompt', id: 'p', collects: false }))).toBe(0);
     expect(texts()).toEqual(['gardens']);
-    expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'more' }))).toBe(2);
+    expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'more' }))).toBe(0);
     expect(await comparisons(() => store.change({ type: 'set', name: 'strictness', value: 'balanced' }))).toBe(0);
-    expect(await comparisons(() => offer('gardens in spring'))).toBeGreaterThanOrEqual(2);
+    expect(await comparisons(() => offer('gardens in spring'))).toBe(0);
     expect(texts()).toEqual(['gardens in spring', 'gardens']);
   });
 

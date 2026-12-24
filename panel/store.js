@@ -7,7 +7,7 @@
 import { NOTE, openDatabase, readAllPosts, readNote, readPosts, readPreview } from '../lib/collection/database.js';
 import { VectorTable } from '../lib/engine/vectors.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
-import { fingerprint } from '../lib/matching/matching.js';
+import { activePrompts, fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 import { defaultSettings, readSettings, SETTINGS_KEY } from '../lib/settings/settings.js';
 import { arrange, NO_CHOICES, study } from './view.js';
@@ -16,6 +16,9 @@ import { arrange, NO_CHOICES, study } from './view.js';
 /** @typedef {import('../lib/messages.js').Status} Status */
 /** @typedef {import('./view.js').PanelPost} PanelPost */
 /** @typedef {import('./view.js').Choices} Choices */
+/** @typedef {import('../lib/settings/settings.js').Settings} Settings */
+/** @typedef {Record<string, { vector: Int8Array, familiar: boolean }>} Readings   what the model read from the prompts, by fingerprint */
+/** @typedef {{ rows?: number[], removed?: number[], settings?: boolean, everything?: boolean }} Changed   what the worker says has changed (lib/messages.js) */
 /** @typedef {{ id: number, text: string, action?: { label: string, run: () => void }, stays?: boolean }} Notice   a short message at the bottom of the panel */
 
 /** So many messages are shown at a time, the newest. */
@@ -37,7 +40,7 @@ export class Store {
     this.settings = defaultSettings();
     /** settings.ignored, compiled. It remembers what it found out about a post, so it is only replaced by other lists. */
     this.rules = compileIgnoreRules(this.settings.ignored);
-    /** @type {Record<string, { vector: Int8Array, familiar: boolean }>} what the model read from the prompts, by fingerprint */
+    /** @type {Readings} */
     this.readings = {};
     /** @type {Status|undefined} undefined until the worker has answered */
     this.status = undefined;
@@ -49,12 +52,14 @@ export class Store {
     this.lastNotice = 0;
     /** @type {Set<() => void>} */
     this.listeners = new Set();
-    /** What was computed from the posts as they are now (panel/view.js): changing a prompt does not repeat it. @type {Map<string, any>} */
-    this.known = new Map();
-    /** What was computed last; undefined = compute again. */
+    /** What was worked out last. The next time, only what has changed since then is worked out. @type {{ study: import('./view.js').Study, changed: Set<number> }|undefined} */
+    this.before = undefined;
+    /** What follows from posts and settings as they are now; undefined = not worked out yet. */
     this.studied = /** @type {import('./view.js').Study|undefined} */ (undefined);
     this.arranged = /** @type {import('./view.js').View|undefined} */ (undefined);
-    /** Changes are applied one after the other, in the order they arrived. */
+    /** @type {Changed[]} what the worker has said and follow() has not taken in yet */
+    this.waiting = [];
+    /** Resolves when everything that has arrived is taken in. */
     this.last = Promise.resolve();
   }
 
@@ -66,14 +71,15 @@ export class Store {
         this.status = message.status;
         this.changed();
       } else if (message.type === MESSAGE.CHANGED) {
-        this.last = this.last.then(() => this.follow(message)).catch((error) => this.fail(error));
+        this.waiting.push(message);
+        this.last = this.last.then(() => this.follow()).catch((error) => this.fail(error));
       }
     });
     this.last = this.last.then(async () => {
       this.database = await openDatabase();
       this.table = await VectorTable.create(this.openFile);
-      await this.readSettings();
-      await this.readEverything();
+      this.useSettings(await this.readSettings());
+      this.replaceEverything(await readAllPosts(this.database));
       this.state = 'open';
       this.changed();
     }).catch((error) => this.fail(error));
@@ -91,20 +97,30 @@ export class Store {
     this.changed();
   }
 
-  /** @param {{ rows?: number[], removed?: number[], settings?: boolean, everything?: boolean }} message */
-  async follow({ rows = [], removed = [], settings, everything }) {
-    if (this.state === 'failed') return; // the person reads it until they open the panel again
-    if (everything) this.readings = {};
-    if (settings || everything) await this.readSettings();
-    if (everything) await this.readEverything();
-    if (rows.length) {
-      const posts = await readPosts(this.requireDatabase(), rows);
-      const found = new Set(posts.map((post) => post.row));
-      for (const post of posts) this.put(post);
-      for (const row of rows) if (!found.has(row)) this.take(row);
+  /**
+   * Takes in everything the worker has said, all of it together: posts often arrive in groups, one message each.
+   * First everything is read, then everything is used at once, so that the screen is never drawn with half of it.
+   */
+  async follow() {
+    const messages = this.waiting.splice(0);
+    if (!messages.length || this.state === 'failed') return; // the person reads it until they open the panel again
+    const everything = messages.some((message) => message.everything);
+    // Who says last that a post was stored or removed is right.
+    const named = new Map(messages.flatMap(({ rows = [], removed = [] }) => [...rows.map((row) => /** @type {const} */ ([row, true])), ...removed.map((row) => /** @type {const} */ ([row, false]))]));
+    const stored = [...named.keys()].filter((row) => named.get(row));
+
+    const chosen = everything || messages.some((message) => message.settings) ? await this.readSettings(everything ? {} : this.readings) : undefined;
+    if (everything) {
+      this.replaceEverything(await readAllPosts(this.requireDatabase()));
+    } else if (named.size) {
+      const posts = stored.length ? await readPosts(this.requireDatabase(), stored) : [];
+      for (const post of posts) {
+        this.put(post);
+        named.delete(post.row);
+      }
+      for (const row of named.keys()) this.take(row);
     }
-    for (const row of removed) this.take(row);
-    if (everything || rows.length || removed.length) this.known = new Map();
+    if (chosen) this.useSettings(chosen);
     this.studied = undefined;
     this.changed();
   }
@@ -114,21 +130,30 @@ export class Store {
     return this.database;
   }
 
-  async readSettings() {
+  /** @param {Readings} [known]   what is there already of the prompts */
+  async readSettings(known = this.readings) {
     const stored = await this.browser.storage.local.get(SETTINGS_KEY);
     const settings = readSettings(stored[SETTINGS_KEY]);
     // Only when a prompt is new here: while the worker tidies, the database answers after half a second.
-    const isNew = settings.prompts.some(({ text }) => !this.readings[fingerprint(text)]);
-    const readings = isNew ? (await readNote(this.requireDatabase(), NOTE.PROMPTS)) ?? {} : this.readings;
-    const before = JSON.stringify(this.settings.ignored);
-    // Both at once: a prompt is never drawn with the readings from before it.
-    this.settings = settings;
-    this.readings = readings;
-    if (JSON.stringify(settings.ignored) !== before) this.rules = compileIgnoreRules(settings.ignored);
+    const isNew = settings.prompts.some(({ text }) => !known[fingerprint(text)]);
+    return { settings, readings: isNew ? /** @type {Readings} */ ((await readNote(this.requireDatabase(), NOTE.PROMPTS)) ?? {}) : known };
   }
 
-  async readEverything() {
-    const posts = await readAllPosts(this.requireDatabase());
+  /** Both at once: a prompt is never drawn with the readings from before it. @param {{ settings: Settings, readings: Readings }} chosen */
+  useSettings({ settings, readings }) {
+    this.rules = this.rulesOf(settings);
+    this.settings = settings;
+    this.readings = readings;
+  }
+
+  /** @param {Settings} settings */
+  rulesOf({ ignored }) {
+    return JSON.stringify(ignored) === JSON.stringify(this.settings.ignored) ? this.rules : compileIgnoreRules(ignored);
+  }
+
+  /** @param {Post[]} posts   the whole collection */
+  replaceEverything(posts) {
+    this.before = undefined;
     this.posts = [];
     this.positions.clear();
     this.table.length = 0;
@@ -143,6 +168,7 @@ export class Store {
     this.posts[position] = { ...post, isRead: vector !== null };
     if (vector) this.table.set(position, vector);
     else this.table.clear(position);
+    this.before?.changed.add(position);
   }
 
   /** Takes a post out; the last one moves to its position. @param {number} row */
@@ -155,28 +181,32 @@ export class Store {
     if (last.row === row) return;
     this.posts[position] = last;
     this.positions.set(last.row, position);
+    this.before?.changed.add(position);
   }
 
   /** What follows from posts and settings (panel/view.js). */
   get study() {
     if (!this.studied) {
-      const active = this.settings.prompts.filter((prompt) => prompt.enabled);
-      const prompts = active.flatMap((prompt) => {
-        const name = fingerprint(prompt.text);
-        return this.readings[name] ? [{ ...prompt, fingerprint: name, ...this.readings[name] }] : [];
-      });
-      this.studied = study({
-        posts: this.posts,
-        table: this.table,
-        prompts,
-        knowsPrompts: active.filter((prompt) => prompt.collects).every((prompt) => prompts.some(({ id }) => id === prompt.id)),
-        settings: this.settings,
-        rules: this.rules,
-        known: this.known
-      });
+      this.studied = this.studyWith(this.settings, this.readings);
+      this.before = { study: this.studied, changed: new Set() };
       this.arranged = undefined;
     }
     return this.studied;
+  }
+
+  /**
+   * What would follow from the same posts with these settings. The panel goes on with its own.
+   * @param {Settings} settings
+   * @param {Readings} readings
+   */
+  studyWith(settings, readings) {
+    const active = activePrompts(settings);
+    const prompts = active.flatMap((prompt) => {
+      const name = fingerprint(prompt.text);
+      return readings[name] ? [{ ...prompt, fingerprint: name, ...readings[name] }] : [];
+    });
+    const knowsPrompts = active.filter((prompt) => prompt.collects).every((prompt) => prompts.some(({ id }) => id === prompt.id));
+    return study({ posts: this.posts, table: this.table, prompts, knowsPrompts, settings, rules: this.rulesOf(settings) }, this.before);
   }
 
   /** What is listed right now (panel/view.js). */

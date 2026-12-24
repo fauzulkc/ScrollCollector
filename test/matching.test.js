@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadEngine } from '../lib/engine/engine.js';
 import { DIMENSIONS, SIMILARITY_UNIT, VectorTable } from '../lib/engine/vectors.js';
-import { activePrompts, BAND, bestBand, collectingPrompts, fingerprint, judge, judgeAll, LINES, PLACE, placeOf, strengthLabel, strengthOf, UNSURE_MARGIN } from '../lib/matching/matching.js';
+import { activePrompts, BAND, bestBand, collectingPrompts, fingerprint, judge, judgeAll, judgeCollection, LINES, PLACE, placeOf, strengthLabel, strengthOf, UNSURE_MARGIN } from '../lib/matching/matching.js';
 import { defaultSettings, STRICTNESS } from '../lib/settings/settings.js';
 
 /** @param {string} path */
@@ -111,15 +111,18 @@ it('the worker, which judges one post, and the panel, which judges them all, alw
   posts.push(postWith(null));
   posts.forEach((post, position) => (post.vector ? table.set(position, post.vector) : table.clear(position)));
 
+  const all = judgeCollection(posts, table, prompts);
+  expect([...all.keys()]).toEqual(prompts.map((prompt) => prompt.fingerprint));
   let compared = 0;
   for (const strictness of STRICTNESS) {
     for (const prompt of prompts) {
-      const all = judgeAll(posts, table, prompt, strictness);
+      const { strengths, bands } = all.get(prompt.fingerprint) ?? expect.fail('This prompt was not judged.');
       posts.forEach((post, position) => {
-        const one = judge(post, prompt, strictness);
-        expect({ band: all.bands[position], strength: all.strengths[position] }, `${strictness} ${position}`).toEqual({ band: one.band, strength: expect.closeTo(one.strength, 4) });
+        const { band, strength } = judge(post, prompt, strictness);
+        expect({ band: bands[strictness][position], strength: strengths[position] }, `${strictness} ${position}`).toEqual({ band, strength: expect.closeTo(strength, 4) });
         compared++;
       });
+      expect(judgeAll(posts, table, prompt, strictness)).toEqual({ strengths, bands: bands[strictness] });
     }
   }
   expect(compared).toBe(3 * 2 * 44);
