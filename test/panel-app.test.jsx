@@ -6,6 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MESSAGE } from '../lib/messages.js';
 import { App } from '../panel/App.jsx';
 import { Store } from '../panel/store.js';
 import { createApp } from '../worker/app.js';
@@ -88,6 +89,26 @@ it('says that the model does not work, and what that means', async () => {
   const { report } = await open({ hasStarted: true });
   await report({ model: { state: 'failed', error: 'A file of the extension is missing.' } });
   expect(alert()).toBe('A file of the extension is missing. New posts are not compared with your prompts until it works.');
+});
+
+it('keeps the other pages when one cannot be drawn, and tries it again when it is opened again', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { store } = await open({ hasStarted: true });
+  await act(() => store.command(MESSAGE.RESTORE_POSTS, { posts: [{ key: 'x:1', site: 'x.com', url: '', author: 'Ada', authorUrl: '', text: 'robots', at: 5, ad: false }] }));
+  await until(() => expect(document.querySelectorAll('.card')).toHaveLength(1));
+  const [post] = store.posts;
+  const { at } = post;
+  await act(() => {
+    Object.assign(post, { at: 'nonsense' });
+    store.choose({ words: 'r' });
+  });
+  expect(document.querySelector('#page-posts').textContent).toMatch(/^This page cannot be shown\./);
+  expect(logged).toHaveBeenCalled();
+  await press('Settings');
+  expect(button('Erase everything…') ?? document.querySelector('#page-settings').textContent).toBeTruthy();
+  Object.assign(post, { at });
+  await act(() => postsTab().click());
+  expect(document.querySelectorAll('.card')).toHaveLength(1);
 });
 
 it('draws a page that nobody sees when it is opened again, and not before', async () => {

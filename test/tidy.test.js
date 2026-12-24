@@ -194,16 +194,19 @@ describe('in the worker', () => {
       for (let i = 1; i <= full; i++) transaction.objectStore('posts').add(post(i, 'robots', { at: Date.now() - DAY + i, collected: i > MAXIMUM_UNCOLLECTED, ...(i > MAXIMUM_UNCOLLECTED ? {} : read('gardens')) }));
     });
     const reading = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    /** How often everything was read, not only the posts of some rows. */
+    const wholeReadings = () => reading.mock.calls.filter(([range]) => range === undefined).length;
     const scroll = () => offer(...Array.from({ length: 8 }, () => 'gardens'));
     for (let i = 0; i < 24; i++) await scroll();
-    expect(reading).not.toHaveBeenCalled();
+    expect(wholeReadings()).toBe(0);
     await scroll();
     await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }), { timeout: 15_000 });
     expect(await app.collection.count()).toBe(full);
+    expect(wholeReadings()).toBeGreaterThan(0);
     reading.mockClear();
     await scroll();
     await app.tidy.whenFull(0);
-    expect(reading).not.toHaveBeenCalled();
+    expect(wholeReadings()).toBe(0);
     reading.mockRestore();
   }, 30_000);
 });

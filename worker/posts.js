@@ -1,9 +1,8 @@
 /** What the person does to posts in the panel. */
-import { newPost } from '../lib/collection/collection.js';
 import { eraseOlderData } from '../lib/collection/import-v3.js';
+import { asRestored } from '../lib/export/restore.js';
 import { MAXIMUM_RESTORED, MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
-import { CLOUD_PROVIDERS, knownTopic, MAXIMUM_PROMPTS } from '../lib/settings/settings.js';
-import { siteOf } from '../lib/sites.js';
+import { knownTopic } from '../lib/settings/settings.js';
 import { Refusal } from './router.js';
 
 /** @typedef {import('../lib/collection/database.js').Post} Post */
@@ -79,21 +78,4 @@ export function createPostCommands(app) {
       return { added: new Set(rows.filter((_, i) => !known[i].stored)).size };
     }
   };
-}
-
-/** @param {any} saved @returns {import('../lib/collection/collection.js').NewPost|null} */
-function asRestored(saved) {
-  const site = siteOf(saved?.site);
-  const post = newPost(saved, site);
-  if (!site || !post) return null;
-  const isPast = saved.at > 0 && saved.at <= post.at;
-  return { ...post, at: isPast ? saved.at : post.at, collected: true, favourite: saved.favourite === true, kept: saved.kept === true, topic: knownTopic(saved.topic) || null, answers: answersIn(saved.answers) };
-}
-
-/** The second opinions in a file. They are about the words of a prompt, so they are as good here. @param {any} answers @returns {Post['answers']} */
-function answersIn(answers) {
-  const isAnswer = (/** @type {[string, any]} */ [prompt, answer]) => /^[0-9a-z]{1,12}$/.test(prompt) &&
-    typeof answer?.probability === 'number' && answer.probability >= 0 && answer.probability <= 1 && ['browser', ...CLOUD_PROVIDERS].includes(answer.by);
-  return Object.fromEntries(Object.entries(answers ?? {}).filter(isAnswer).slice(0, 2 * MAXIMUM_PROMPTS)
-    .map(([prompt, { probability, by, at }]) => [prompt, { probability, by, at: Number(at) || 0 }]));
 }

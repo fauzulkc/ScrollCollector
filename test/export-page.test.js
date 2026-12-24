@@ -178,6 +178,21 @@ describe('restoring posts', () => {
     expect(factsOf(store).map(({ key, favourite }) => [key, favourite])).toEqual([['x:1', false], ['x:2', true], ['x:3', false]]);
   });
 
+  it('leaves a possible match what it is, and says how many entries were no posts', async () => {
+    const { store, collect, save, restore } = await open();
+    await store.change({ type: 'add-prompt', prompt: { id: 'robots', text: 'robots' } });
+    await collect({ 'x:1': 'robots', 'x:2': 'nearly robots' });
+    const before = factsOf(store);
+    expect(before.map(({ collected }) => collected)).toEqual([true, false]);
+    const file = JSON.parse(await save('Save 2 posts as JSON'));
+    await store.command(MESSAGE.ERASE_EVERYTHING);
+    await store.last;
+    file.posts.push({ ...file.posts[0], site: 'not a site' }, { ...file.posts[0], key: '' });
+    expect(await restore(JSON.stringify(file))).toBe('Added 2 posts, 0 were already there. 2 entries in the file could not be read.');
+    expect(factsOf(store)).toEqual(before);
+    expect(store.view.possible).toHaveLength(1);
+  });
+
   it('of a file that is damaged, or from somewhere else, says so and changes nothing', async () => {
     const { store, collect, save, restore } = await open();
     await collect({ 'x:1': 'robots' });
@@ -223,6 +238,6 @@ describe('restoring posts', () => {
     expect(words()).not.toContain('will be deleted');
     expect(await restore(JSON.stringify(file))).toBe('Added 250 posts, 200 were already there.');
     expect(store.posts).toHaveLength(450);
-    expect(words()).toContain('You now have 450 posts, and the collection holds 400. The others will be deleted soon');
+    expect(words()).toContain('You now have 450 posts, and the collection holds 400. The others will be deleted within a day');
   });
 });

@@ -49,9 +49,11 @@ describe('JSON', () => {
   });
 
   it('is read back as it was saved', () => {
-    const posts = [entry({ text: DIFFICULT, favourite: true }), entry({ key: 'x:2', at: AT - DAY, topic: TOPICS[0].id, kept: true })];
+    const url = 'https://www.linkedin.com/feed/update/urn:li:activity:1';
+    const posts = [entry({ url, text: DIFFICULT, favourite: true }), entry({ url, key: 'x:2', at: AT - DAY, topic: TOPICS[0].id, kept: true })];
     const { posts: read, prompts, broken } = readBackup(whole(toJson(posts, { prompts: [COOKING, { ...FOOTBALL, enabled: false }], at: AT })));
-    expect(read).toEqual([posts[1], posts[0]].map(({ post: { isRead, ...facts } }) => expect.objectContaining(facts)));
+    // What the model reads from a text, and the number of a post, belong to one collection only.
+    expect(read).toEqual([posts[1], posts[0]].map(({ post: { row, contentKey, familiar, isRead, ...facts } }) => expect.objectContaining(facts)));
     expect(prompts).toEqual([COOKING, { ...FOOTBALL, enabled: false }]);
     expect(broken).toBe(0);
   });
@@ -136,6 +138,11 @@ describe('HTML', () => {
     expect(page.querySelectorAll('[src], link, iframe')).toHaveLength(0);
   });
 
+  it('offers to open a post only when its address is known', () => {
+    const offers = (/** @type {object} */ facts) => opened([entry(facts)]).querySelector('article').textContent.includes('Open the post');
+    expect([offers({}), offers({ url: '' })]).toEqual([true, false]);
+  });
+
   it('lets every post choose its direction and keeps its line breaks', () => {
     const page = opened([entry({ text: 'مرحبا\nHello' })]);
     expect(page.querySelector('.text').getAttribute('dir')).toBe('auto');
@@ -181,10 +188,15 @@ describe('a file to restore from', () => {
   });
 
   it('gives what is a post and counts what is none', () => {
-    const { posts, prompts, broken } = readBackup(JSON.stringify({ format: 'scrollcollector', version: 1, prompts: 'none', posts: [post, null, 5, { ...post, key: '' }, { ...post, text: '  ' }, { ...post, site: undefined }] }));
+    const { posts, prompts, broken } = readBackup(JSON.stringify({ format: 'scrollcollector', version: 1, prompts: 'none', posts: [post, null, 5, { ...post, key: '' }, { ...post, key: 'x'.repeat(5000) }, { ...post, text: '  ' }, { ...post, site: undefined }, { ...post, site: 'not a site' }] }));
     expect(posts.map(({ key }) => key)).toEqual([post.key]);
     expect(prompts).toEqual([]);
-    expect(broken).toBe(5);
+    expect(broken).toBe(7);
+  });
+
+  it('gives the posts oldest first, also when their dates are written differently', () => {
+    const { posts } = readBackup(JSON.stringify({ format: 'scrollcollector', version: 1, prompts: [], posts: [{ ...post, key: 'x:3', at: AT }, { ...post, key: 'x:2', at: `${AT - DAY}` }, { ...post, key: 'x:1', at: new Date(AT - 2 * DAY).toISOString() }] }));
+    expect(posts.map(({ key, at }) => [key, at])).toEqual([['x:1', AT - 2 * DAY], ['x:2', AT - DAY], ['x:3', AT]]);
   });
 
   it('of version 0.11 gives the posts with their authors, marks and chosen topics', () => {

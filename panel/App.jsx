@@ -70,19 +70,38 @@ export function App({ store }) {
 
 /**
  * Keeps a page while another one is shown, so that its scroll position and half-written text stay. It is not drawn
- * again until somebody can see it.
+ * again until somebody can see it. A page that cannot be drawn takes no other one with it.
  * @typedef {{ name: PageName, isShown: boolean, children: import('preact').ComponentChildren }} FrameProps
+ * @typedef {{ hasFailed: boolean }} FrameState
  */
-/** @extends {Component<FrameProps>} */
+/** @extends {Component<FrameProps, FrameState>} */
 class Frame extends Component {
+  state = { hasFailed: false };
+
   /** @param {FrameProps} next */
   shouldComponentUpdate(next) {
     return next.isShown || this.props.isShown;
   }
 
+  /** @param {FrameProps} next */
+  componentWillReceiveProps(next) {
+    // Whoever comes back to it sees it if it works now.
+    if (next.isShown && !this.props.isShown && this.state.hasFailed) this.setState({ hasFailed: false });
+  }
+
+  /** @param {unknown} error */
+  componentDidCatch(error) {
+    console.error('[ScrollCollector]', error);
+    this.setState({ hasFailed: true });
+  }
+
   render() {
     const { name, isShown, children } = this.props;
-    return <div id={`page-${name}`} class={`page page-${name}`} role="tabpanel" aria-labelledby={`tab-${name}`} hidden={!isShown}>{children}</div>;
+    return (
+      <div id={`page-${name}`} class={`page page-${name}`} role="tabpanel" aria-labelledby={`tab-${name}`} hidden={!isShown}>
+        {this.state.hasFailed ? <p class="empty" role="alert">This page cannot be shown. Nothing was deleted, and the other pages still work. Close this panel and open it again.</p> : children}
+      </div>
+    );
   }
 }
 

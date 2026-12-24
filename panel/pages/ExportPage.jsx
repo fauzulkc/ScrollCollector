@@ -143,7 +143,7 @@ function RestorePosts({ store }) {
         ? <p class="export-progress"><progress aria-label="Restoring posts" max={progress.total} value={progress.done} /> {count(progress.done)} of {counted(progress.total, 'post')}. Keep the panel open.</p>
         : <p>Reading the file…</p>)}
       <p class="export-message" role="status">{message}</p>
-      {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and the collection holds {count(MAXIMUM_COLLECTED)}. The others will be deleted soon: first those that no prompt matches any more, then the oldest. Favourites and kept posts stay. To have a copy of all, save the whole collection as JSON now.</p>}
+      {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and the collection holds {count(MAXIMUM_COLLECTED)}. The others will be deleted within a day: first those that no prompt matches any more, then the oldest. Favourites and kept posts stay. To have a copy of all, save the whole collection as JSON now.</p>}
       {offered.length > 0 && (
         <>
           <p>The file also has {counted(offered.length, 'prompt')} that you do not have here:</p>

@@ -238,6 +238,44 @@ describe('removing', () => {
   });
 });
 
+describe('removing a long list', () => {
+  /** What is asked of the database during a step, by the kind of request. @param {() => Promise<unknown>} step */
+  async function requestsOf(step) {
+    const spies = /** @type {const} */ (['get', 'getAll', 'getAllKeys', 'put', 'delete']).map((name) => vi.spyOn(IDBObjectStore.prototype, name));
+    await step();
+    const [get, getAll, getAllKeys, put, deleted] = spies.map((spy) => spy.mock.calls.length);
+    vi.restoreAllMocks();
+    return { get, getAll, getAllKeys, put, delete: deleted };
+  }
+
+  it('asks for posts that follow each other once, not for one after the other', async () => {
+    await collection.save(Array.from({ length: 100 }, (_, i) => post({ key: `x:${i}`, text: `robots ${i}` })));
+    await collection.setPreview(7, new Blob(['picture'], { type: 'image/webp' }));
+    const before = await all();
+    /** @type {any[]} */
+    let removed = [];
+    const rows = Array.from({ length: 100 }, (_, i) => 100 - i).filter((row) => row !== 50); // the newest first, and one stays
+    const { put, ...others } = await requestsOf(async () => { removed = await collection.remove(rows); });
+    expect(put, 'every key is remembered').toBe(99);
+    expect(Object.values(others).reduce((sum, count) => sum + count)).toBeLessThan(20);
+    expect(await keys()).toEqual(['x:49']);
+    expect((await collection.restore(removed)).length).toBe(99);
+    expect(await all()).toEqual(before);
+    expect(await readPreview(database, 7)).toBeInstanceOf(Blob);
+    expect(await readPreview(database, 8)).toBe(undefined);
+  });
+
+  it('remembers the newest posts of it, and nothing that was removed before', async () => {
+    await transact(database, ['removed'], 'readwrite', (transaction) => { transaction.objectStore('removed').put({ key: 'old', contentKey: 'old', at: 1 }); });
+    const posts = Array.from({ length: MAXIMUM_REMOVED + 1 }, (_, i) => ({ ...post({ key: `x:${i}` }), contentKey: `${i}`, row: i + 1 }));
+    await transact(database, ['posts'], 'readwrite', (transaction) => { for (const one of posts) transaction.objectStore('posts').put(one); });
+    const { delete: deleted } = await requestsOf(() => collection.remove(posts.map(({ row }) => row).reverse()));
+    expect(deleted).toBeLessThan(5);
+    const remembered = await transact(database, ['removed'], 'readonly', (transaction) => answerOf(transaction.objectStore('removed').getAllKeys()));
+    expect([remembered.length, remembered.includes('x:0'), remembered.includes('x:1'), remembered.includes('old')]).toEqual([MAXIMUM_REMOVED, false, true, false]);
+  }, 20_000);
+});
+
 describe('making room', () => {
   it('drops posts without remembering them', async () => {
     await collection.save([post(), post({ key: 'x:2' })]);

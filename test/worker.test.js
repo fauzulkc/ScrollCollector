@@ -480,11 +480,31 @@ describe('posts from a file the person exported', () => {
     const tomorrow = Date.now() + 86_400_000;
     const damaged = [null, 7, 'x', [], {}, { ...saved, key: '' }, { ...saved, key: 7 }, { ...saved, site: '' }, { ...saved, site: 'not a site' }, { ...saved, text: '  ' }, { ...saved, text: ['robots'] }];
     expect(await restore(app, ...damaged)).toEqual({ ok: true, added: 0 });
-    expect(await restore(app, { ...saved, url: 'javascript:alert(1)', authorUrl: 'data:text/html,x', at: tomorrow, topic: 'nonsense', favourite: 'yes', author: { name: 'A' }, answers: { x: 1 }, vector: [1], collected: false, row: 77 })).toEqual({ ok: true, added: 1 });
+    expect(await restore(app, { ...saved, url: 'javascript:alert(1)', authorUrl: 'data:text/html,x', at: tomorrow, topic: 'nonsense', favourite: 'yes', author: { name: 'A' }, answers: { x: 1 }, vector: [1], collected: 'no', row: 77 })).toEqual({ ok: true, added: 1 });
     const [post] = await posts();
     expect(post).toMatchObject({ row: 1, url: '', authorUrl: '', topic: null, favourite: false, author: '', answers: {}, collected: true });
     expect(post.at).toBeLessThan(tomorrow);
     for (const posts of [undefined, null, 'x', {}]) expect(await send(app, { type: MESSAGE.RESTORE_POSTS, posts })).toEqual({ ok: true, added: 0 });
+  });
+
+  it('that were only possible matches are no more than that, unless the person has marked them', async () => {
+    const { app, posts } = await start();
+    const possible = { ...saved, favourite: false, collected: false };
+    await restore(app, possible, { ...possible, key: 'x:2', text: 'gardens', favourite: true }, { ...possible, key: 'x:3', text: 'music', kept: true }, { ...possible, key: 'x:4', text: 'trains', collected: undefined });
+    expect((await posts()).map(({ collected }) => collected)).toEqual([false, true, true, true]);
+    await begin(app);
+    await offer(app, { ...post('robots'), key: 'x:1' });
+    expect((await posts()).find(({ key }) => key === 'x:1')).toMatchObject({ collected: true });
+  });
+
+  it('have a date, however the file writes it', async () => {
+    const { app, posts } = await start();
+    const before = Date.now();
+    const dates = [1_700_000_000_000, '1700000000000', '2023-11-14T22:13:20Z', 'some day', '', null, undefined, {}, -5, NaN];
+    await restore(app, ...dates.map((at, i) => ({ ...saved, key: `x:${i}`, text: `robots ${i}`, at })));
+    const stored = (await posts()).map(({ at }) => at);
+    expect(stored.slice(0, 3)).toEqual([1_700_000_000_000, 1_700_000_000_000, 1_700_000_000_000]);
+    expect(stored.slice(3).every((at) => Number.isInteger(at) && at >= before)).toBe(true);
   });
 });
 
