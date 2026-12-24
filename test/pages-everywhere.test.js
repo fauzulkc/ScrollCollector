@@ -1,0 +1,401 @@
+// @vitest-environment happy-dom
+/**
+ * What the page reader takes from sites nobody has described: content/sites/everywhere.js. The pages, and the posts a
+ * person finds on them, are in fixtures/pages.
+ */
+import fs from 'node:fs';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { abridged, EVERYWHERE } from './fixtures/pages/expected.js';
+
+/** Fields as sites and their editors build them. */
+const FIELDS = [
+  '<div contenteditable="true" role="textbox"><p dir="auto"><span>DRAFT of a comment that is much longer than the post above it, and that nobody else should ever see.</span></p></div>',
+  '<div contenteditable=""><p>DRAFT of a comment that is much longer than the post above it, and that nobody else should ever see.</p></div>',
+  '<form><h3>Leave a reply</h3><textarea>DRAFT of a comment that is much longer than the post above it</textarea></form>',
+  '<div role="textbox" dir="auto" lang="en"><span>DRAFT of a comment that is much longer than the post above it, and that nobody else should ever see.</span></div>'
+];
+
+/** @type {import('../content/site.js').PageSite} */
+let everywhere;
+
+/** Every page has its own copy of the reader. */
+async function startReader() {
+  vi.resetModules();
+  ({ everywhere } = await import('../content/sites/everywhere.js'));
+}
+beforeEach(startReader);
+
+/** @param {string} address @param {string} html */
+function open(address, html) {
+  window.happyDOM.setURL(address);
+  document.documentElement.innerHTML = html;
+}
+
+/** @param {string} name */
+function openFixture(name) {
+  const { file, address, posts } = EVERYWHERE.find((page) => page.file === `${name}.html`);
+  open(address, fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8'));
+  return posts;
+}
+
+/** @param {Iterable<Element>} elements @returns {Element[]} from top to bottom */
+const inOrder = (elements) => Array.from(new Set(elements)).sort((one, other) => (one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING ? 1 : -1));
+
+/** @param {Iterable<Element>} found */
+const readAll = (found) => inOrder(found).map((post) => everywhere.read(post, location)).filter((post) => post !== null);
+
+/** Reads the posts that a new part of the page brings. @param {Element} [part] */
+const postsIn = (part = document.documentElement) => readAll(everywhere.find(part));
+
+/** @param {import('../content/site.js').PostParts[]} posts */
+const shown = (posts) => posts.map(({ url, author, authorUrl, text }) => ({ url, author, authorUrl, text: abridged(text) }));
+
+describe('the posts of a page, each with its own address and author, and nothing else', () => {
+  test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s', (name) => {
+    const posts = openFixture(name);
+    const read = postsIn();
+    expect(shown(read)).toEqual(posts);
+    expect(read.map(({ key, ad }) => ({ key, ad }))).toEqual(posts.map(({ url }) => ({ key: `u:${url}`, ad: false })));
+  });
+
+  test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s: a half-written comment changes nothing', (name) => {
+    const posts = openFixture(name);
+    document.querySelectorAll('h1, h2, h3, p, li, time').forEach((part, i) => (part.closest('a') ?? part).insertAdjacentHTML('afterend', FIELDS[i % FIELDS.length]));
+    expect(shown(postsIn())).toEqual(posts);
+  });
+
+  test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s: also when they come one after the other', async (name) => {
+    const posts = openFixture(name);
+    const cards = inOrder(everywhere.find(document.documentElement));
+    const places = cards.map((card) => document.createComment(card.className));
+    cards.forEach((card, i) => card.replaceWith(places[i]));
+    await startReader();
+    everywhere.find(document.documentElement);
+    const found = cards.flatMap((card, i) => {
+      places[i].replaceWith(card);
+      return Array.from(everywhere.find(card));
+    });
+    expect(shown(readAll(found))).toEqual(posts);
+  });
+});
+
+/** Adds HTML to an element, and reads the posts it brings. @param {string} selector @param {string} html */
+function add(selector, html) {
+  const box = document.querySelector(selector);
+  const before = new Set(box.children);
+  box.insertAdjacentHTML('beforeend', html);
+  return Array.from(box.children).filter((part) => !before.has(part)).flatMap((part) => postsIn(part));
+}
+
+/** @param {{ author: string, text: string, id?: string }} reply */
+const replyOf = ({ author, text, id = '' }) => `<div class="reply" id="${id}"><a href="/u/${author}">${author}</a> <time>3 Nov</time><p>${text}</p></div>`;
+const PARAGRAPH = 'Nobody had opened the gate for years, so the first visitors were surprised by the garden behind it.';
+const TEXT = `<p>${PARAGRAPH}</p><p>${PARAGRAPH}</p>`;
+/** How pages say that they are an article. */
+const PUBLISHED = '<meta property="og:type" content="article">';
+
+describe('a page that changes', () => {
+  test('answers that come later are read, each of them once', () => {
+    open('https://board.example/t/7', `<main><h1>Gates</h1><div class="thread">${replyOf({ author: 'ada', text: 'Who has the key?' })}${replyOf({ author: 'ben', text: 'I do.' })}</div></main>`);
+    expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben']);
+    expect(add('.thread', replyOf({ author: 'cleo', text: 'Bring it on Friday.' }))).toMatchObject([{ author: 'cleo', text: 'Bring it on Friday.' }]);
+  });
+
+  test.each([
+    ['Thanks <a href="/u/ada">@ada</a>!', 'Thanks @ada!'],
+    ['Soup with <a href="/bread">rye bread</a>', 'Soup with rye bread'],
+    [`Look what I found.<blockquote>${PARAGRAPH} ${PARAGRAPH}</blockquote>What do you say?`, `Look what I found.\n\n${PARAGRAPH} ${PARAGRAPH}\n\nWhat do you say?`],
+    [`<span>${PARAGRAPH} ${PARAGRAPH}</span> <a href="/u/ada">@ada</a>`, `${PARAGRAPH} ${PARAGRAPH} @ada`]
+  ])('an answer has all of its words, also those of a link or a quotation: %s', (html, text) => {
+    open('https://board.example/t/7', `<main><h1>Gates</h1><div>${replyOf({ author: 'ada', text: 'Who has the key?' })}${replyOf({ author: 'ben', text: html })}</div></main>`);
+    expect(postsIn()).toMatchObject([{ author: 'ada', text: 'Who has the key?' }, { author: 'ben', text }]);
+  });
+
+  test('the first story of a list is a story as soon as the second one is there', () => {
+    const story = (/** @type {number} */ number) => `<li><h2><a href="/stories/${number}">The gate opens for the ${number}. time</a></h2></li>`;
+    open('https://gates.example/', `<main><ul>${story(1)}</ul></main>`);
+    expect(postsIn()).toEqual([]);
+    expect(add('ul', story(2)).map(({ url }) => url)).toEqual(['https://gates.example/stories/1', 'https://gates.example/stories/2']);
+  });
+
+  test('an article whose text comes piece by piece is one post', () => {
+    open('https://gates.example/stories/1', '<main><article><h1>The gate opens again</h1><div class="text"></div></article></main>');
+    expect(postsIn()).toEqual([]);
+    expect(add('.text', `<p>${PARAGRAPH}</p>`)).toEqual([]);
+    expect(add('.text', `<p>${PARAGRAPH}</p>`)).toMatchObject([{ url: 'https://gates.example/stories/1', text: `The gate opens again\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+  });
+
+  test('comments that come later do not change an article', () => {
+    open('https://gates.example/stories/1', `<head>${PUBLISHED}</head><main><h1>The gate opens again</h1><div><a rel="author" href="/u/noor">Noor</a> <time>2 Nov</time>${TEXT}</div><div id="below"></div></main>`);
+    const found = everywhere.find(document.documentElement);
+    expect(readAll(found)).toMatchObject([{ author: 'Noor' }]);
+    expect(add('#below', replyOf({ author: 'ada', text: PARAGRAPH }) + replyOf({ author: 'ben', text: PARAGRAPH }))).toEqual([]);
+    expect(readAll(found)).toMatchObject([{ author: 'Noor' }]);
+  });
+
+  test('an article is read again when its page has drawn it anew', () => {
+    open('https://gates.example/stories/1', `<main><article><h1>The gate opens again</h1>${TEXT}</article></main>`);
+    const article = postsIn();
+    expect(article).toHaveLength(1);
+    document.querySelector('article').replaceWith(document.querySelector('article').cloneNode(true));
+    expect(postsIn(document.querySelector('article'))).toEqual(article);
+  });
+
+  test('links that were there before a status are no posts beside it', () => {
+    const links = [1, 2].map((number) => `<li><a href="/news/${number}">Everybody talks about the open gate, part ${number}</a></li>`);
+    open('https://pond.example/@ada/1001', `<head>${PUBLISHED}</head><ul>${links.join('')}</ul><div id="app"></div>`);
+    const early = everywhere.find(document.documentElement);
+    document.querySelector('#app').innerHTML = '<div><a href="/@ada"><strong>Ada Quill</strong></a><p>The gate is open again, bring biscuits.</p><a href="/@ada/1001"><time>3 Nov</time></a></div>';
+    expect(readAll([...early, ...everywhere.find(document.querySelector('#app'))]).map(({ text }) => text)).toEqual(['The gate is open again, bring biscuits.']);
+  });
+
+  test('what stands in for a post that is out of sight is none', () => {
+    openFixture('mastodon');
+    const [first] = inOrder(everywhere.find(document.documentElement));
+    expect(everywhere.read(first, location)).toMatchObject({ author: 'Ada Quill' });
+    first.innerHTML = '<div style="opacity: 0"><span>Ada Quill</span><span>&lt;p&gt;The gate is open again, bring biscuits.&lt;/p&gt;</span></div>';
+    expect(everywhere.read(first, location)).toBeNull();
+  });
+
+  test('a site that shows its stories without loading another page', () => {
+    const list = '<main><ul><li><h2><a href="/stories/1">The gate opens again</a></h2></li><li><h2><a href="/stories/2">Who has the key?</a></h2></li></ul></main>';
+    const story = `<main><article><h1>The gate opens again</h1><p>${PARAGRAPH}</p><p>${PARAGRAPH}</p></article></main>`;
+    const show = (/** @type {string} */ path, /** @type {string} */ html) => {
+      window.happyDOM.setURL(`https://gates.example${path}`);
+      document.body.innerHTML = html;
+      return postsIn(document.querySelector('main')).map(({ url, text }) => `${new URL(url).pathname} ${text.split('\n')[0]}`);
+    };
+    open('https://gates.example/', '<head><link rel="canonical" href="https://gates.example/"></head>');
+    expect(show('/', list)).toEqual(['/stories/1 The gate opens again', '/stories/2 Who has the key?']);
+    expect(show('/stories/1', story)).toEqual(['/stories/1 The gate opens again']);
+    expect(show('/', list)).toEqual(['/stories/1 The gate opens again', '/stories/2 Who has the key?']);
+  });
+});
+
+/** The posts of a list of two. @param {(number: number) => string} cardOf */
+function listOf(cardOf) {
+  open('https://gates.example/', `<main><ul>${cardOf(1)}${cardOf(2)}</ul></main>`);
+  return postsIn();
+}
+const SUMMARY = 'Nobody had believed that it would ever move again.';
+
+describe('the headline and the author of a story', () => {
+  test.each([
+    ['above its summary', (/** @type {string} */ link) => `<h3>${link}</h3><p>${SUMMARY}</p>`, '\n\n'],
+    ['in the line above it', (/** @type {string} */ link) => `${link}<br>${SUMMARY}`, '\n\n'],
+    ['in bold, at the beginning of its line', (/** @type {string} */ link) => `<p><b>${link}</b> ${SUMMARY}</p>`, ' ']
+  ])('the headline stands %s', (_, cardOf, between) => {
+    const posts = listOf((number) => `<li>${cardOf(`<a href="/stories/${number}">The gate opens for the ${number}. time</a>`)}</li>`);
+    expect(posts.map(({ text }) => text)).toEqual([1, 2].map((number) => `The gate opens for the ${number}. time${between}${SUMMARY}`));
+  });
+
+  test.each([
+    ['a link in a heading', (/** @type {number} */ number) => `<h2><a href="/stories/${number}">The gate opens for the ${number}. time</a></h2>`],
+    ['a heading in a link', (/** @type {number} */ number) => `<a href="/stories/${number}"><h2>The gate opens for the ${number}. time</h2></a>`]
+  ])('without a box around each story its summary ends where something else begins: %s', (_, headlineOf) => {
+    const [first, second] = [1, 2].map((number) => `${headlineOf(number)}<p>${SUMMARY}</p>`);
+    open('https://gates.example/', `<main>${first}<form><p>${PARAGRAPH}</p></form><div class="newsletter-signup"><p>${PARAGRAPH}</p></div>${second}<hr><p>${PARAGRAPH}</p></main>`);
+    expect(postsIn().map(({ text }) => text)).toEqual([1, 2].map((number) => `The gate opens for the ${number}. time\n\n${SUMMARY}`));
+  });
+
+  test('a story may have headings in its text', () => {
+    const [post] = listOf((number) => `<li><article><header><h1><a href="/stories/${number}">The gate opens for the ${number}. time</a></h1></header><div><h1>Rules</h1><p>${SUMMARY}</p></div><a href="/user/ada">ada</a> <time>2d</time></article></li>`);
+    expect(post).toMatchObject({ author: 'ada', text: `The gate opens for the 1. time\n\n${SUMMARY}` });
+  });
+
+  test.each([
+    ['one within a sentence', (/** @type {number} */ number) => `<li>The committee has <a href="/stories/${number}">agreed on a word for the handle</a> and on the date of its next meeting in the spring.</li>`],
+    ['one that is only an address', (/** @type {number} */ number) => `<li><a href="/stories/${number}">https://gates.example/stories/${number}/and-how-it-began</a></li>`],
+    ['"Read the full story"', (/** @type {number} */ number) => `<li><a href="/stories/${number}">Read the full story of the gate</a></li>`],
+    ['one that a heading only mentions', (/** @type {number} */ number) => `<li><h3>What people say about their <a href="/topics/gates-${number}">gates</a></h3></li>`],
+    ['one to all posts with a tag', (/** @type {number} */ number) => `<li><h3>Gates</h3><a href="/tagged/opens%20again%20${number}">#the gate opens again part ${number}</a></li>`],
+    ['the long name of an author', (/** @type {number} */ number) => `<li><h3>Gates</h3><a rel="author" href="/gates-${number}">the gate opens again part ${number}</a></li>`],
+    ['one to a board of a forum', (/** @type {number} */ number) => `<li><h3><a href="/forums/gates-and-fences.${number}/">Everything about gates and fences</a></h3></li>`],
+    ['one to a category', (/** @type {number} */ number) => `<li><h3><a href="/c/gates/${number}">Everything about gates and fences</a></h3></li>`],
+    ['one to a day', (/** @type {number} */ number) => `<li><h3><a href="/2026/11/0${number}/">All stories of this day in autumn</a></h3></li>`]
+  ])('%s is no headline', (_, cardOf) => {
+    expect(listOf(cardOf)).toEqual([]);
+  });
+
+  test.each([
+    ['<p>By Ada Quill</p>', 'Ada Quill'],
+    ['<p>By Ada Quill and Ben Thistle, 3 November</p>', 'Ada Quill'],
+    ['<p>posted 12 hours ago by Ada Quill</p>', 'Ada Quill'],
+    ['<p>[Gates] Posted Nov 3, 2026 17:30 UTC (Tue) by Ada Quill</p>', 'Ada Quill'],
+    ['<p><em class="byline">By </em><span class="byline">Ada Quill</span></p>', 'Ada Quill'],
+    ['<a href="/people/ada"><img src="/ada.png" alt="Ada Quill\'s avatar"></a>', 'Ada Quill'],
+    ['<a href="/people/ada"><img src="/ada.png" alt="Author\'s avatar"></a>', ''],
+    ['<a href="/user/ada" title="ada"><span class="avatar" title="ada">A</span></a>', 'ada'],
+    ['<a href="/u/ada"><span class="Avatar">A</span></a> <span class="username">ada</span>', 'ada'],
+    ['<a href="/u/ada"><img src="/ada.png"></a> <a href="/u/ada" style="display: none">Ada Quill</a>', 'Ada Quill'],
+    ['<a href="/u/ada">Ada - a ghost in her own garden</a>', 'Ada - a ghost in her own garden'],
+    ['<a href="/~gates">~gates</a> <a href="/user/ada">ada</a>', 'ada'],
+    ['<a href="https://far.example/@ada">@ada</a>', ''],
+    ['<p>By the end of the year it will be open every day.</p>', ''],
+    ['<span class="authority">Town of Gates</span>', '']
+  ])('%s: "%s"', (html, author) => {
+    expect(listOf((number) => `<li><h3><a href="/stories/${number}">The gate opens for the ${number}. time</a></h3>${html}</li>`).map((post) => post.author)).toEqual([author, author]);
+  });
+});
+
+describe('the author of an article', () => {
+  const byline = '<p>By <a href="/u/ada">Ada Quill</a></p>';
+  const facts = (/** @type {object} */ author) => JSON.stringify({ '@graph': [{ '@type': 'WebSite' }, { '@type': ['NewsArticle'], author }] });
+
+  test.each([
+    ['the one a page tells search engines, if it shows this name', facts([{ '@type': 'Person', name: 'Ada Quill', url: 'https://gates.example/u/ada' }]), '<a class="byline" href="/follow">Follow this story</a><p>Ada Quill</p>'],
+    ['the one above the text, if the page tells them a name that nobody can see', facts({ '@type': 'Person', name: 'admin' }), byline],
+    ['the one above the text, if the page tells them only who prints it', facts({ '@type': 'Organization', name: 'Gate News' }), `${byline}<p>Gate News</p>`],
+    ['the one above the text, if the page tells them the same name without an address', facts({ '@type': 'Person', name: 'Ada Quill' }), byline],
+    ['the one above the text, if what it tells them is broken', '{"@type": "NewsArticle", "author": }', byline]
+  ])('%s', (_, told, above) => {
+    open('https://gates.example/stories/1', `<head><script type="application/ld+json">${told}</script></head><main><article><h1>The gate opens again</h1>${above}${TEXT}</article></main>`);
+    expect(postsIn()).toMatchObject([{ author: 'Ada Quill', authorUrl: 'https://gates.example/u/ada' }]);
+  });
+
+  test('not the first words of a text that begins with "By"', () => {
+    const beginning = 'By 1950 the gate had been closed for so long that even the oldest people of the town could not say who had the key, or whether there was one.';
+    open('https://gates.example/stories/1', `<main><article><h1>The gate opens again</h1><p>${beginning}</p>${TEXT}</article></main>`);
+    expect(postsIn()).toMatchObject([{ author: '', text: `The gate opens again\n\n${beginning}\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+  });
+});
+
+describe('the address of a post', () => {
+  const article = `<main><article><h1>The gate opens again</h1>${TEXT}</article></main>`;
+  const canonical = (/** @type {string} */ address) => `<head><link rel="canonical" href="${address}"></head>${article}`;
+
+  test('an article has the address its page gives itself', () => {
+    open('https://gates.example/stories/1/print?session=8', canonical('https://gates.example/stories/1'));
+    expect(postsIn()).toMatchObject([{ url: 'https://gates.example/stories/1' }]);
+  });
+
+  test.each([
+    ['the front page of the site', 'https://gates.example/'],
+    ['another site', 'https://copied-from.example/stories/1']
+  ])('but not when that is %s', (_, address) => {
+    open('https://gates.example/stories/1', canonical(address));
+    expect(postsIn()).toMatchObject([{ url: 'https://gates.example/stories/1' }]);
+  });
+
+  test('nor when it was left over by the page before', () => {
+    open('https://gates.example/stories/1', canonical('https://gates.example/stories/1'));
+    postsIn();
+    window.happyDOM.setURL('https://gates.example/stories/2');
+    document.body.innerHTML = article.replace('again', 'for the second time');
+    expect(postsIn(document.querySelector('main'))).toMatchObject([{ url: 'https://gates.example/stories/2' }]);
+  });
+
+  test('a link to another site has the address of its discussion here, when there is one', () => {
+    const link = (/** @type {string} */ words, /** @type {string} */ more) => `<li><a class="title" href="https://far.example/${words.length}">${words}</a> ${more}</li>`;
+    open('https://links.example/', `<main><ol>${link('Whales sing in another key this year', '<a href="/posts/51">12 comments</a>')}${link('A lighthouse is for sale again', '')}</ol></main>`);
+    expect(postsIn().map(({ url }) => url)).toEqual(['https://links.example/posts/51', 'https://far.example/30']);
+  });
+
+  test('an answer without a page of its own is at its place in the thread', () => {
+    open('https://board.example/t/7', `<main><div>${replyOf({ author: 'ada', text: 'Who has the key?', id: 'post-1' })}${replyOf({ author: 'ben', text: 'I do.', id: 'post-2' })}</div></main>`);
+    expect(postsIn().map(({ url }) => url)).toEqual(['https://board.example/t/7#post-1', 'https://board.example/t/7#post-2']);
+  });
+
+  test('an answer does not have the address of a post on another site that it quotes', () => {
+    const quote = '<blockquote>The hinge was my idea. <a href="https://far.example/status/9" title="2 Nov 2026, 10:00">2 Nov</a></blockquote>';
+    open('https://board.example/t/7', `<main><div>${replyOf({ author: 'ada', text: 'Who has the key?', id: 'post-1' })}${replyOf({ author: 'ben', text: quote, id: 'post-2' })}</div></main>`);
+    expect(postsIn().map(({ url }) => url)).toEqual(['https://board.example/t/7#post-1', 'https://board.example/t/7#post-2']);
+  });
+
+  test('links that lead nowhere do not keep the others from being read', () => {
+    const broken = '<a href="http://">x</a> <a href="javascript:void(0)">x</a> <a class="author" href="https://%">Ada</a>';
+    open('https://gates.example/', `<main><ul><li><h2><a href="/stories/1">The gate opens again</a></h2>${broken}</li><li>${broken}<h2><a href="/stories/2">Who has the key?</a></h2></li></ul></main>`);
+    expect(postsIn()).toMatchObject([{ url: 'https://gates.example/stories/1', author: 'Ada' }, { url: 'https://gates.example/stories/2', author: 'Ada' }]);
+  });
+});
+
+describe('what is on a page beside its posts', () => {
+  const byline = '<div class="author-line">By <span class="byline"><a rel="author" href="/u/noor">Noor</a></span>, <time>2 Nov</time></div>';
+
+  test.each([
+    ['its head says so', PUBLISHED, 'div'],
+    ['it is an article element', '', 'article'],
+    ['it names its author', '', 'div']
+  ])('comments below an article are neither posts nor part of it, if %s', (_, head, tag) => {
+    const comments = `<section class="comments"><h2>2 comments</h2>${replyOf({ author: 'ada', text: PARAGRAPH })}${replyOf({ author: 'ben', text: PARAGRAPH })}</section>`;
+    open('https://gates.example/stories/1', `<head>${head}</head><main><h1>The gate opens again</h1><${tag}>${byline}${TEXT}</${tag}>${comments}</main>`);
+    expect(postsIn()).toMatchObject([{ author: 'Noor', text: `The gate opens again\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+    expect(add('.comments', replyOf({ author: 'cleo', text: PARAGRAPH }))).toEqual([]);
+  });
+
+  test('a short article stays one, however many other stories stand below it', () => {
+    const links = [1, 2, 3, 4, 5, 6].map((number) => `<li><h3><a href="/stories/${number}0">Something else about gates, part ${number}</a></h3></li>`);
+    open('https://gates.example/stories/1', `<main><article><h1>The gate opens again</h1>${TEXT}</article><ul>${links.join('')}</ul></main>`);
+    expect(postsIn()).toMatchObject([{ url: 'https://gates.example/stories/1' }]);
+  });
+
+  test('an article about many things is one post, although each of them has a link', () => {
+    const lamps = [1, 2, 3, 4].map((number) => `<h2><a href="https://lamps.example/${number}">The lamp that nobody can switch off, part ${number}</a></h2>${TEXT}`);
+    open('https://gates.example/stories/1', `<head>${PUBLISHED}</head><main><h1>Four lamps for a dark garden</h1>${lamps.join('')}</main>`);
+    const [article, ...others] = postsIn();
+    expect(others).toEqual([]);
+    expect(article.text.split('part').length).toBe(5);
+  });
+
+  test('a post with a heading of its own is one of several, and no article', () => {
+    const post = (/** @type {string} */ name, /** @type {string} */ text) => `<div><article><header><a rel="author" href="/${name}">${name}</a><div>•</div><time>2d</time></header>${text}</article></div>`;
+    open('https://pond.example/explore', `<main><div>${post('ada', '<h1>THE GATE IS OPEN!</h1><p>Bring biscuits.</p>')}${post('ben', `<p>${PARAGRAPH}</p>`)}${post('cleo', '<h1>Who has the key?</h1><p>Nobody knows.</p>')}</div></main>`);
+    expect(postsIn().map(({ author, text }) => `${author}: ${text}`)).toEqual(['ada: THE GATE IS OPEN!\n\nBring biscuits.', `ben: ${PARAGRAPH}`, 'cleo: Who has the key?\n\nNobody knows.']);
+  });
+
+  test('a picture that somebody has posted without words is no post', () => {
+    open('https://pond.example/@ada/1002', `<head>${PUBLISHED}</head><div><a href="/@ada">Ada Quill</a> <img src="/gate.jpg"> <a href="/@ada/1002"><time>3 Nov</time></a></div><div class="comments">Nobody has said anything about this picture yet.</div><div>About us</div>`);
+    expect(postsIn()).toEqual([]);
+  });
+
+  test('a closed box to sign in does not make an article a private page', () => {
+    open('https://gates.example/stories/1', `<div style="display: none"><form><input type="password"></form></div><main><article><h1>The gate opens again</h1>${TEXT}</article></main>`);
+    expect(postsIn()).toHaveLength(1);
+  });
+
+  test.each(['related-posts', 'recommended', 'most-read', 'sidebar', 'newsletter-signup', 'cookie-notice'])('a box called "%s" holds no posts', (name) => {
+    openFixture('headlines');
+    const before = postsIn();
+    const links = [1, 2, 3].map((number) => `<li><h3><a href="/elsewhere/${number}">Something else that you may like, part ${number}</a></h3></li>`);
+    expect(add('body', `<div class="${name}"><ul>${links.join('')}</ul></div>`)).toEqual([]);
+    expect(postsIn()).toEqual(before);
+  });
+
+  test.each(['Sponsor Posts', 'Sponsored by a maker of gates', 'Our sponsors', 'Advertisement'])('a box below the heading "%s" holds no posts', (heading) => {
+    openFixture('headlines');
+    const before = postsIn();
+    const links = [1, 2, 3].map((number) => `<div><cite>A maker of gates:</cite><h3><a href="/r/${number}">Something that you may like to buy, part ${number}</a></h3></div>`);
+    expect(add('body', `<div><h2>${heading}</h2>${links.join('')}</div>`)).toEqual([]);
+    expect(postsIn()).toEqual(before);
+  });
+
+  test('a plain list of links below a discussion', () => {
+    const posts = openFixture('forum-topic');
+    const links = [1, 2, 3].map((number) => `<li><a href="/t/other-gates/${number}">Something else that you may like, part ${number}</a></li>`);
+    document.querySelector('#main-outlet').insertAdjacentHTML('beforeend', `<ul>${links.join('')}</ul>`);
+    expect(shown(postsIn())).toEqual(posts);
+  });
+
+  test('a list of papers is no article, whatever the page calls itself', () => {
+    const paper = (/** @type {number} */ number) => `<dt><a href="/abs/2611.0${number}">papers:2611.0${number}</a></dt><dd><div>On the hinges of gates, part ${number}</div><div class="authors"><a href="/search?author=quill">Ada Quill</a></div><p>${PARAGRAPH}</p></dd>`;
+    const list = `<main><h1>Gates and fences</h1><dl>${[1, 2, 3, 4].map(paper).join('')}</dl></main>`;
+    open('https://papers.example/list/gates/recent', list);
+    expect(postsIn()).toEqual([]);
+    open('https://papers.example/', `<head><meta property="og:type" content="article"></head><body>${list}</body>`);
+    expect(postsIn()).toEqual([]);
+  });
+
+  test.each(['/account/privacy', '/en/settings', '/@ada', '/tags/bread'])('what stands at %s is no article, however long it is', (path) => {
+    const text = `<main><h1>Bread in a cold kitchen</h1>${`<p>${PARAGRAPH}</p>`.repeat(20)}</main>`;
+    open(`https://gates.example${path}`, text);
+    expect(postsIn()).toEqual([]);
+    open('https://gates.example/bread', text);
+    expect(postsIn()).toHaveLength(1);
+  });
+
+  test('an ad between the stories is marked as one, wherever it says so', () => {
+    const story = (/** @type {number} */ number, above = '', below = '') => `<li>${above}<h2><a href="/stories/${number}">The gate opens for the ${number}. time</a></h2>${below}</li>`;
+    open('https://gates.example/', `<main><ul>${story(1)}${story(2, '<span>Sponsored</span>')}${story(3, '', '<a class="ad-label" href="/ads">Paid content</a>')}</ul></main>`);
+    expect(postsIn().map(({ ad }) => ad)).toEqual([false, true, true]);
+  });
+});

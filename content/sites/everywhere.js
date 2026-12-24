@@ -1,0 +1,846 @@
+/**
+ * Every other site. Nobody has described its pages, so a post is recognised by what pages have in common everywhere:
+ *
+ *  - a story: a headline that leads somewhere, with everything around it that belongs to no other headline;
+ *  - a reply: words with their author and a date or number of their own, one of several;
+ *  - an article: one title, and most of the words of the page in one place.
+ *
+ * On the page of an article the lists of other stories are not read, nor are the comments below it.
+ */
+import { cleanUrl, identityOfPage, identityOfText } from '../../lib/identity.js';
+import { isWithin, normalizeHost } from '../../lib/sites.js';
+import { foldText, shorten } from '../../lib/text.js';
+import { NOT_TEXT, TYPED, isInLine, isShown, textOf } from '../text.js';
+
+/** @typedef {import('../site.js').PostParts} PostParts */
+/** @typedef {Pick<PostParts, 'author'|'authorUrl'>} Author */
+/** @typedef {{ element: Element, address: string, isMarked: boolean }} Title   isMarked: the page says that it is a title */
+/**
+ * @typedef {object} Article
+ * @property {Element} element
+ * @property {Element|null} title   null: a status that somebody has posted. Its replies are posts, those to an article are not
+ * @property {Element} body
+ * @property {boolean} isCertain    the page says so itself, nothing that comes later changes it
+ */
+
+const HEADING = ':is(h1, h2, h3, h4, h5, h6, [role="heading"])';
+const MARKED_TITLE = 'a:is([class*="title" i], [class*="headline" i], [slot="title"], [data-testid*="title" i]), :is([class*="title" i], [class*="headline" i]) > a';
+/** The text of a link that is only an address. */
+const ADDRESS = /^\s*(?:https?:\/\/|www\.)\S+\s*$/i;
+const READ_MORE = /^\W*(?:(?:read (?:more|on|the|full)|continue reading|full (?:story|article)|more (?:about|on|info|details))\b|more\W*$)/i;
+const COMMENTS = /\b(?:comments?|discuss(?:ion)?|replies|responses)\b/i;
+
+const ARTICLE_AUTHOR = '[rel~="author"], [itemprop~="author"], [class*="author" i]:not([class*="authority" i]), [class*="byline" i]';
+const MARKED_AUTHOR = `${ARTICLE_AUTHOR}, [class*="username" i], .fn`;
+const AUTHOR = `${MARKED_AUTHOR}, a:is([href*="/@"], [href*="/~"], [href*="/u/"], [href*="/user/"], [href*="/users/"], [href*="/member"], [href*="/profile"], [href*="/people/"], [href*="/author"], [href*="/by/"], [href*="/contributor"])`;
+/** The page of a person. */
+const PROFILE = /^\/(?:[@~][^/]+|(?:u|users?|members?|profiles?|people|authors?|by|contributors?)\/[^/]+(?:\/[^/]+)?)\/?$/i;
+/** What some pages show where a name should be. */
+const NO_NAME = /^(?:the )?(?:author|user|member|profile)s?$/i;
+const PORTRAIT = 'img:is([src*="avatar" i], [class*="avatar" i], [alt*="avatar" i]), [class~="avatar" i]';
+/** What stands before the name in "By Ada Quill" and "[Gates] Posted 12 hours ago by Ada Quill". */
+const BYLINE = /^(?:\[[^\]]+\] )?(?:(?:written|posted|published|submitted|authored|words|story|text)(?: (?=.{0,30}\d).{1,40}?)? )?by:? /i;
+const BOOKMARK = 'a[rel~="bookmark"]';
+/** The names and signs of a link that leads to the place where it stands. */
+const PERMALINK = /\bperma(?:nent )?link\b/i;
+const SIGN = /^\s*[#¶§★∞]\s*$/;
+/** When something was written; a permanent link stands for it. */
+const MOMENT = `time, relative-time, [itemprop^="date"], [class~="date"], [class*="timestamp" i], [class*="relativetime" i], [class*="relative-date" i], ${BOOKMARK}`;
+/** What else a permanent link shows: the number of a reply, or its age, with the date and the time in its label. */
+const NUMBER = /^\s*#\d+\s*$/;
+const FULL_DATE = /^(?=.*\b20\d\d\b)(?=.*\b\d{1,2}[:.]\d\d\b).{10,60}$/;
+const AGE = /^\W*\d+ ?(?:s|m|h|d|w|y|min|mo|yr)$/i;
+/** What stands between a name and a date. */
+const SEPARATOR = /^[•·|–—]$/;
+
+/** What stands around the posts of a page, and what sites call it. */
+const LANDMARK = 'nav, aside:not(:has(h1)), dialog, [role="navigation"], [role="complementary"], [role="contentinfo"], [role="banner"], [role="search"], [role="dialog"], #secondary';
+const SURROUNDING = nameTest('ads?|advert\\w*|billboard|sponsor\\w*|banner|newsletter\\w*|subscribe|cookies?|consent|(?<!(?:has|with|no)-)sidebar|breadcrumbs?|pagination|sharing|social-\\w+|menu|nav|navbar|navigation|toolbar|modal|tooltip|(?:log|sign)-?(?:in|up)|site-footer|related|recommend\\w*|most-(?:read|popular|viewed|watched)');
+/** Parts of a post that say something about it or its author. */
+const ABOUT = nameTest('byline|avatar|signature|(?:author|user|post)-?(?:bio|box|card|info|details|profile)');
+const COMMENT_BOX = nameTest('comments?|replies');
+const ADVERTISEMENT = /^(?:ads?|advertisement|advertorial|(?:our )?sponsor(?:s|ed)?(?: (?:by|posts?|content)\b.*)?|promoted|paid (?:post|content|partnership)|partner content)$/i;
+const IN_LINE = 'b, em, i, small, span, strong';
+/** A post never reaches beyond these. */
+const LIST = 'html, body, main, ul, ol, dl, table, tbody, [role="main"], [role="feed"], [role="list"]';
+/** Pages of a site that are no story. */
+const OTHER_PAGES = [
+  /^\/?$/,
+  PROFILE,
+  // pages for one person alone
+  /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:(?:log|sign)-?(?:in|up|out)|register|join|(?:my-?)?accounts?|settings|preferences|dashboard|inbox|checkout|cart|basket|orders|billing|subscribe|newsletters?|donate|search)(?:\/|$)/i,
+  // lists: of a topic, of a board, of a day
+  /^\/categor(?:y|ies)\//i,
+  /\/(?:(?:hash)?tag(?:s|ged)?|categor(?:y|ies)|feeds?)\/[^/]+\/?$/i,
+  /^\/c\/.+\/\d+\/?$|\/forums\/[^/]+\.\d+\/?$|\/(?:viewforum|forumdisplay)\.php$/i,
+  /\/20\d\d(?:\/\w{1,3}){0,2}\/?$/
+];
+
+/** Characters of running text that make an article: when something else says that it is one, and when nothing does. */
+const SHORT_ARTICLE = 120;
+const LONG_ARTICLE = 1500;
+/** Shorter pieces of text are labels. */
+const LABEL = 20;
+/** Fewer words than these are no headline of their own, and no sentence. */
+const HEADLINE = 4;
+const SENTENCE = 6;
+/** Pieces of a line that are looked at, on each side of a link. */
+const LONGEST_LINE = 20;
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+/** What was found on the page; rest: the text of the story before it. @type {WeakMap<Element, 'story'|'rest'|'reply'|'article'>} */
+const kinds = new WeakMap();
+/** Headlines and dates without another post beside them so far. The next one shows that they are several, and where each of them ends. */
+const lonelyTitles = /** @type {Set<Element>} */ (new Set());
+const lonelyDates = /** @type {Set<Element>} */ (new Set());
+/** The article of the page at an address. Until there is one: how much text of no post was seen, and how much is worth a look. */
+let page = pageAt('');
+/** The address a page gives itself, and where it was seen first: sites that change pages in place leave an old one behind. */
+let canonical = { address: '', seenAt: '' };
+/** Answers about the page as it is now. Every look at it starts without them. */
+let look = newLook();
+
+/** @type {import('../site.js').PageSite} */
+export const everywhere = {
+  hosts: [],
+  posts: '',
+
+  find(part) {
+    look = newLook();
+    if (page.address !== location.href || page.article?.element.isConnected === false) page = pageAt(location.href);
+    if (page.article?.isCertain) return [];
+    const posts = postsIn(part);
+    if (page.article) {
+      const { body, title } = page.article;
+      if (!posts.some((card) => card.contains(body))) return title ? [] : posts;
+      // It is the first post of a discussion.
+      page.article = null;
+    }
+    // The words of a post, or beside the posts, are not those of an article.
+    if (isOutside(part) && !postAround(part)) page.text += weigh(part, isNotOwn).get(part) ?? 0;
+    if (page.text < page.enough) return posts;
+    // The whole page is looked at, so a page that keeps adding text is asked less and less often.
+    page.text = 0;
+    page.enough *= 2;
+    // An article is what belongs to no post of the page, so all of them have to be known.
+    const all = part.contains(document.body) ? posts : postsIn(document.body);
+    page.article = articleIn(document.body);
+    if (!page.article) return all;
+    const { element, title } = page.article;
+    kinds.set(element, 'article');
+    return title ? [element] : [element, ...all.filter((card) => kinds.get(card) === 'reply')];
+  },
+
+  read(post) {
+    look = newLook();
+    const kind = kinds.get(post);
+    if (kind === 'article') return post === page.article?.element ? readArticle(post) : null;
+    if (!kind || (page.article && (page.article.title || kind === 'story'))) return null;
+    const title = kind === 'story' ? titleOf(post) : null;
+    return title ? readStory(post, title) : readReply(post);
+  }
+};
+
+/** @param {string} address */
+function pageAt(address) {
+  return { address, article: /** @type {Article|null} */ (null), hasReplies: false, text: 0, enough: LABEL };
+}
+
+function newLook() {
+  return {
+    address: addressOfPage(),
+    titles: /** @type {Map<Element, Title|null>} */ (new Map()),
+    signed: /** @type {Map<Element, boolean>} */ (new Map()),
+    outside: /** @type {Map<Element, boolean>} */ (new Map()),
+    typed: /** @type {Map<Element, boolean>} */ (new Map())
+  };
+}
+
+/** @template Answer @param {Map<Element, Answer>} answers @param {Element} element @param {(element: Element) => Answer} find @returns {Answer} */
+function remembered(answers, element, find) {
+  const known = answers.get(element);
+  if (known !== undefined) return known;
+  const answer = find(element);
+  answers.set(element, answer);
+  return answer;
+}
+
+/** The stories and the replies of a part. Beside an article there are no stories. @param {Element} part @returns {Element[]} */
+function postsIn(part) {
+  const { stories, links } = page.article ? { stories: [], links: [] } : storiesIn(part);
+  const replies = repliesIn(part);
+  // Beside posts with an author and a date, a plain list of links leads elsewhere.
+  page.hasReplies ||= replies.size > 0;
+  if (page.hasReplies) return [...stories, ...replies];
+  links.forEach(noteStory);
+  return [...stories, ...links];
+}
+
+// ---------------------------------------------------------------- stories
+
+/** @param {Element} part @returns {{ stories: Set<Element>, links: Element[] }} links: stories of a page that has nothing better */
+function storiesIn(part) {
+  const titles = titlesIn(part);
+  if (titles.length > 0) titles.push(...lonelyTitlesBeside(part));
+  const marked = titles.filter((title) => title.isMarked);
+  /** @type {Set<Element>} */
+  const found = new Set();
+  /** @type {Element[]} */
+  const links = [];
+  for (const title of marked) {
+    const { card, hasNeighbour } = cardAround(title.element, title);
+    if (!hasNeighbour) lonelyTitles.add(title.element);
+    // One headline alone is a link to something else.
+    if (hasNeighbour || marked.length > 1 || isSigned(card)) found.add(card);
+  }
+  found.forEach(noteStory);
+  // What a page marks as titles says more about its cards than other links do.
+  for (const title of titles.filter((title) => !title.isMarked)) {
+    if (postAround(title.element)) continue;
+    const { card, hasNeighbour } = cardAround(title.element, title);
+    if (!hasNeighbour) lonelyTitles.add(title.element);
+    if (isSigned(card)) {
+      noteStory(card);
+      found.add(card);
+    } else if (hasNeighbour) links.push(card);
+  }
+  return { stories: found, links };
+}
+
+/** The lonely headlines outside of a part, to be looked at again. @param {Element} part @returns {Title[]} */
+function lonelyTitlesBeside(part) {
+  const lonely = [...lonelyTitles];
+  lonelyTitles.clear();
+  for (const title of lonely) {
+    const known = postAround(title);
+    if (known) kinds.delete(known);
+  }
+  return lonely.filter((title) => !part.contains(title)).flatMap(titlesIn);
+}
+
+/** @param {Element} card */
+function noteStory(card) {
+  kinds.set(card, 'story');
+  for (const part of restOf(card, titleOf(card)?.address)) kinds.set(part, 'rest');
+}
+
+/**
+ * What follows a headline up to the next one, on a page where nothing holds a story together.
+ * @param {Element} card
+ * @param {string} [address]   of the story
+ */
+function restOf(card, address) {
+  /** @type {Element[]} */
+  const rest = [];
+  if (!card.matches(`${HEADING}, dt, a:has(${HEADING})`)) return rest;
+  for (let part = card.nextElementSibling; part; part = part.nextElementSibling) {
+    if (within(part, `${HEADING}, dt, hr`).some(isOutside) || isAround(part) || titlesIn(part).some((title) => title.address !== address)) break;
+    if (!part.matches(NOT_TEXT)) rest.push(part);
+  }
+  return rest;
+}
+
+/** @param {Element} part @returns {Title[]} */
+function titlesIn(part) {
+  return within(part, `${HEADING}, a[href]`).map((element) => remembered(look.titles, element, titleAt)).filter((title) => title !== null);
+}
+
+/** @param {Element} element a heading or a link @returns {Title|null} */
+function titleAt(element) {
+  if (!isOutside(element)) return null;
+  const isHeading = element.matches(HEADING);
+  if (!isHeading && (element.closest(HEADING) || element.querySelector(HEADING))) return null;
+  const isMarked = isHeading || element.matches(MARKED_TITLE);
+  if (!isMarked && !(saysWhatItIs(element) && standsAlone(element, 1))) return null;
+  const address = cleanUrl((isHeading ? linkOf(element) : /** @type {HTMLAnchorElement} */ (element))?.href ?? '');
+  return isStoryAddress(address) ? { element, address, isMarked } : null;
+}
+
+/** Whether the text of a link is more than a name, a date, an address or "Read the full article". @param {Element} link */
+function saysWhatItIs(link) {
+  const isSomethingElse = link.matches(MARKED_AUTHOR) || ADDRESS.test(link.textContent) || READ_MORE.test(link.textContent);
+  return !isSomethingElse && hasWords(textOf(link, { without: MOMENT }), HEADLINE);
+}
+
+/** The link of a heading: around it, in it, laid over its card, or "Read more" below it. @param {Element} heading @returns {HTMLAnchorElement|null} */
+function linkOf(heading) {
+  const title = foldText(heading.textContent);
+  const isMost = (/** @type {string} */ text) => foldText(text).length > title.length / 2;
+  const own = /** @type {HTMLAnchorElement|null} */ (heading.closest('a[href]')) ?? linksOf(heading).find((link) => isMost(link.textContent));
+  if (own) return own;
+  const below = restOf(heading).flatMap((part) => linksOf(part)).find((link) => READ_MORE.test(link.textContent));
+  if (below) return below;
+  const labelOf = (/** @type {Element} */ link) => link.getAttribute('aria-label') ?? '';
+  for (let card = heading.parentElement; card && !card.matches(LIST); card = card.parentElement) {
+    const overlay = linksOf(card, '[aria-label]').find((link) => isMost(labelOf(link)) && title.includes(foldText(labelOf(link))));
+    if (overlay) return overlay;
+  }
+  return null;
+}
+
+/**
+ * Whether a link has a line for itself. One in the middle of a sentence is no headline and no signature.
+ * @param {Element} link
+ * @param {number} tooMany   words before it; "posted by" may stand before a name
+ */
+function standsAlone(link, tooMany) {
+  // Some sites put a link into several boxes of its own.
+  let piece = link;
+  for (let around = link.parentElement; around?.textContent === link.textContent; around = around.parentElement) if (isInLine(around)) piece = around;
+  // A bold one may be followed by a summary.
+  return !hasWordsBeside(piece, 'previousSibling', tooMany) && (piece.closest('b, strong') !== null || !hasWordsBeside(piece, 'nextSibling', 8));
+}
+
+/** Whether that many words stand on one side of a piece in its line. Other links do not count. @param {Element} piece @param {'previousSibling'|'nextSibling'} side @param {number} count */
+function hasWordsBeside(piece, side, count) {
+  let text = '';
+  let place = /** @type {Node} */ (piece);
+  for (let steps = 0; steps < LONGEST_LINE; steps++) {
+    while (!place[side]) {
+      if (!place.parentElement || !isInLine(place.parentElement)) return false;
+      place = place.parentElement;
+    }
+    place = /** @type {Node} */ (place[side]);
+    if (place instanceof Element && (place.tagName === 'BR' || !isInLine(place))) return false;
+    if (place instanceof Text) text += ` ${place.data}`;
+    else if (place instanceof Element && place.tagName !== 'A') text += ` ${textOf(place)}`;
+    if (hasWords(text, count)) return true;
+  }
+  return false;
+}
+
+/** @param {string} address */
+function isStoryAddress(address) {
+  if (!address || address === cleanUrl(location.href) || address === look.address) return false;
+  return !isOnThisSite(address) || !isOtherPage(address);
+}
+
+/** @param {string} address of this site */
+function isOtherPage(address) {
+  const { pathname } = new URL(address);
+  return OTHER_PAGES.some((pattern) => pattern.test(pathname));
+}
+
+/** The headline of a card. A link that follows an author is what this person wrote. @param {Element} card */
+function titleOf(card) {
+  const titles = titlesIn(card).filter(({ element }) => belongsTo(element, card));
+  const author = card.querySelector(AUTHOR);
+  return titles.find((title) => title.isMarked) ?? titles.find(({ element }) => !author || isBefore(element, author)) ?? null;
+}
+
+/** @param {Element} card @param {Title} title @returns {PostParts|null} */
+function readStory(card, { element, address, isMarked }) {
+  const lines = textOf(element).split('\n').filter(Boolean);
+  // A word above the headline says what it is about.
+  const separator = hasWords(lines[0] ?? '', HEADLINE) ? ' ' : ': ';
+  const headline = isMarked ? lines.join(separator) : lines.find((line) => hasWords(line, HEADLINE)) ?? '';
+  // What stands above a headline is a label, or a note about the story.
+  const isLeftOut = (/** @type {Element} */ part) => isNotOwn(part) || (isMarked && (part === element || (isBefore(part, element) && !part.contains(element))));
+  const parts = [card, ...restOf(card, address)];
+  const summary = parts.flatMap((part) => (part === element ? [] : linesOf(part, address, isLeftOut))).filter(isSentence);
+  // Some summaries go on in the line of the headline.
+  const all = summary.some((line) => line.includes(headline)) ? summary : [headline, ...summary];
+  const author = authorOf(parts, address);
+  const isMore = hasWords(headline, HEADLINE) || summary.length > 0 || author.author !== '' || holds(card, MOMENT);
+  const own = isOnThisSite(address) ? address : ownPageOf(card);
+  // A headline about a post on another site is not that post.
+  const identity = own ? identityOfPage(own) : { key: `u:${address}`, url: address };
+  return hasWords(headline, 1) && isMore && identity
+    ? { ...identity, ...author, text: shorten(all.join('\n\n')), ad: textOf(card).split('\n').some((line) => ADVERTISEMENT.test(line)), image: parts.map(pictureOf).find(Boolean) ?? '' }
+    : null;
+}
+
+/** The page a site has about a story that leads elsewhere. @param {Element} card */
+function ownPageOf(card) {
+  const links = linksOf(card).filter((link) => isOnThisSite(link.href) && !isOtherPage(link.href));
+  const isPermalink = (/** @type {HTMLAnchorElement} */ link) => PERMALINK.test(`${link.className} ${link.title} ${link.textContent}`);
+  return (links.find((link) => COMMENTS.test(link.textContent)) ?? links.find((link) => isPermanent(link) || isPermalink(link)))?.href;
+}
+
+// ---------------------------------------------------------------- replies
+
+/** @param {Element} part @returns {Set<Element>} */
+function repliesIn(part) {
+  /** @type {Set<Element>} */
+  const found = new Set();
+  const lookAround = (/** @type {Element} */ date) => {
+    const around = postAround(date);
+    if (around && kinds.get(around) !== 'reply') return;
+    const { card, hasNeighbour } = cardAround(date, null);
+    if (!isSigned(card)) return;
+    if (hasNeighbour || (!holds(card, 'h1') && isOneOfSeveral(card))) {
+      found.add(card);
+      kinds.set(card, 'reply');
+    } else lonelyDates.add(date);
+  };
+  datesIn(part).forEach(lookAround);
+  if (found.size > 0) {
+    // They may have a neighbour now.
+    const others = [...lonelyDates].filter((date) => date.isConnected);
+    lonelyDates.clear();
+    others.forEach(lookAround);
+  }
+  return found;
+}
+
+/** What says when something was written. @param {Element} part */
+function datesIn(part) {
+  return within(part, `${MOMENT}, a[href]`).filter((element) => isOutside(element) && (element.matches(MOMENT) || isPermanent(element)));
+}
+
+/** Whether there is another post further out. The comments below an article do not make it one of several. @param {Element} card */
+function isOneOfSeveral(card) {
+  const isCompany = (/** @type {Element} */ part) => isSigned(part) && (isBefore(part, card) || !COMMENT_BOX(part));
+  for (let part = card; part.parentElement; part = part.parentElement) {
+    if (Array.from(part.parentElement.children).some((other) => other !== part && isCompany(other))) return true;
+  }
+  return false;
+}
+
+/** Whether a part says who wrote it and when: only a post does. @param {Element} part */
+function isSigned(part) {
+  return remembered(look.signed, part, () => (holds(part, BOOKMARK) || holds(part, AUTHOR)) && (holds(part, MOMENT) || within(part, 'a[href]').some(isPermanent)));
+}
+
+/** @param {Element} card @returns {PostParts|null} */
+function readReply(card) {
+  // Some pages empty the cards that are out of sight. What they leave there names nobody and no date.
+  if (!isSigned(card)) return null;
+  const body = bodyOf(card, weigh(card, isNotOwn));
+  const text = joined(linesOf(body, '', isNotOwn, !isSigned(body))) || joined(linesOf(body, '', isNotOwn, true));
+  if (!/\p{L}/u.test(text)) return null;
+  const permanent = linksOf(card).find((link) => isPermanent(link) && isOnThisSite(link.href))?.href ?? (card.id && `${cleanUrl(location.href)}#${card.id}`);
+  // The part behind # is what leads to one reply of a page.
+  const own = permanent && cleanUrl(permanent) + new URL(permanent).hash;
+  // The first post of a discussion has the address of the page, and its title.
+  const isFirst = own === look.address || own === `${look.address}/1`;
+  const url = isFirst ? look.address : own;
+  const title = isFirst ? titleOfPage(document.body) : null;
+  return {
+    ...(url ? { key: `u:${url}`, url } : { ...identityOfText(text), url: cleanUrl(location.href) }),
+    ...authorOf([card], url),
+    text: title ? shorten(`${textOf(title)}\n\n${text}`) : text,
+    ad: false,
+    image: pictureOf(card)
+  };
+}
+
+/** Whether a link leads to one post alone, as dates and numbers do. @param {Element} link */
+function isPermanent(link) {
+  return holds(link, MOMENT) || NUMBER.test(link.textContent) || FULL_DATE.test(link.getAttribute('aria-label') ?? link.getAttribute('title') ?? '');
+}
+
+// ---------------------------------------------------------------- articles
+
+/** @param {Element} root @returns {Article|null} */
+function articleIn(root) {
+  // Some sites say of their front page, too, that it is an article.
+  const isPublished = location.pathname !== '/' && (metaOf('og:type') === 'article' || factsOfPage().some(isArticle));
+  const weights = weigh(root, (part) => isBesideArticle(part, isPublished));
+  const weight = weights.get(root) ?? 0;
+  const heading = titleOfPage(root);
+  // Posts may have headings of their own.
+  const title = heading && !postAround(heading) ? heading : null;
+  if (weight < LABEL || !(title || isPublished) || isPrivate()) return null;
+  const body = bodyOf(root, weights);
+  // The title stands above the text, or else the author does.
+  let element = /** @type {Element|null} */ (body);
+  while (element && !(title ? element.contains(title) : signatureOf(element, look.address))) element = element.parentElement;
+  element ??= body;
+  if (!title) return { element, title, body, isCertain: false };
+  const article = { element, title, body, isCertain: isPublished };
+  const isMarked = isPublished || body.closest('article') !== null;
+  // However short a text is, somebody wrote it if it is dated with a link to itself.
+  if (weight < SHORT_ARTICLE) return linksOf(element).some(isPermanent) ? article : null;
+  // Headlines with a few lines below each of them are a list, whatever the page says.
+  const headlines = Array.from((isMarked ? body : root).querySelectorAll('*')).filter((part) => kinds.get(part) === 'story').length;
+  const isList = headlines > 2 && weight / headlines < 100;
+  return !isList && (isMarked || hasByline(element) || paragraphsOf(body, weights) >= LONG_ARTICLE) ? article : null;
+}
+
+/**
+ * Whether a part of the page is not of its article. In a feed there may be posts that nobody can see or read yet. When
+ * the page says that it is an article, headlines between its paragraphs are its own, wherever they lead.
+ * @param {Element} part
+ * @param {boolean} isPublished
+ */
+function isBesideArticle(part, isPublished) {
+  const isBetween = isPublished && [part, part.nextElementSibling].some((one) => one && kinds.get(one) === 'rest');
+  return isAround(part) || COMMENT_BOX(part) || part.matches('[role="feed"]') || (isPost(part) && !isBetween);
+}
+
+/** Whether a text names its author. A list of texts does so again and again. @param {Element} element */
+function hasByline(element) {
+  const bylines = within(element, ARTICLE_AUTHOR).filter((part) => !part.parentElement?.closest(ARTICLE_AUTHOR));
+  return bylines.length > 0 && bylines.length < 3;
+}
+
+/** The text that stands in paragraphs, one below the other: rows of payments or of letters do not. @param {Element} body @param {Map<Element, number>} weights */
+function paragraphsOf(body, weights) {
+  return Array.from(body.children).reduce((sum, part) => sum + (part.matches('p') ? weights.get(part) ?? 0 : 0), 0);
+}
+
+/** Whether a page is for one person alone: it is their account, or it asks for a password. */
+function isPrivate() {
+  const isAccount = location.pathname !== '/' && isOtherPage(location.href);
+  return isAccount || Array.from(document.querySelectorAll('input[type="password"]')).some((field) => field.checkVisibility());
+}
+
+/** @param {Element} root */
+function titleOfPage(root) {
+  const names = foldText(`${document.title} ${metaOf('og:title')}`);
+  const titles = Array.from(root.querySelectorAll('h1')).filter((heading) => {
+    const link = /** @type {HTMLAnchorElement|null} */ (heading.closest('a[href]') ?? heading.querySelector('a[href]'));
+    const isLogo = link?.pathname === '/' && location.pathname !== '/';
+    return !isLogo && textOf(heading) !== '';
+  });
+  return titles.find((heading) => names.includes(foldText(textOf(heading)))) ?? titles[0] ?? null;
+}
+
+/** @param {Element} element @returns {PostParts|null} */
+function readArticle(element) {
+  const article = articleIn(element);
+  const identity = identityOfPage(look.address);
+  if (!article || !identity) return null;
+  const { title, body, isCertain } = article;
+  const address = cleanUrl(location.href);
+  const lines = linesOf(body, address, (part) => part === title || isBesideArticle(part, isCertain));
+  // Above its first sentence stand the author, the date and buttons.
+  const start = Math.max(0, lines.findIndex(isSentence));
+  const above = linesOf(element, address, (part) => part === title || !isBefore(part, body) || isNotOwn(part));
+  const author = authorOfArticle(element, signatureOf(element, look.address) ?? bylineIn([...above, ...lines.slice(0, start)]));
+  const nameOfPage = metaOf('og:title');
+  // A page that shows no title may be called "Ada on Mastodon".
+  const isNamedAfterAuthor = author.author !== '' && nameOfPage.includes(author.author);
+  const headline = title ? textOf(title).replace(/\s+/g, ' ') : isNamedAfterAuthor ? '' : nameOfPage;
+  return {
+    ...identity,
+    ...author,
+    text: shorten([headline, joined(lines.slice(start))].filter(Boolean).join('\n\n')),
+    ad: false,
+    image: metaOf('og:image')
+  };
+}
+
+// ---------------------------------------------------------------- what a page says about itself
+
+/** @param {string} name */
+function metaOf(name) {
+  return document.head.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.getAttribute('content')?.trim() ?? '';
+}
+
+/** What a page tells search engines, one object for each thing it is about. @returns {any[]} */
+function factsOfPage() {
+  return Array.from(document.querySelectorAll('script[type="application/ld+json"]')).flatMap((script) => {
+    try {
+      return [JSON.parse(script.textContent)].flat().flatMap((fact) => fact['@graph'] ?? fact);
+    } catch {
+      return []; // many of them are broken, and no other reader minds
+    }
+  });
+}
+
+/** @param {any} fact */
+function isArticle(fact) {
+  return [fact['@type']].flat().some((type) => /(?:Article|Posting|Report)$/.test(type));
+}
+
+/** Who writes everything on a page that names one author, a blog for example. @returns {Author} */
+function authorOfSite() {
+  return { author: metaOf('author'), authorUrl: '' };
+}
+
+/**
+ * What a page tells search engines about the author of its article is better than a guess, if a person can read this name on it.
+ * @param {Element} element
+ * @param {Author|null} guess
+ * @returns {Author}
+ */
+function authorOfArticle(element, guess) {
+  const fact = factsOfPage().filter(isArticle).flatMap(({ author }) => author ?? []).find(({ name }) => name);
+  const isShown = fact?.['@type'] === 'Person' && fact.name !== guess?.author && element.textContent.includes(fact.name);
+  if (guess && !isShown) return guess;
+  return fact ? { author: String(fact.name), authorUrl: cleanUrl(String(fact.url ?? '')) } : authorOfSite();
+}
+
+/** The address of the page as it wants to be known. */
+function addressOfPage() {
+  const here = cleanUrl(location.href);
+  const given = cleanUrl(/** @type {HTMLLinkElement|null} */ (document.head.querySelector('link[rel="canonical"]'))?.href ?? '');
+  if (given !== canonical.address) canonical = { address: given, seenAt: here };
+  const isOwn = given && canonical.seenAt === here && isOnThisSite(given);
+  // Some sites give the address of their front page on every page.
+  return isOwn && (new URL(given).pathname !== '/' || location.pathname === '/') ? given : here;
+}
+
+/** @param {string} address */
+function isOnThisSite(address) {
+  const there = normalizeHost(new URL(address).hostname);
+  const here = normalizeHost(location.hostname);
+  return isWithin(there, here) || isWithin(here, there);
+}
+
+// ---------------------------------------------------------------- finding the way around a page
+
+/** The part itself, if it matches, and what is in it, but nothing that somebody is typing. @param {Element} part @param {string} selector */
+function within(part, selector) {
+  const inside = Array.from(part.querySelectorAll(selector));
+  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !remembered(look.typed, element, () => element.closest(TYPED) !== null));
+}
+
+/** @param {Element} part @param {string} selector */
+function holds(part, selector) {
+  return part.matches(selector) || part.querySelector(selector) !== null;
+}
+
+/** The links of a part that lead somewhere. @param {Element} part @param {string} [condition] */
+function linksOf(part, condition = '') {
+  const links = /** @type {HTMLAnchorElement[]} */ (within(part, `a[href]${condition}`));
+  return links.filter((link) => URL.canParse(link.href) && belongsTo(link, part));
+}
+
+/** The story or reply an element is in. @param {Element} element */
+function postAround(element) {
+  let around = /** @type {Element|null} */ (element);
+  while (around && !isPost(around)) around = around.parentElement;
+  return around;
+}
+
+/** @param {Element} part */
+function isPost(part) {
+  const kind = kinds.get(part);
+  return kind !== undefined && kind !== 'article';
+}
+
+/** Whether something in a card is its own and not that of a reply or story within it. @param {Element} part @param {Element} card */
+function belongsTo(part, card) {
+  for (let around = part; around !== card && around.parentElement; around = around.parentElement) if (isPost(around)) return false;
+  return true;
+}
+
+/**
+ * The post around a headline or a date: the largest part of the page that holds nothing of another one.
+ * @param {Element} anchor
+ * @param {Title|null} title   null for a reply
+ * @returns {{ card: Element, hasNeighbour: boolean }}
+ */
+function cardAround(anchor, title) {
+  let card = anchor;
+  let hasText = false;
+  for (let around = card.parentElement; around; around = card.parentElement) {
+    const others = Array.from(around.children).filter((part) => part !== card);
+    const isOther = (/** @type {Element} */ part) => (title !== null && holdsStory(part, title)) || (isSigned(part) && isSigned(card) && (isBuiltLike(part, card) || holdsText(card)));
+    // A date, or a link that nothing marks as a title, needs one that is built alike.
+    if (others.some((part) => (title?.isMarked || isBuiltLike(part, card)) && isOther(part))) return { card, hasNeighbour: true };
+    if (around.matches(LIST) || others.some(isOther)) break;
+    const above = others.filter((part) => isBefore(part, card));
+    // The title of the page and the text above a headline are not part of its story. What stands above a quoted post belongs to the one who quotes it.
+    const isWhole = title ? hasTitleOfPage(others, title) || above.some(holdsText) : isSigned(card) && hasText && above.some(saysSomething);
+    if (isWhole) break;
+    hasText ||= others.some(holdsText);
+    card = around;
+  }
+  return { card, hasNeighbour: false };
+}
+
+/** Whether a part holds the headline of another story; a card with a marked title may hold one link that looks like one. @param {Element} part @param {Title} title */
+function holdsStory(part, title) {
+  const others = titlesIn(part).filter((other) => other.address !== title.address);
+  return others.some((other) => other.isMarked) || new Set(others.map((other) => other.address)).size > (title.isMarked ? 1 : 0);
+}
+
+/** Whether the title of the page is in one of these parts. Where stories have an h1 each, it is none. @param {Element[]} parts @param {Title} title */
+function hasTitleOfPage(parts, title) {
+  return !title.element.matches('h1') && parts.some((part) => holds(part, 'h1'));
+}
+
+/** @param {Element} one @param {Element} other */
+function isBuiltLike(one, other) {
+  return one.tagName === other.tagName && one.classList[0] === other.classList[0];
+}
+
+/** @param {Element} one @param {Element} other */
+function isBefore(one, other) {
+  return Boolean(other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_PRECEDING);
+}
+
+/** @param {string} names @returns {(part: Element) => boolean} whether one of these words is in the class or the id of a part */
+function nameTest(names) {
+  const test = new RegExp(`(?:^|[-_ ])(?:${names})(?=$|[-_ ])`, 'i');
+  return (part) => test.test(`${part.getAttribute('class') ?? ''} ${part.id}`) && !part.matches('html, body') && !part.querySelector('main, [role="main"], h1');
+}
+
+/** Whether a part stands around the posts. The header and the footer of a post are its own. @param {Element} part */
+function isSurrounding(part) {
+  const heading = part.firstElementChild;
+  const isPaidFor = heading !== null && heading.matches(HEADING) && ADVERTISEMENT.test(heading.textContent.trim());
+  return isPaidFor || part.matches(LANDMARK) || SURROUNDING(part) || (part.matches('header, footer') && !part.closest('article, main, [role="main"], li'));
+}
+
+/** @param {Element} part */
+function isAround(part) {
+  return isSurrounding(part) || ABOUT(part);
+}
+
+/** @param {Element} part */
+function isNotOwn(part) {
+  return isPost(part) || isAround(part);
+}
+
+/** Whether an element is in none of the boxes around the posts, and in no form. @param {Element} element @returns {boolean} */
+function isOutside(element) {
+  return remembered(look.outside, element, () => !element.matches(NOT_TEXT) && !isSurrounding(element) && (!element.parentElement || isOutside(element.parentElement)));
+}
+
+// ---------------------------------------------------------------- words
+
+/** @param {string} text @param {number} count   words with at least one letter */
+function hasWords(text, count) {
+  let found = 0;
+  for (const { segment, isWordLike } of words.segment(text)) if (isWordLike && /\p{L}/u.test(segment) && ++found >= count) return true;
+  return false;
+}
+
+/** @param {string} line */
+function isSentence(line) {
+  return hasWords(line, SENTENCE) && !isByline(line);
+}
+
+/** Whether a line names an author. "By the end of the year" does not. @param {string} line */
+function isByline(line) {
+  const name = line.replace(BYLINE, '');
+  return name !== line && line.length <= 120 && !(/^by/i.test(line) && /^\p{Ll}/u.test(name));
+}
+
+/** @param {string[]} lines */
+function joined(lines) {
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * The pieces of text a person sees in a part, without links, dates and buttons.
+ * @param {Element} root
+ * @param {number} shortest
+ * @param {(part: Element) => boolean} isLeftOut
+ * @returns {Generator<Text>}
+ */
+function* textsIn(root, shortest, isLeftOut) {
+  const isNoText = (/** @type {Element} */ part) => part.matches(`a, ${MOMENT}, ${NOT_TEXT}`);
+  if (isNoText(root)) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
+    node instanceof Element && (isNoText(node) || isLeftOut(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node instanceof Text && node.data.trim().length >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
+  }
+}
+
+/** Whether a part has text that is no label. @param {Element} part */
+function holdsText(part) {
+  return !textsIn(part, LABEL, isAround).next().done;
+}
+
+/** Whether a part has any words of its own, however few. @param {Element} part */
+function saysSomething(part) {
+  return !textsIn(part, 1, isAround).next().done;
+}
+
+/** How many characters of running text the parts of a page hold. @param {Element} root @param {(part: Element) => boolean} isLeftOut @returns {Map<Element, number>} */
+function weigh(root, isLeftOut) {
+  /** @type {Map<Element, number>} */
+  const weights = new Map();
+  for (const { data, parentElement } of textsIn(root, LABEL, isLeftOut)) {
+    for (let around = parentElement; around; around = around === root ? null : around.parentElement) weights.set(around, (weights.get(around) ?? 0) + data.trim().length);
+  }
+  return weights;
+}
+
+/** The part that holds nearly all of the text. @param {Element} root @param {Map<Element, number>} weights */
+function bodyOf(root, weights) {
+  const enough = (weights.get(root) ?? 0) * 0.85;
+  let body = root;
+  for (;;) {
+    const next = Array.from(body.children).find((part) => (weights.get(part) ?? 0) >= enough && enough > 0);
+    if (!next || next.matches(`p, li, blockquote, pre, ${IN_LINE}`)) return body;
+    body = next;
+  }
+}
+
+/**
+ * What a part says, line by line, without the lines that only name people, dates and other pages.
+ * @param {Element} part
+ * @param {string} ownAddress   links to it are words of the post
+ * @param {(part: Element) => boolean} isLeftOut
+ * @param {boolean} [isShort]   there are no such lines, or nothing else was found: a word or two beside a link are text, too
+ */
+function linesOf(part, ownAddress, isLeftOut, isShort = false) {
+  const labels = within(part, `a[href], ${MOMENT}`)
+    .filter((label) => !label.closest(HEADING) && (!(label instanceof HTMLAnchorElement) || cleanUrl(label.href) !== ownAddress))
+    .map((label) => ({ label, text: textOf(label) })).filter(({ text }) => text).sort((one, other) => other.text.length - one.text.length);
+  const isAbout = (/** @type {typeof labels[0]} */ { label, text }) => label.matches(`${MOMENT}, ${AUTHOR}`) && !text.startsWith('@');
+  const isSign = (/** @type {Element} */ inside) => inside.matches('a') && SIGN.test(inside.textContent);
+  return textOf(part, { without: (inside) => isSign(inside) || isLeftOut(inside) }).split('\n').filter((line) => {
+    const named = labels.filter(({ text }) => line.includes(text));
+    const rest = named.reduce((left, { text }) => left.replace(text, ' '), line);
+    const isDate = AGE.test(line) || (FULL_DATE.test(line) && !hasWords(line, SENTENCE));
+    return !isDate && !SEPARATOR.test(line) && (rest === line || hasWords(rest, isShort && !named.some(isAbout) ? 1 : 3));
+  });
+}
+
+/** Who wrote a post, as its parts say in one way or another. @param {Element[]} parts @param {string} address   of the post @returns {Author} */
+function authorOf(parts, address) {
+  const found = (/** @type {(part: Element, address: string) => Author|null} */ find) => parts.map((part) => find(part, address)).find(Boolean);
+  return found(signatureOf) ?? found(portraitOf) ?? found((part) => bylineIn(textOf(part).split('\n'))) ?? authorOfSite();
+}
+
+/** @param {string[]} lines @returns {Author|null} */
+function bylineIn(lines) {
+  const author = nameOf(lines.find(isByline) ?? '');
+  return author ? { author, authorUrl: '' } : null;
+}
+
+/** The author a page marks as such, or with a link to their page. @param {Element} card @param {string} address   of the post @returns {Author|null} */
+function signatureOf(card, address) {
+  const links = linksOf(card);
+  const people = within(card, AUTHOR).flatMap((marker) => {
+    const name = nameIn(marker);
+    const around = /** @type {(HTMLAnchorElement|null)[]} */ ([marker.closest('a[href]'), ...marker.querySelectorAll('a[href]')]).filter((one) => one !== null);
+    // A name within the link of the post does not lead to its author.
+    const candidates = around.filter((one) => cleanUrl(one.href) !== address);
+    const link = candidates.find((one) => nameIn(one) === name) ?? candidates[0];
+    const isPerson = marker.matches(MARKED_AUTHOR) || (link && PROFILE.test(link.pathname) && isOnThisSite(link.href) && standsAlone(link, 3));
+    if (!isPerson || !belongsTo(marker, card) || marker.querySelector(AUTHOR)) return [];
+    // The first link to a person often holds only a picture, or one letter in its place. Another one says the name, if only in a narrow window.
+    const others = links.filter((other) => other.href === link?.href);
+    const author = [name, ...others.map(nameIn), ...others.map((other) => other.textContent.trim())].find((text) => text.length > 1);
+    return author && !author.startsWith('~') ? [{ author, authorUrl: link?.href ?? '' }] : []; // ~music is a group on some sites
+  });
+  // Who passes a post on is named first. The address of a post often begins with that of its author.
+  return people.find(({ authorUrl }) => authorUrl && address.startsWith(`${authorUrl}/`)) ?? people[0] ?? null;
+}
+
+/** The name that belongs to the small picture of an author. @param {Element} card @returns {Author|null} */
+function portraitOf(card) {
+  const portrait = within(card, PORTRAIT).find((picture) => belongsTo(picture, card));
+  const author = nameOf(portrait?.closest('[title]')?.getAttribute('title') ?? /^(.{2,60}?)(?:['’]s)?\s+(?:avatar|profile)/i.exec(portrait?.getAttribute('alt') ?? '')?.[1] ?? '');
+  const link = /** @type {HTMLAnchorElement|null|undefined} */ (portrait?.closest('a[href]'));
+  return author ? { author, authorUrl: link && PROFILE.test(link.pathname) ? link.href : '' } : null;
+}
+
+/** The name an element shows, '' when there is none. @param {Element} element */
+function nameIn(element) {
+  const name = `${textOf(element, { without: MOMENT }).split('\n')[0]} `.replace(BYLINE, '').trim();
+  return element.matches('a') ? name : nameOf(name);
+}
+
+/** The first name in a byline. @param {string} line */
+function nameOf(line) {
+  const name = line.replace(BYLINE, '').replace(/\s*[,|•·].*$|\s+[-–—]\s.*$|\s+(?:and|says|said|wrote|on|in|at|for|from)\b.*$|\s+\d.*$/i, '').replace(/:$/, '').trim();
+  return NO_NAME.test(name) ? '' : name;
+}
+
+/** A picture that is large enough to belong to the text. @param {Element} card */
+function pictureOf(card) {
+  const pictures = /** @type {HTMLImageElement[]} */ (within(card, 'img'));
+  return pictures.find((picture) => picture.clientWidth >= 120 && picture.clientHeight >= 60 && !picture.matches(PORTRAIT) && belongsTo(picture, card))?.currentSrc ?? '';
+}

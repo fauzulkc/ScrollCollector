@@ -1,0 +1,440 @@
+// @vitest-environment happy-dom
+/**
+ * How the page reader takes words out of a page (content/text.js), when it sends them (content/watcher.js), and what
+ * it takes from Hacker News, Medium and GitHub. The pages, and the posts a person finds on them, are in fixtures/pages.
+ */
+import fs from 'node:fs';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { siteFor } from '../content/sites/index.js';
+import { textOf } from '../content/text.js';
+import { watch } from '../content/watcher.js';
+import { identityOfUrl } from '../lib/identity.js';
+import { MESSAGE } from '../lib/messages.js';
+import { GITHUB, HACKER_NEWS, MEDIUM } from './fixtures/pages/expected.js';
+
+/** Fields as sites and their editors build them. */
+const FIELDS = [
+  '<div contenteditable="true" role="textbox"><p dir="auto"><span>DRAFT</span></p></div>',
+  '<div class="editor" contenteditable=""><p>DRAFT</p></div>',
+  '<div contenteditable="plaintext-only">DRAFT</div>',
+  '<textarea>DRAFT</textarea>',
+  '<input value="DRAFT">',
+  '<div role="textbox"><span>DRAFT</span></div>',
+  '<div role="combobox"><span>DRAFT</span></div>',
+  '<div class="CodeMirror"><pre>DRAFT</pre></div>',
+  '<select><option>DRAFT</option></select>',
+  '<form><label>DRAFT</label></form>'
+];
+
+describe('the words of a post are those a person sees', () => {
+  test.each([
+    ['lines stay lines', 'One<br>two<div>three</div>four', 'One\ntwo\nthree\nfour'],
+    ['paragraphs stay apart, however many empty ones are between them', '<p>One</p><p></p><p><br></p><p>two</p>', 'One\n\ntwo'],
+    ['a word in two colours stays one word', 'un<b>believ</b><i>able</i>', 'unbelievable'],
+    ['spaces are where the screen has them', '  One <b> two</b>\n   three ', 'One two three'],
+    ['also those that are only a margin', '<span>One</span><span style="margin-left: 4px">two</span>', 'One two'],
+    ['code keeps its lines', '<pre style="white-space: pre">one()\ntwo()</pre>', 'one()\ntwo()'],
+    ['an emoji that is a picture is a character, a photo is not', 'Soup <img alt="🍲"> today<img alt="A bowl of soup">', 'Soup 🍲 today'],
+    ['words for screen readers are not doubled', '<span aria-hidden="true">#soup</span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden">hashtag soup</span>', '#soup'],
+    ['nor are those that are hidden', 'Soup<span style="display: none"> salad</span><span hidden> bread</span>', 'Soup'],
+    ['buttons and counters are not text', 'Soup<button>Like</button><div role="button">12 replies</div><svg><title>Share</title></svg>', 'Soup'],
+    ['but a card with a headline is, although it can be pressed', '<div role="button"><h3>Soup</h3><p>With rye bread</p></div>', 'Soup\n\nWith rye bread'],
+    ['nor is "see more"', 'Soup<span>…see more</span><a>Show less</a><a>(more)</a><p>Read more recipes</p>', 'Soup\n\nRead more recipes']
+  ])('%s', (_, html, text) => {
+    document.body.innerHTML = `<div id="post">${html}</div>`;
+    expect(textOf(document.querySelector('#post'))).toBe(text);
+  });
+
+  test.each(FIELDS)('nothing that somebody is typing is read: %s', (field) => {
+    document.body.innerHTML = `<div id="post"><p>Soup</p>${field}</div>`;
+    expect(textOf(document.querySelector('#post'))).toBe('Soup');
+    document.body.innerHTML = field.startsWith('<form>') ? '' : field;
+    for (const part of document.body.querySelectorAll('*')) expect(textOf(part)).toBe('');
+  });
+});
+
+describe('Hacker News, Medium and GitHub', () => {
+  const PAGES = [...HACKER_NEWS, ...MEDIUM, ...GITHUB];
+  const names = PAGES.map(({ file }) => file.replace('.html', ''));
+
+  /** @param {string} address @param {string} html */
+  function open(address, html) {
+    window.happyDOM.setURL(address);
+    document.documentElement.innerHTML = html;
+    return siteFor(location.hostname);
+  }
+
+  /** @param {string} name */
+  function openFixture(name) {
+    const { file, address, posts } = PAGES.find((page) => page.file === `${name}.html`);
+    return { site: open(address, fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8')), posts };
+  }
+
+  /** @param {import('../content/site.js').PageSite} site */
+  const read = (site) => Array.from(document.querySelectorAll(site.posts), (post) => site.read(post, location)).filter((post) => post !== null);
+
+  test.each(names)('%s: every post with its author and its address, and nothing else', (name) => {
+    const { site, posts } = openFixture(name);
+    expect(read(site).map(({ image, ...post }) => post)).toEqual(posts.map((post) => ({ ...post, key: identityOfUrl(post.url)?.key, ad: false })));
+  });
+
+  test.each(names)('%s: a half-written comment changes nothing', (name) => {
+    const { site, posts } = openFixture(name);
+    document.querySelectorAll('h1, h2, h3, p, li, .comment, .athing td').forEach((part, i) => part.insertAdjacentHTML('beforeend', FIELDS[i % FIELDS.length]));
+    expect(read(site)).toMatchObject(posts);
+  });
+
+  test('the other sites of GitHub hold no repositories', () => {
+    expect(siteFor('github.com').hosts).toEqual(['github.com']);
+    expect(siteFor('github.blog').hosts).toEqual([]);
+    expect(siteFor('blog.github.com').hosts).toEqual([]);
+  });
+
+  test('pictures: the one of a repository and the one of a story, not those of their authors', () => {
+    const pictures = (/** @type {string} */ name) => read(openFixture(name).site).map(({ image }) => image);
+    expect(pictures('github-topic')).toEqual(['https://repository-images.githubusercontent.com/700001/cover', '']);
+    expect(pictures('medium')).toEqual(['https://miro.medium.com/v2/resize:fill:320:214/1*shirts.png', '']);
+  });
+
+  test.each([
+    ['https://news.ycombinator.com/', (/** @type {number} */ number) => `item?id=${number}`],
+    ['https://github.com/trending', (/** @type {number} */ number) => `/tidewright/kelp-${number}`],
+    ['https://medium.com/', (/** @type {number} */ number) => `/@ines.varga/a-story-${number}a1b2c3`]
+  ])('%s: a page full of posts that cannot be read is trouble, a page with a few links is not', (address, linkTo) => {
+    const page = (/** @type {number} */ count) => `<main>${Array.from({ length: count }, (_, i) => `<section><a href="${linkTo(i + 100000)}">A new layout</a></section>`).join('')}</main>`;
+    const site = open(address, page(12));
+    expect(read(site)).toEqual([]);
+    expect(site.looksFull(document)).toBe(true);
+    document.documentElement.innerHTML = page(2);
+    expect(site.looksFull(document)).toBe(false);
+  });
+});
+
+describe('when a post is sent', () => {
+  /** @type {{ type: string, posts?: import('../lib/messages.js').PagePost[] }[]} */
+  let messages;
+  /** What the worker says to a post. @type {(post: import('../lib/messages.js').PagePost) => string} */
+  let answer;
+  /** Parts of the page that are in the window. @type {Set<Element>} */
+  let inWindow;
+  /** @type {Set<FakeIntersectionObserver>} */
+  let observers;
+  /** @type {((message: object) => void)[]} */
+  let listeners;
+
+  class FakeIntersectionObserver {
+    /** @param {IntersectionObserverCallback} callback */
+    constructor(callback) {
+      this.callback = callback;
+      this.observed = new Set();
+      observers.add(this);
+    }
+
+    /** @param {Element} element */
+    observe(element) {
+      this.observed.add(element);
+      if (inWindow.has(element)) setTimeout(() => this.report(element));
+    }
+
+    unobserve(element) {
+      this.observed.delete(element);
+    }
+
+    disconnect() {
+      this.observed.clear();
+    }
+
+    /** @param {Element} element */
+    report(element) {
+      if (this.observed.has(element)) this.callback([{ target: element, isIntersecting: true, intersectionRatio: 1, intersectionRect: { height: 100 } }]);
+    }
+  }
+
+  /** A site with one kind of post. @type {import('../content/site.js').PageSite} */
+  const site = {
+    hosts: ['feed.example'],
+    posts: '.post',
+    read(post) {
+      const text = textOf(post.querySelector('p'));
+      const address = post.querySelector('a')?.getAttribute('href') ?? '';
+      return text ? { key: address ? `u:${address}` : `t:${text}`, url: address, author: textOf(post.querySelector('b')), authorUrl: '', text, ad: false, image: '' } : null;
+    },
+    looksFull: (root) => root.querySelectorAll('.post').length > 1
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    messages = [];
+    answer = () => 'collected';
+    inWindow = new Set();
+    observers = new Set();
+    listeners = [];
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    vi.stubGlobal('chrome', {
+      runtime: {
+        id: 'scrollcollector',
+        onMessage: { addListener: (listener) => listeners.push(listener) },
+        async sendMessage(message) {
+          messages.push(structuredClone(message));
+          return { ok: true, enabled: true, results: message.posts?.map(answer) };
+        }
+      }
+    });
+    window.happyDOM.setURL('https://feed.example/');
+    document.documentElement.innerHTML = '<main></main>';
+  });
+
+  afterEach(() => {
+    hide(false);
+    document.dispatchEvent(new Event('scrollcollector:new-copy'));
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** @param {boolean} isHidden */
+  function hide(isHidden) {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => isHidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  /** @param {number} milliseconds */
+  const wait = (milliseconds) => vi.advanceTimersByTimeAsync(milliseconds);
+  const sent = () => messages.flatMap(({ posts = [] }) => posts.map(({ text }) => text));
+
+  /** Adds a post to the page. @param {string} text @param {{ author?: string, address?: string }} [parts] */
+  function add(text, { author = 'Ada', address = `https://feed.example/${text.split(' ')[0]}` } = {}) {
+    document.querySelector('main').insertAdjacentHTML('beforeend', `<div class="post"><b>${author}</b> ${address && `<a href="${address}">3 h</a>`}<p>${text}</p></div>`);
+    return document.querySelector('main').lastElementChild;
+  }
+
+  /** What is in the window after scrolling. @param {...Element} posts */
+  function scrollTo(...posts) {
+    inWindow = new Set(posts);
+    for (const observer of observers) for (const post of posts) observer.report(post);
+  }
+
+  /** @param {object} state */
+  const settingsChanged = (state) => listeners.forEach((listener) => listener({ type: MESSAGE.PAGE_STATE, enabled: true, offerAgain: false, ...state }));
+
+  test('when a person has seen it, not when it is in the page', async () => {
+    const [first, second] = [add('one'), add('two')];
+    watch(site);
+    scrollTo(first);
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+    scrollTo(second);
+    await wait(1000);
+    expect(sent()).toEqual(['one', 'two']);
+  });
+
+  test('although it left the page right after it was seen', async () => {
+    watch(site);
+    await wait(100);
+    const post = add('one');
+    await wait(100);
+    scrollTo(post);
+    post.remove();
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('not from a hidden tab, but once the tab is shown', async () => {
+    hide(true);
+    watch(site);
+    scrollTo(add('one'));
+    await wait(10_000);
+    expect(sent()).toEqual([]);
+    hide(false);
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('once, whether it is read again, shown somewhere else or scrolled to again', async () => {
+    const post = add('one');
+    watch(site);
+    scrollTo(post);
+    await wait(1000);
+    post.querySelector('b').textContent = 'Ada Lovelace';
+    await wait(1000);
+    scrollTo(post, add('one'));
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('again with the whole text, when the page showed only its beginning at first', async () => {
+    const post = add('A long story about a gate …', { address: '' });
+    watch(site);
+    scrollTo(post);
+    await wait(1000);
+    post.querySelector('p').textContent = 'A long story about a gate that nobody had opened for years.';
+    await wait(1000);
+    expect(sent()).toEqual(['A long story about a gate …', 'A long story about a gate that nobody had opened for years.']);
+    const [first, second] = messages.flatMap(({ posts = [] }) => posts);
+    expect(second.key).toBe(first.key);
+  });
+
+  test('again when the page says who wrote it only later', async () => {
+    const post = add('one', { author: '' });
+    watch(site);
+    scrollTo(post);
+    await wait(1000);
+    post.querySelector('b').textContent = 'Ada';
+    await wait(1000);
+    expect(messages.flatMap(({ posts = [] }) => posts.map(({ author }) => author))).toEqual(['', 'Ada']);
+  });
+
+  test('an element that shows another post later has another post', async () => {
+    const card = add('one');
+    watch(site);
+    scrollTo(card);
+    await wait(1000);
+    card.innerHTML = '<b>Ben</b> <a href="https://feed.example/two">1 h</a><p>two</p>';
+    await wait(1000);
+    expect(messages.flatMap(({ posts = [] }) => posts)).toMatchObject([{ author: 'Ada', text: 'one' }, { author: 'Ben', text: 'two' }]);
+  });
+
+  test('at the latest a tenth of a second after a change its words are taken, however often the page changes', async () => {
+    const clock = document.body.appendChild(document.createElement('time'));
+    watch(site);
+    await wait(500);
+    const ticking = setInterval(() => (clock.textContent = String(Date.now())), 20);
+    const post = add('one');
+    await wait(100);
+    scrollTo(post);
+    post.remove();
+    await wait(300);
+    clearInterval(ticking);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('also while the page never stops adding things', async () => {
+    let clock = 0;
+    vi.stubGlobal('performance', { now: () => clock });
+    const post = add('one');
+    watch({
+      ...site,
+      // Every look takes its time, and there are two more parts to look at when it is over.
+      find(part) {
+        clock += 10;
+        document.body.append(document.createElement('i'), document.createElement('i'));
+        return part.querySelectorAll('.post');
+      }
+    });
+    scrollTo(post);
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('at most eight in one message', async () => {
+    const posts = Array.from({ length: 20 }, (_, i) => add(`post${i}`));
+    watch(site);
+    scrollTo(...posts);
+    await wait(1000);
+    expect(messages.filter(({ type }) => type === MESSAGE.POSTS).map(({ posts }) => posts?.length)).toEqual([8, 8, 4]);
+  });
+
+  test('again after 5 seconds, 30 seconds and every 2 minutes, while it cannot be taken', async () => {
+    answer = () => 'retry';
+    const post = add('one');
+    watch(site);
+    scrollTo(post);
+    await wait(1000);
+    const counts = [];
+    for (const seconds of [5, 30, 120, 120]) {
+      counts.push(sent().length);
+      await wait(seconds * 1000);
+    }
+    expect([...counts, sent().length]).toEqual([1, 2, 3, 4, 5]);
+    answer = () => 'collected';
+    await wait(500_000);
+    expect(sent()).toHaveLength(6);
+  });
+
+  test('and as soon as the tab is shown again; of very many the last 200', async () => {
+    answer = () => 'retry';
+    const posts = Array.from({ length: 230 }, (_, i) => add(`post${i}`));
+    watch(site);
+    scrollTo(...posts);
+    await wait(1000);
+    hide(true);
+    await wait(500_000);
+    expect(sent()).toHaveLength(230);
+    hide(false);
+    await wait(100);
+    expect(sent().slice(230)).toEqual(Array.from({ length: 200 }, (_, i) => `post${i + 30}`));
+  });
+
+  test('again when a prompt has changed, if it was refused, was seen and is still there', async () => {
+    answer = ({ text }) => ({ collected: 'collected', gone: 'skipped' })[text] ?? text;
+    const [collected, skipped, ignored, gone, unseen] = ['collected', 'skipped', 'ignored', 'gone', 'unseen'].map((text) => add(text));
+    watch(site);
+    scrollTo(collected, skipped, ignored, gone);
+    await wait(1000);
+    gone.remove();
+    messages.length = 0;
+    settingsChanged({ offerAgain: false });
+    await wait(1000);
+    expect(sent()).toEqual([]);
+    settingsChanged({ offerAgain: true });
+    await wait(1000);
+    expect(sent()).toEqual(['skipped', 'ignored']);
+    expect(unseen.isConnected).toBe(true);
+  });
+
+  test('not while the site is switched off, and what is on the screen when it is switched on again', async () => {
+    const first = add('one');
+    watch(site);
+    await wait(100);
+    settingsChanged({ enabled: false });
+    scrollTo(first);
+    const second = add('two');
+    await wait(1000);
+    expect(sent()).toEqual([]);
+    scrollTo(second);
+    settingsChanged({ enabled: true });
+    await wait(1000);
+    expect(sent()).toEqual(['two']);
+  });
+
+  test('by the newest copy of the reader alone', async () => {
+    watch(site);
+    await wait(100);
+    watch(site);
+    await wait(100);
+    scrollTo(add('one'));
+    const post = add('two');
+    await wait(1000);
+    scrollTo(post);
+    await wait(1000);
+    expect(sent()).toEqual(['one', 'two']);
+  });
+
+  test('never by a copy that has lost its extension', async () => {
+    watch(site);
+    await wait(100);
+    chrome.runtime.id = undefined;
+    chrome.runtime.sendMessage = vi.fn(async () => {
+      throw new Error('Extension context invalidated.');
+    });
+    scrollTo(add('one'));
+    await wait(1000);
+    scrollTo(add('two'));
+    await wait(1_000_000);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('a page full of posts that cannot be read says so once; one whose posts can be read never does', async () => {
+    const trouble = () => messages.filter(({ type }) => type === MESSAGE.PAGE_TROUBLE).length;
+    add('');
+    add('');
+    watch(site);
+    await wait(15_000);
+    expect(trouble()).toBe(0);
+    await wait(100_000);
+    expect(trouble()).toBe(1);
+    add('one');
+    watch(site);
+    await wait(100_000);
+    expect(trouble()).toBe(1);
+  });
+});

@@ -6,7 +6,9 @@
 /**
  * @typedef {object} PageSite
  * @property {string[]} hosts      hosts it covers, with their subdomains; [] = every other site
- * @property {string} posts        selector of the element that is one whole post
+ * @property {string} posts        selector of the element that is one whole post, '' when no selector can describe it
+ * @property {(part: Element) => Iterable<Element>} [find]
+ *   finds the posts then: those a new part of the page contains or belongs to
  * @property {(post: Element, page: Location) => PostParts|null} read
  *   takes one post apart; null = this is not a post, or it cannot be told what is whose
  * @property {(root: Document) => boolean} [looksFull]
