@@ -1,6 +1,6 @@
 /** What the sections of the Settings page are made of. */
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { Button, Icon, Switch } from '../ui.jsx';
+import { Button, Icon, Menu, Switch } from '../ui.jsx';
 
 /** @typedef {import('preact').ComponentChildren} Children */
 
@@ -59,6 +59,21 @@ export function Setting({ label, checked, onChange, note, isCaution = false, asi
   );
 }
 
+/**
+ * One of several, chosen from a menu that shows which one it is.
+ * @param {{ label: string, choices: { id: string, label: string }[], chosen: string, onPick: (id: string) => void }} props
+ */
+export function Choice({ label, choices, chosen, onPick }) {
+  const items = choices.map((choice) => ({ ...choice, checked: choice.id === chosen }));
+  const name = items.find(({ checked }) => checked)?.label;
+  return (
+    <div class="line">
+      <span>{label}</span>
+      <Menu label={`${label}: ${name}`} class="button button-plain" onPick={onPick} items={items}>{name} <Icon name="down" size={14} /></Menu>
+    </div>
+  );
+}
+
 /** Why something did not work, also for screen readers. @param {{ children: Children }} props */
 export const Problem = ({ children }) => <p class="problem" role="status">{children}</p>;
 
@@ -68,7 +83,7 @@ export const Problem = ({ children }) => <p class="problem" role="status">{child
  * @param {string} props.label
  * @param {string} props.button
  * @param {string} [props.value]   what is set now; a box that adds something begins empty
- * @param {string} [props.help]    what belongs into the box
+ * @param {Children} [props.help]  what belongs into the box
  * @param {string} [props.placeholder]
  * @param {'text'|'password'} [props.type]
  * @param {(text: string) => Promise<string|undefined>} props.submit   answers with the reason when a text is not accepted; called inside the click, so that it can ask for Chrome's permission
@@ -103,7 +118,7 @@ export function TextForm({ label, button, value = '', help, placeholder, type = 
     <form class="text-form" onSubmit={onSubmit}>
       <label id={`${id}-label`} for={id}>{label}</label>
       <div class="field-line">
-        <input ref={box} id={id} class="field" type={/** @type {'text'} */ (type)} value={typed ?? value} placeholder={placeholder} autocomplete="off" spellcheck={false} aria-describedby={help && `${id}-help`} aria-invalid={problem !== ''} onInput={(event) => change(event.currentTarget.value)} />
+        <input ref={box} id={id} class="field" type={/** @type {'text'} */ (type)} value={typed ?? value} placeholder={placeholder} autocomplete="off" spellcheck={false} aria-describedby={help ? `${id}-help` : undefined} aria-invalid={problem !== ''} onInput={(event) => change(event.currentTarget.value)} />
         <Button type="submit" aria-describedby={`${id}-label`}>{button}</Button>
       </div>
       {help && <p id={`${id}-help`} class="quiet">{help}</p>}

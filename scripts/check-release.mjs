@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { CLOUD_PROVIDERS, defaultSettings } from '../lib/settings/settings.js';
 import { DEFAULT_SITES, isWithin } from '../lib/sites.js';
+import { keyPage } from '../panel/settings/opinion-words.js';
 import { makeExtension, megabytes, readFolder, readJson, ROOT, sha256, sizeOf, zip } from './build.mjs';
 
 /** @typedef {import('./build.mjs').Files} Files */
@@ -35,12 +36,12 @@ const FORBIDDEN_CODE = /** @type {[RegExp, string][]} */ ([
 
 /**
  * The hosts an address in the code may have: the sites that are read and their picture servers, the cloud services a
- * person can switch on, this computer, the text of the licence, the example in a message, and the names of XML
- * formats, which are never opened.
+ * person can switch on and the pages where those give out keys, this computer, the text of the licence, the example in
+ * a message, and the names of XML formats, which are never opened.
  */
 const KNOWN_HOSTS = [
   ...DEFAULT_SITES.flatMap(({ pages, images }) => [...pages, ...images]),
-  ...CLOUD_PROVIDERS.map((provider) => defaultSettings().secondOpinion[provider].address),
+  ...CLOUD_PROVIDERS.flatMap((provider) => [defaultSettings().secondOpinion[provider].address, keyPage(provider)]),
   'http://localhost', 'http://127.0.0.1', 'https://polyformproject.org', 'https://example.com', 'http://www.w3.org'
 ].map((address) => address.split('/')[2].replace(/^\*\./, ''));
 /** An address and its host: a name, `*` or `${…}`. The bare "https://" of a sentence is none. */

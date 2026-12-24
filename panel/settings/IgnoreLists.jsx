@@ -19,7 +19,7 @@ const SHOWN = 20;
 const TEXT_LISTS = [
   { list: 'authors', title: 'Authors', label: 'Ignore an author', placeholder: 'Jane Example', help: 'The whole name, as it stands above the posts.', read: readAuthor },
   { list: 'sites', title: 'Sites', label: 'Ignore a site', placeholder: 'example.com', help: 'Its posts are hidden too. To only stop reading a site, switch it off above.', read: readSite },
-  { list: 'words', title: 'Words', label: 'Ignore a word or phrase', placeholder: 'giveaway', help: 'Only whole words count: “art” does not hide “start”.', read: readWord },
+  { list: 'words', title: 'Words', label: 'Ignore a word or phrase', placeholder: 'giveaway', help: 'Only whole words count: “art” does not hide “start”, and “turbine” does not hide “turbines”.', read: readWord },
   { list: 'links', title: 'Links', label: 'Ignore a link', placeholder: 'https://example.com/jane', help: 'The address of a post, a person or a page. Everything below it is ignored too.', read: readLink }
 ];
 
@@ -84,7 +84,7 @@ function IgnoreList({ store, list, title, nameOf = (value) => value, children })
       <ul>
         {found.toReversed().slice(0, limit).map((entry) => (
           <li key={entry} class="entry">
-            <span>{nameOf(entry)}{list === 'topics' && hiddenTopics.includes(entry) && <span class="quiet"> hides nothing while it is switched off under Topics</span>}</span>
+            <span>{nameOf(entry)}{list === 'topics' && hiddenTopics.includes(entry) && <span class="quiet"> hides nothing while it is switched off under Topic labels</span>}</span>
             <IconButton icon="close" label={`Stop ignoring ${nameOf(entry)}`} onClick={() => stop(entry)} />
           </li>
         ))}

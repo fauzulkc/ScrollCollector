@@ -12,7 +12,7 @@ import { defaultSettings } from '../lib/settings/settings.js';
 import { DEFAULT_SITES, EVERY_PAGE, pagesOf } from '../lib/sites.js';
 import { SettingsPage } from '../panel/pages/SettingsPage.jsx';
 import { readAuthor, readLink, readSite, readWord } from '../panel/settings/entries.js';
-import { describeBrowserModel, describeService } from '../panel/settings/opinion-words.js';
+import { describeBrowserModel, describeService, whyNobodyIsAsked } from '../panel/settings/opinion-words.js';
 import { Store } from '../panel/store.js';
 import { Notices, useStore } from '../panel/ui.jsx';
 import { createApp } from '../worker/app.js';
@@ -320,6 +320,7 @@ describe('ignored', () => {
     [readSite, 'https://www.com.au/', 'Many websites end with com.au.'],
     [readWord, '', 'Type a word'],
     [readWord, 'crypto, giveaway', 'one word or phrase at a time'],
+    [readWord, '#', 'A word needs at least one letter, digit or emoji.'],
     [readLink, 'abc', 'This is not a link.'],
     [readLink, 'not a url', 'This is not a link.'],
     [readLink, 'reddit', 'This is not a link.'],
@@ -333,6 +334,8 @@ describe('ignored', () => {
     [readAuthor, 'jane.doe', 'jane.doe'],
     [readSite, 'https://www.Reddit.com/r/robots', 'reddit.com'],
     [readWord, 'free money', 'free money'],
+    [readWord, '#ad', '#ad'],
+    [readWord, '🎉', '🎉'],
     [readLink, 'example.com/jane/?utm_source=share#top', 'https://example.com/jane'],
     [readLink, 'https://x.com/ada/status/7?s=20', 'https://x.com/ada/status/7']
   ])('%o takes %j as %j', (read, text, value) => {
@@ -342,6 +345,7 @@ describe('ignored', () => {
   it('hides posts that are there already, says how many, and brings them back', async () => {
     const { store } = await open({ posts: [{ text: 'a giveaway today' }, { text: 'no giveaways' }, { text: 'another giveaway', author: 'Ada Kim' }] });
     unfold('Words');
+    await sees('Only whole words count: “art” does not hide “start”, and “turbine” does not hide “turbines”.');
     enter('Ignore a word or phrase', 'Giveaway');
     await sees('Ignoring “Giveaway”. 2 posts are hidden by that.', '1 · hides 2 posts');
     expect(store.view.all).toBe(1);
@@ -382,6 +386,23 @@ describe('ignored', () => {
     expect(store.settings.ignored.links).toHaveLength(2);
   });
 
+  it('refuses a sign by itself, and lets go of one that an older version took', async () => {
+    const { app, store } = await open();
+    const older = { ...store.settings, ignored: { ...store.settings.ignored, words: ['crypto', '#'] } };
+    app.useSettings(older);
+    store.settings = older;
+    act(() => store.changed());
+    unfold('Words');
+    click('Stop ignoring #');
+    await sees('No longer ignoring “#”.');
+    expect(store.settings.ignored.words).toEqual(['crypto']);
+    enter('Ignore a word or phrase', '#');
+    await sees('A word needs at least one letter, digit or emoji.');
+    expect(control('Ignore a word or phrase').value).toBe('#');
+    enter('Ignore a word or phrase', '🎉');
+    await sees('Ignoring “🎉”.');
+  });
+
   it('takes entries as fast as somebody types them, and keeps what was typed meanwhile', async () => {
     const { store } = await open();
     unfold('Words');
@@ -419,7 +440,7 @@ describe('ignored', () => {
     choose('Ignore a topic', 'Politics');
     await sees('Ignoring “Politics”. 1 post is hidden by that.', '1 · hides 1 post');
     await change({ type: 'show-topic', topic: 't3', shown: false });
-    await sees('hides nothing while it is switched off under Topics');
+    await sees('hides nothing while it is switched off under Topic labels');
     click('Stop ignoring Politics');
     await until(() => expect(store.settings.ignored.topics).toEqual([]));
     await change(...TOPICS.map(({ id }) => ({ type: 'show-topic', topic: id, shown: false })));
@@ -427,11 +448,11 @@ describe('ignored', () => {
   });
 });
 
-describe('topics', () => {
+describe('topic labels', () => {
   it('has a named switch for each of the 25 labels', async () => {
     const { store } = await open();
-    unfold('Topics', 1);
-    await sees('Topics are labels. They never decide what is collected.', '25 of 25 switched on');
+    unfold('Topic labels');
+    await sees('They never decide what is collected. To hide the posts of a topic, leave its label on and add it to “Topics” under “Ignored”.', '25 of 25 switched on');
     click('Weather');
     await until(() => expect(store.settings.hiddenTopics).toEqual(['t5']));
     await sees('24 of 25 switched on');
@@ -459,12 +480,37 @@ describe('second opinions', () => {
     expect(new Set(words).size).toBe(words.length);
     expect(words[0]).toBe('Nothing is sent, because there is no key for OpenAI.');
     expect(words[1]).toBe('Nothing is sent, because Chrome does not let ScrollCollector contact api.openai.com.');
-    expect(words[3]).toBe('Nothing more is sent today: the 1,000 questions are used up.');
+    expect(words[3]).toBe('Nothing more is sent today: the 1,000 questions are used up. Possible matches collected until tomorrow are not asked about later either.');
+    expect(describeState('paused', { perDay: 1 })).toContain('the 1 question is used up.');
     expect(words[4]).toContain('The key was refused.');
     expect(words.filter((sentence) => sentence.startsWith('Ready'))).toHaveLength(1);
     for (const state of ['ready', 'paused']) expect(describeState(state, { perDay: 0 })).toBe('Nothing is sent, because the limit is 0 questions a day.');
     expect(describeState('ready', {}, { paused: true })).toBe('Ready, but nothing is sent while ScrollCollector is paused.');
     expect(describeState('no-key', { cloud: 'jev' })).toBe('Checking…');
+  });
+
+  it('says in one sentence why nobody is asked, but only when a cloud service was meant to be', () => {
+    /** Whatever Chrome's model does. */
+    const status = (cloud) => /** @type {any} */ ({ browser: { state: 'failed', error: 'It has stopped working.' }, cloud: { state: 'ready', provider: 'openai', error: '', usedToday: 3, ...cloud } });
+    const why = (cloud, chosen = {}) => whyNobodyIsAsked(status(cloud), settings({ cloud: 'openai', ...chosen }));
+    expect(why({ state: 'no-key' })).toBe('Second opinions have stopped: there is no key for OpenAI.');
+    expect(why({ state: 'no-access' })).toBe('Second opinions have stopped: Chrome does not let ScrollCollector contact api.openai.com.');
+    expect(why({ state: 'paused' })).toBe('Second opinions have stopped for today: the 1,000 questions are used up.');
+    for (const [error, reason] of [
+      ['OpenAI refused the key. Enter a new one.', 'OpenAI refused the key.'],
+      ['OpenAI does not offer you the model "gpt-5.4-nano". Choose another one.', 'OpenAI does not offer you the model "gpt-5.4-nano".'],
+      ['Your OpenAI account has no credit left, or its limit is reached. Change that at OpenAI, then test it here.', 'your OpenAI account has no credit left, or its limit is reached.'],
+      ['OpenAI did not answer within 10 seconds. It is tried again later.', 'OpenAI did not answer within 10 seconds.']
+    ]) expect(why({ state: 'failed', error })).toBe(`The last second opinion failed: ${reason}`);
+
+    expect(why({})).toBe('');
+    expect(whyNobodyIsAsked(null, settings({ cloud: 'openai' }))).toBe(''); // the worker has not answered yet
+    for (const state of ['no-key', 'no-access', 'paused', 'failed']) {
+      expect(why({ state }, { cloud: 'jev' }), state).toBe(''); // still about the service of before
+      expect(why({ state }, { cloud: 'none' }), state).toBe('');
+      expect(why({ state }, { perDay: 0 }), state).toBe(''); // the person wants no questions
+    }
+    expect(why({ state: 'off', provider: 'none' }, { cloud: 'none' })).toBe('');
   });
 
   it('downloads Chrome’s model on a click, shows how far it is, and tells the worker', async () => {
@@ -557,7 +603,7 @@ describe('second opinions', () => {
   it('never shows a key again once it is saved', async () => {
     const written = ['log', 'info', 'warn', 'error', 'debug'].map((name) => vi.spyOn(console, name));
     const { opinions, report, store } = await open(withOpenAI());
-    await sees('Nothing is sent, because there is no key for OpenAI.', '3 questions asked today.');
+    await sees('Nothing is sent, because there is no key for OpenAI.', '3 questions asked today, tests included.');
     expect(control('OpenAI key').type).toBe('password');
     opinions.answer = async () => ({ ok: false, error: 'This does not look like a key.' });
     enter('OpenAI key', KEY);
@@ -579,6 +625,14 @@ describe('second opinions', () => {
     await sees('Remove the OpenAI key?');
     click('Remove');
     expect(opinions.sent.at(-1)).toEqual({ type: MESSAGE.SET_KEY, provider: 'openai', value: '' });
+  });
+
+  it('links to the page where a key is made', async () => {
+    await open(withOpenAI());
+    const { href, target, rel } = control('Get a key at platform.openai.com');
+    expect({ href, target, rel }).toEqual({ href: 'https://platform.openai.com/api-keys', target: '_blank', rel: 'noreferrer' });
+    choose('Cloud service: OpenAI', 'Jev');
+    await until(() => expect(control('Get a key at console.typesafe.ai').href).toBe('https://console.typesafe.ai/keys'));
   });
 
   it('lets somebody remove a key of a service that is not chosen any more', async () => {
@@ -616,6 +670,90 @@ describe('second opinions', () => {
     await sees('OpenAI does not accept this key.');
     report({ keys: { ...savedKey.keys, openai: { set: true, ending: 'ABCD' } } });
     await until(() => expect(seen()).not.toContain('OpenAI does not accept this key.'));
+  });
+
+  const cloud = (state, error = '') => ({ cloud: { state, provider: 'openai', error, usedToday: 4 } });
+  const times = (text) => seen().split(text).length - 1;
+
+  it.each([
+    ['OpenAI', withOpenAI({ state: 'ready' }, savedKey), cloud],
+    ["Chrome's built-in model", { status: { browser: { state: 'ready', error: '' } } }, (state, error = '') => ({ browser: { state, error } })]
+  ])('says only once why a test of %s failed, whoever fails again', async (name, start, state) => {
+    const { opinions, report } = await open(start);
+    for (const [error, rest] of [[`${name} could not be reached. Look at it.`, ''], [`${name} has trouble at the moment.`, ' It is tried again later.']]) {
+      const answers = [Promise.withResolvers(), Promise.withResolvers()];
+      opinions.answer = () => answers[0].promise;
+      click(`Test ${name}`);
+      answers[0].resolve({ ok: false, error });
+      await sees(error);
+      expect(times(error)).toBe(1);
+      report(state('failed', error + rest)); // the worker says it a moment later
+      await sees(`The last question was not answered. ${error}${rest}`, 'The test failed.');
+      expect(times(error)).toBe(1);
+
+      // The same again: the state does not change, but the person sees that something has happened.
+      opinions.answer = () => answers[1].promise;
+      click(`Test ${name}`);
+      await sees('Waiting for an answer…');
+      expect(seen()).not.toContain('The test failed.');
+      answers[1].resolve({ ok: false, error });
+      await sees('The test failed.');
+      expect(times(error)).toBe(1);
+
+      // A question has been answered since.
+      report(state('ready'));
+      await until(() => expect(seen()).not.toContain('The test failed.'));
+      expect(times(error)).toBe(0);
+    }
+  });
+
+  it('forgets that a service worked as soon as it fails', async () => {
+    const { opinions, report } = await open(withOpenAI({ state: 'failed', error: 'OpenAI refused the key. Enter a new one.' }, savedKey));
+    opinions.answer = async () => ({ ok: true, milliseconds: 840 });
+    click('Test OpenAI');
+    await sees('It works. OpenAI answered in 0.8 seconds.');
+    report(cloud('ready')); // the worker says it a moment later
+    await sees('Ready. OpenAI is asked about new possible matches.', 'It works.');
+    report(cloud('failed', 'OpenAI has trouble at the moment. It is tried again later.'));
+    await sees('OpenAI has trouble at the moment.');
+    await until(() => expect(seen()).not.toContain('It works.'));
+    report(cloud('ready'));
+    await sees('Ready. OpenAI is asked about new possible matches.');
+    expect(seen()).not.toContain('It works.');
+
+    // The same when Chrome does not let it be contacted any more.
+    click('Test OpenAI');
+    await sees('It works.');
+    report(cloud('no-access'));
+    await until(() => expect(seen()).not.toContain('It works.'));
+    opinions.answer = async () => ({ ok: false, error: 'Allow Chrome to contact this service first.' });
+    click('Test OpenAI');
+    await sees('Allow Chrome to contact this service first.');
+    report(cloud('ready'));
+    await until(() => expect(seen()).not.toContain('Allow Chrome to contact this service first.'));
+  });
+
+  it.each([true, false])('keeps the result of the test that was the last question of the day (it works: %s)', async (ok) => {
+    const error = 'OpenAI refused the key. Enter a new one.';
+    const { opinions, report } = await open(withOpenAI({ state: 'failed', error }, savedKey));
+    opinions.answer = async () => (ok ? { ok, milliseconds: 840 } : { ok, error });
+    click('Test OpenAI');
+    await sees(ok ? 'It works.' : 'The test failed.');
+    report(cloud('paused'));
+    await sees('Nothing more is sent today', ok ? 'It works. OpenAI answered in 0.8 seconds.' : error);
+    expect(times(error)).toBe(ok ? 0 : 1);
+  });
+
+  it('gives the reason itself where the state does not: a service that is not asked can be tested too', async () => {
+    const { opinions, report } = await open(withOpenAI({ state: 'ready' }, savedKey));
+    report({ browser: { state: 'ready', error: '' } });
+    await sees('Ready, but not asked as long as OpenAI is chosen below.');
+    opinions.answer = async () => ({ ok: false, error: "Chrome's built-in model could not be started. Restarting Chrome may help." });
+    click("Test Chrome's built-in model");
+    await sees('could not be started. Restarting Chrome may help.');
+    report(cloud('failed', 'OpenAI refused the key. Enter a new one.'));
+    await sees('OpenAI refused the key.', 'could not be started. Restarting Chrome may help.');
+    expect(seen()).not.toContain('The test failed.');
   });
 
   it('checks the limit, the address and the model before they are saved', async () => {
@@ -670,6 +808,20 @@ describe('your data', () => {
     [...document.querySelectorAll('dialog button')].at(-1).click();
     await sees('All posts were erased.', '0 posts of at most 10,000');
     expect(store.settings.prompts).toHaveLength(1);
+  });
+});
+
+describe('colours', () => {
+  it('can follow the system again after somebody chose others, and show what the button in the header chose', async () => {
+    const { store, change } = await open();
+    choose('Colours: Like the system', 'Dark');
+    await until(() => control('Colours: Dark'));
+    expect(store.settings.theme).toBe('dark');
+    await change({ type: 'set', name: 'theme', value: 'light' });
+    await until(() => control('Colours: Light'));
+    choose('Colours: Light', 'Like the system');
+    await until(() => control('Colours: Like the system'));
+    expect(store.settings.theme).toBe('system');
   });
 });
 
