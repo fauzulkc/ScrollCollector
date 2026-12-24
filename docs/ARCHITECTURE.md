@@ -124,6 +124,8 @@ One table of sites (`content/sites/*.js`, the shape is in `content/site.js`), on
   `[contenteditable]`; no button labels, no counters; emoji images as their `alt`; the author apart from the text;
   a quoted post as a quote with its author.
 - **Which.** Exactly one post per card with its own address and author. A comment is never the post it is under.
+- **Again.** When a prompt or an ignore list changes, pages offer the posts again that were refused and are still
+  there (`PAGE_STATE.offerAgain`), so a new prompt finds what is on the open page.
 - **Trouble.** A page of a known site that shows posts none of which can be read says so once (`PAGE_TROUBLE`).
 - A newer copy of the reader (after an update) replaces the older one in the same page.
 
@@ -142,8 +144,9 @@ Only possible matches are asked about, after they are stored, one at a time. The
 facts: a possible match of a collecting prompt without an answer to that prompt's words.
 
 - `browser`: Chrome's built-in model, on the device, used by itself once Chrome has it (the newest 200 questions).
-- `openai`, `jev`: only if the person switched that service on, one of them, never as a chain (DEC-5), only for
-  posts collected from then on, at most `perDay` a day, never a picture.
+- `openai`, `jev`: only if the person switched that service on and Chrome was allowed to contact it, one of them, never
+  as a chain (DEC-5), only for posts collected from then on, at most `perDay` a day, never a picture. E-mail addresses
+  and phone numbers in the text are blanked before it is sent; what is stored on the device stays as it was written.
 
 An answer near one half means "not sure": the post stays a possible match.
 

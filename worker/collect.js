@@ -114,7 +114,10 @@ export function createCollector(app) {
       async [MESSAGE.POSTS]({ posts }, sender) {
         const host = hostOf(sender);
         const seen = Array.isArray(posts) ? posts.slice(0, MAXIMUM_POSTS) : [];
-        return { results: isWanted(host) ? await collect(seen, host) : seen.map(() => POST_STATUS.IGNORED) };
+        if (!isWanted(host)) return { results: seen.map(() => POST_STATUS.IGNORED) };
+        const { troubledSites } = app.status.current;
+        if (seen.length && troubledSites.includes(siteOf(host))) app.status.set({ troubledSites: troubledSites.filter((site) => site !== siteOf(host)) });
+        return { results: await collect(seen, host) };
       },
       /** @param {object} _ @param {chrome.runtime.MessageSender} sender */
       [MESSAGE.PAGE_READY](_, sender) {

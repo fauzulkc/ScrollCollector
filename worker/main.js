@@ -8,8 +8,12 @@ const app = createApp();
 
 chrome.runtime.onMessage.addListener(app.onMessage);
 chrome.runtime.onInstalled.addListener(() => app.pages.reachOpenTabs());
-chrome.permissions.onAdded.addListener(() => app.pages.accessChanged());
-chrome.permissions.onRemoved.addListener(() => app.pages.accessChanged());
+for (const event of [chrome.permissions.onAdded, chrome.permissions.onRemoved]) {
+  event.addListener(() => {
+    app.inBackground(app.pages.accessChanged());
+    app.inBackground(app.ready.then(() => app.opinions.refresh()));
+  });
+}
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
 app.start();

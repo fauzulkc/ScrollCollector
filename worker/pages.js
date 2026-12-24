@@ -60,13 +60,13 @@ export function createPages(app) {
       await startIn(await register());
       app.tell({ type: MESSAGE.CHANGED, settings: true });
     },
-    /** Tells every page whether it is read now. */
-    async settingsChanged() {
+    /** Tells every page whether it is read now, and whether posts it was refused are worth offering again. */
+    async settingsChanged({ offerAgain = false } = {}) {
       await startIn(await register());
       for (const tab of await tabs.query({})) {
         if (tab.id === undefined || !tab.url) continue; // Chrome shows addresses of allowed sites only
         const enabled = app.isReading() && isReadable(new URL(tab.url).hostname, app.settings);
-        tabs.sendMessage(tab.id, { type: MESSAGE.PAGE_STATE, enabled }).catch(() => {});
+        tabs.sendMessage(tab.id, { type: MESSAGE.PAGE_STATE, enabled, offerAgain }).catch(() => {});
       }
     },
     handlers: {}

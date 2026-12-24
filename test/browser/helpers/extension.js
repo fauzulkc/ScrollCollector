@@ -11,11 +11,13 @@ import { chromium } from '@playwright/test';
 const BUILT = path.resolve(import.meta.dirname, '../../..', process.env.EXTENSION ?? 'dist/ext');
 
 /**
- * @param {{ extension?: string, profile?: string, headless?: boolean, viewport?: { width: number, height: number } }} [options]
- *   `profile`: a folder kept from an earlier start, for tests that restart the browser
+ * @param {{ extension?: string, allow?: string[], profile?: string, headless?: boolean, viewport?: { width: number, height: number } }} [options]
+ *   `allow`: pages of added sites, e.g. 'https://example.com/*', that count as allowed by the person: nobody can answer
+ *   Chrome's question in a test. `profile`: a folder kept from an earlier start, for tests that restart the browser
  */
-export async function startExtension({ extension = BUILT, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scrollcollector-')), headless = true, viewport = { width: 420, height: 800 } } = {}) {
+export async function startExtension({ extension = BUILT, allow = [], profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scrollcollector-')), headless = true, viewport = { width: 420, height: 800 } } = {}) {
   if (!fs.existsSync(path.join(extension, 'manifest.json'))) throw new Error(`${extension} is missing: run \`npm run build\`.`);
+  if (allow.length) extension = copyThatMayRead(extension, allow, profile);
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless,
@@ -56,4 +58,14 @@ export async function startExtension({ extension = BUILT, profile = fs.mkdtempSy
       if (!keepProfile) fs.rmSync(profile, { recursive: true, force: true });
     }
   };
+}
+
+/** A copy of the build whose manifest has the pages as given. It lives in the profile, so its id stays the same there. @param {string} extension @param {string[]} pages @param {string} profile */
+function copyThatMayRead(extension, pages, profile) {
+  const copy = path.join(profile, 'extension-under-test');
+  fs.cpSync(extension, copy, { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'manifest.json'), 'utf8'));
+  manifest.host_permissions.push(...pages);
+  fs.writeFileSync(path.join(copy, 'manifest.json'), JSON.stringify(manifest));
+  return copy;
 }

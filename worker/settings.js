@@ -24,8 +24,10 @@ export function createSettingsCommands(app) {
 
     /** @param {(settings: Settings) => unknown} part */
     const differs = (part) => JSON.stringify(part(before)) !== JSON.stringify(part(settings));
-    if (differs(({ hasStarted, paused, sites, everySite }) => [hasStarted, paused, sites, everySite])) app.inBackground(app.pages.settingsChanged());
-    if (differs(({ prompts, strictness, rememberSkipped }) => [prompts.map(({ text, enabled, collects }) => [text, enabled, collects]), strictness, rememberSkipped])) {
+    const matchesOthers = differs(({ prompts, strictness, rememberSkipped }) => [prompts.map(({ text, enabled, collects }) => [text, enabled, collects]), strictness, rememberSkipped]);
+    const offerAgain = matchesOthers || differs(({ ignored, collectAds }) => [ignored, collectAds]);
+    if (offerAgain || differs(({ hasStarted, paused, sites, everySite }) => [hasStarted, paused, sites, everySite])) app.inBackground(app.pages.settingsChanged({ offerAgain }));
+    if (matchesOthers) {
       app.inBackground(app.tidy.run().then(() => app.opinions.resume()));
     }
     if (differs(({ secondOpinion }) => secondOpinion)) app.inBackground(app.opinions.settingsChanged());

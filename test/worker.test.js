@@ -241,6 +241,38 @@ describe('sites the person added', () => {
   });
 });
 
+describe('open pages', () => {
+  it('offer refused posts again when a prompt or an ignore list changes, and only then', async () => {
+    const { app, toldTabs } = await start({ tabs: [{ id: 4, url: 'https://www.linkedin.com/feed/' }] });
+    await begin(app);
+    await vi.waitFor(() => expect(toldTabs).toHaveLength(1));
+    const heardAfter = async (/** @type {object} */ next) => {
+      toldTabs.length = 0;
+      await change(app, next);
+      await vi.waitFor(() => expect(toldTabs).toHaveLength(1));
+      return toldTabs[0].message;
+    };
+    expect(await heardAfter({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } })).toMatchObject({ enabled: true, offerAgain: true });
+    expect(await heardAfter({ type: 'set', name: 'collectAds', value: true })).toMatchObject({ offerAgain: true });
+    expect(await heardAfter({ type: 'ignore', list: 'words', value: 'gardens' })).toMatchObject({ offerAgain: true });
+    expect(await heardAfter({ type: 'set', name: 'paused', value: true })).toMatchObject({ enabled: false, offerAgain: false });
+    toldTabs.length = 0;
+    await change(app, { type: 'edit-prompt', id: 'p', name: 'Robots' });
+    await change(app, { type: 'set', name: 'theme', value: 'dark' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toldTabs).toEqual([]);
+  });
+
+  it('are no longer in trouble once a post of the site can be read', async () => {
+    const { app } = await start();
+    await begin(app);
+    await send(app, { type: MESSAGE.PAGE_TROUBLE }, FEED);
+    expect(app.status.current.troubledSites).toEqual(['linkedin.com']);
+    await offer(app, post('robots'));
+    expect(app.status.current.troubledSites).toEqual([]);
+  });
+});
+
 describe('tidying', () => {
   const settings = { strictness: 'balanced', rememberSkipped: false };
   const stored = (row, more = {}) => ({ row, at: row, collected: true, favourite: false, kept: false, vector: new Int8Array(384), familiar: true, answers: {}, ...more });
