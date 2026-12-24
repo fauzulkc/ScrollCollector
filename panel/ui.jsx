@@ -25,7 +25,7 @@ const PATHS = {
   hidden: 'M4 4l16 16M9.9 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a18 18 0 0 1-2.6 3.3M6.6 6.7A17 17 0 0 0 2 12s4 7 10 7a10 10 0 0 0 5.3-1.6',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01',
   moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  more: 'M5 11.6a.4.4 0 1 0 0 .8.4.4 0 0 0 0-.8Zm7 0a.4.4 0 1 0 0 .8.4.4 0 0 0 0-.8Zm7 0a.4.4 0 1 0 0 .8.4.4 0 0 0 0-.8Z',
   pause: 'M8 5v14M16 5v14',
   pencil: 'M4 20h4L19 9l-4-4L4 16v4Z',
   play: 'M7 4v16l13-8L7 4Z',
@@ -72,6 +72,64 @@ export const Switch = ({ checked, onChange, label, showLabel = false, disabled, 
   </button>
 );
 
+/** Whether what is pressed belongs to a text somebody is writing. @param {EventTarget|null} target */
+export const isTyping = (target) => target instanceof Element && target.closest('input, textarea, select, [contenteditable]') !== null;
+
+/**
+ * Arrow keys, Home and End move the focus through a row of buttons, so that Tab stops only once for all of them.
+ * @param {import('preact').TargetedKeyboardEvent<HTMLElement>} event   on the row
+ * @returns {HTMLButtonElement|undefined} the button that got the focus
+ */
+export function stepInRow(event) {
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')].map((button) => /** @type {HTMLButtonElement} */ (button));
+  const at = buttons.findIndex((button) => button === document.activeElement);
+  const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
+  if (to === undefined) return undefined;
+  event.preventDefault();
+  const next = buttons[(to + buttons.length) % buttons.length];
+  next.focus();
+  return next;
+}
+
+/** Between a button and what opens beside it, and between that and the edge of the window, in pixels. */
+const GAP = 4;
+const EDGE = 8;
+
+/**
+ * Something that opens beside a button, in front of everything else. It stays with the button when the page moves,
+ * and closes when the button leaves the window, on a click elsewhere and with Escape. The focus goes back to the button.
+ * @param {{ beside: import('preact').RefObject<HTMLElement|null>, onClose: () => void, children: Children } & import('preact').HTMLAttributes<HTMLDivElement>} props
+ */
+export function Popup({ beside, onClose, children, ...rest }) {
+  const popup = useRef(/** @type {HTMLDivElement|null} */ (null));
+  useLayoutEffect(() => {
+    const element = /** @type {HTMLDivElement} */ (popup.current);
+    const button = /** @type {HTMLElement} */ (beside.current);
+    const place = () => {
+      const { left, top, bottom } = button.getBoundingClientRect();
+      const below = innerHeight - bottom;
+      const isBelow = below >= element.scrollHeight + 2 * EDGE || below >= top;
+      element.style.top = isBelow ? `${bottom + GAP}px` : 'auto';
+      element.style.bottom = isBelow ? 'auto' : `${innerHeight - top + GAP}px`;
+      element.style.maxHeight = `${(isBelow ? below : top) - GAP - EDGE}px`;
+      element.style.left = `${Math.max(EDGE, Math.min(left, innerWidth - element.offsetWidth - EDGE))}px`;
+    };
+    const watcher = new IntersectionObserver((entries) => { if (!entries[entries.length - 1].isIntersecting) onClose(); });
+    element.showPopover();
+    place();
+    watcher.observe(button);
+    document.addEventListener('scroll', place, { capture: true, passive: true });
+    addEventListener('resize', place);
+    return () => {
+      if (element.contains(document.activeElement)) button.focus({ preventScroll: true });
+      watcher.disconnect();
+      document.removeEventListener('scroll', place, { capture: true });
+      removeEventListener('resize', place);
+    };
+  }, []);
+  return <div ref={popup} popover="auto" onToggle={(event) => { if (/** @type {ToggleEvent} */ (/** @type {unknown} */ (event)).newState === 'closed') onClose(); }} {...rest}>{children}</div>;
+}
+
 /**
  * One line of a menu.
  * @typedef {object} MenuItem
@@ -86,93 +144,79 @@ export const Switch = ({ checked, onChange, label, showLabel = false, disabled, 
 /**
  * A button that opens a list of choices. Arrow keys, Home, End and the first letters move, Enter chooses, Escape
  * closes and gives the focus back.
- * @param {{ label: string, items: MenuItem[], onPick: (id: string) => void, children: Children, class?: string, active?: boolean, disabled?: boolean, note?: string }} props
+ * @param {{ label: string, items: MenuItem[], onPick: (id: string) => void, children: Children, class?: string, active?: boolean, disabled?: boolean, note?: string, tabIndex?: number }} props
  *   `label` names the button for screen readers and as its tooltip; `active`: a filter is set
  */
-export function Menu({ label, items, onPick, children, class: className = 'icon-button', active = false, disabled = false, note }) {
+export function Menu({ label, items, onPick, children, class: className = 'icon-button', active = false, disabled = false, note, tabIndex }) {
   const [open, setOpen] = useState(false);
   const button = useRef(/** @type {HTMLButtonElement|null} */ (null));
-  const list = useRef(/** @type {HTMLDivElement|null} */ (null));
   const typed = useRef({ text: '', at: 0 });
   const id = useId();
+  const first = Math.max(0, items.findIndex((item) => item.checked));
 
-  useLayoutEffect(() => {
-    if (!open || !list.current || !button.current) return;
-    const menu = list.current;
-    menu.showPopover();
-    const from = button.current.getBoundingClientRect();
-    const size = menu.getBoundingClientRect();
-    const below = innerHeight - from.bottom;
-    menu.style.left = `${Math.max(8, Math.min(from.left, innerWidth - size.width - 8))}px`;
-    if (below >= size.height + 12 || below >= from.top) {
-      menu.style.top = `${from.bottom + 4}px`;
-      menu.style.maxHeight = `${below - 12}px`;
-    } else {
-      menu.style.bottom = `${innerHeight - from.top + 4}px`;
-      menu.style.maxHeight = `${from.top - 12}px`;
-    }
-    /** @type {HTMLElement|null} */ (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector('[role^="menuitem"]'))?.focus();
-  }, [open]);
-
-  const close = (giveFocusBack = true) => {
+  const pick = (/** @type {string} */ picked) => {
     setOpen(false);
-    if (giveFocusBack) button.current?.focus();
+    // Before anything happens: a question that opens now gives the focus back to where it is.
+    button.current?.focus();
+    onPick(picked);
   };
 
-  /** @param {KeyboardEvent} event */
+  /** The line that starts with what was typed a moment ago; the same letter again finds the next one. @param {string} letter @param {number} at */
+  const find = (letter, at) => {
+    const now = Date.now();
+    typed.current = { text: (now - typed.current.at < 700 ? typed.current.text : '') + letter, at: now };
+    const isRepeated = [...typed.current.text].every((other) => other === letter);
+    const from = isRepeated ? at + 1 : at;
+    const order = items.map((_, i) => (from + i) % items.length);
+    return order.find((i) => items[i].label.toLowerCase().startsWith(isRepeated ? letter : typed.current.text)) ?? at;
+  };
+
+  /** @param {import('preact').TargetedKeyboardEvent<HTMLElement>} event */
   const onKeyDown = (event) => {
-    const lines = /** @type {HTMLElement[]} */ ([...(list.current?.querySelectorAll('[role^="menuitem"]') ?? [])]);
+    // What is pressed in a menu is for the menu, never for the page under it.
+    event.stopPropagation();
+    const lines = /** @type {HTMLElement[]} */ ([...event.currentTarget.querySelectorAll('[role^="menuitem"]')]);
     const at = lines.indexOf(/** @type {HTMLElement} */ (document.activeElement));
-    const go = (/** @type {number} */ to) => lines[(to + lines.length) % lines.length]?.focus();
+    const go = (/** @type {number} */ to) => lines[(to + lines.length) % lines.length].focus();
     if (event.key === 'ArrowDown') go(at + 1);
     else if (event.key === 'ArrowUp') go(at - 1);
     else if (event.key === 'Home') go(0);
     else if (event.key === 'End') go(lines.length - 1);
-    else if (event.key === 'Escape') close();
-    else if (event.key === 'Tab') return close(false);
-    else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const now = Date.now();
-      typed.current = { text: (now - typed.current.at < 700 ? typed.current.text : '') + event.key.toLowerCase(), at: now };
-      const found = items.findIndex((item) => item.label.toLowerCase().startsWith(typed.current.text));
-      if (found >= 0) go(found);
-    } else return;
+    else if (event.key === 'Tab') return setOpen(false);
+    else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) go(find(event.key.toLowerCase(), at));
+    else return;
     event.preventDefault();
-    event.stopPropagation();
   };
 
   return (
     <>
-      <button ref={button} type="button" class={`${className}${active ? ' is-active' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} disabled={disabled} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" class={`${className}${active ? ' is-active' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} disabled={disabled} tabIndex={tabIndex} onClick={() => setOpen(!open)}>
         {children}
       </button>
       {open && (
-        <div ref={list} id={id} class="menu" role="menu" aria-label={label} popover="auto" onKeyDown={onKeyDown} onToggle={(event) => { if (/** @type {ToggleEvent} */ (/** @type {unknown} */ (event)).newState === 'closed') setOpen(false); }}>
+        <Popup beside={button} onClose={() => setOpen(false)} id={id} class="menu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
           {note && <p class="menu-note">{note}</p>}
-          {items.map((item) => (
-            <button key={item.id} type="button" tabIndex={-1} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} class={`menu-item${item.danger ? ' is-danger' : ''}${item.separated ? ' is-separated' : ''}`} onClick={() => { close(); onPick(item.id); }}>
+          {items.map((item, i) => (
+            <button key={item.id} type="button" tabIndex={-1} autofocus={i === first} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} class={`menu-item${item.danger ? ' is-danger' : ''}${item.separated ? ' is-separated' : ''}`} onClick={() => pick(item.id)}>
               <span class="menu-label">{item.label}</span>
               {item.count !== undefined && <span class="menu-count">{count(item.count)}</span>}
               {item.checked && <Icon name="check" size={14} />}
             </button>
           ))}
-        </div>
+        </Popup>
       )}
     </>
   );
 }
 
 /**
- * A question in front of everything else. Escape and "Cancel" close it, and the focus goes back to where it was.
+ * A question in front of everything else. Escape and "Cancel" close it; the browser gives the focus back to where it was.
  * @param {{ title: string, children?: Children, confirm: string, danger?: boolean, onConfirm: () => void, onClose: () => void }} props
  */
 export function Dialog({ title, children, confirm, danger = false, onConfirm, onClose }) {
   const dialog = useRef(/** @type {HTMLDialogElement|null} */ (null));
   const id = useId();
-  useEffect(() => {
-    const before = /** @type {HTMLElement|null} */ (document.activeElement);
-    dialog.current?.showModal();
-    return () => before?.focus();
-  }, []);
+  useLayoutEffect(() => dialog.current?.showModal(), []);
   return (
     <dialog ref={dialog} class="dialog" aria-labelledby={id} onClose={onClose}>
       <h2 id={id}>{title}</h2>
@@ -185,15 +229,47 @@ export function Dialog({ title, children, confirm, danger = false, onConfirm, on
   );
 }
 
-/** Short messages at the bottom of the panel, read out by screen readers. @param {{ store: Store }} props */
-export const Notices = ({ store }) => (
-  <div class="notices" role="status">
-    {store.notices.map(({ id, text, action }) => (
-      <div class="notice" key={id}>
-        <span>{text}</span>
-        {action && <button type="button" class="notice-action" onClick={() => { store.dismiss(id); action.run(); }}>{action.label}</button>}
-        <IconButton icon="close" label="Close this message" onClick={() => store.dismiss(id)} />
-      </div>
-    ))}
-  </div>
-);
+/**
+ * Short messages at the bottom of the panel, read out by screen readers. Ctrl+Z does what the last "Undo" offers. When
+ * a message with the focus goes away, the focus returns to where it came from.
+ * @param {{ store: Store }} props
+ */
+export function Notices({ store }) {
+  const box = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const cameFrom = useRef(/** @type {HTMLElement|null} */ (null));
+  const hadFocus = box.current?.contains(document.activeElement);
+
+  useLayoutEffect(() => {
+    if (!hadFocus || box.current?.contains(document.activeElement)) return;
+    const back = cameFrom.current?.isConnected ? cameFrom.current : /** @type {HTMLElement|null} */ (document.querySelector('[role="tab"][aria-selected="true"]'));
+    back?.focus();
+  });
+
+  /** @param {import('./store.js').Notice} notice */
+  const act = ({ id, action }) => {
+    store.dismiss(id);
+    action?.run();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (/** @type {KeyboardEvent} */ event) => {
+      if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.ctrlKey || event.metaKey) || isTyping(event.target)) return;
+      const undoable = store.notices.findLast(({ action }) => action?.label === 'Undo');
+      if (undoable) act(undoable);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [store]);
+
+  return (
+    <div ref={box} class="notices" role="status" onFocusIn={({ relatedTarget }) => { if (relatedTarget instanceof HTMLElement && !box.current?.contains(relatedTarget)) cameFrom.current = relatedTarget; }}>
+      {store.notices.map((notice) => (
+        <div class="notice" key={notice.id}>
+          <span>{notice.text}</span>
+          {notice.action && <button type="button" class="notice-action" title={notice.action.label === 'Undo' ? 'Undo (Ctrl+Z)' : undefined} onClick={() => act(notice)}>{notice.action.label}</button>}
+          <IconButton icon="close" label="Close this message" onClick={() => store.dismiss(notice.id)} />
+        </div>
+      ))}
+    </div>
+  );
+}

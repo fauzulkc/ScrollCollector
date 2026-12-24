@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width">
   <!-- The panel itself never talks to the network: only the service worker may, and only where the person said so. -->
   <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
+  <meta name="color-scheme" content="light dark">
   <title>ScrollCollector</title>
   <link rel="stylesheet" href="panel.css">
-  <script type="module" src="panel.js"></script>
+  <!-- Nothing is shown before the script has chosen light or dark. -->
+  <script type="module" src="panel.js" blocking="render"></script>
 </head>
 <body id="panel"></body>
 </html>

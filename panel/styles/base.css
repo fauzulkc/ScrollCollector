@@ -73,6 +73,9 @@ a { color: var(--accent-text); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .quiet { color: var(--text-secondary); }
+/* only when it takes long enough to wonder */
+.opening { animation: opening 0.4s steps(1, end); }
+@keyframes opening { from { visibility: hidden; } }
 .empty { margin: auto; padding: 32px 20px; max-width: 420px; text-align: center; color: var(--text-secondary); }
 
 /* frame */
@@ -84,14 +87,14 @@ a { color: var(--accent-text); }
 .dot.is-on { background: var(--good); }
 .attention { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--caution-ground); color: var(--caution); }
 .attention.is-serious { background: var(--danger-ground); color: var(--danger); }
-.tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
-.tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-secondary); }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 8px 9px; border: 0; background: none; color: var(--text-secondary); }
 .tab:hover { color: var(--text); }
-.tab[aria-selected='true'] { border-color: var(--accent-text); color: var(--text); font-weight: 600; }
+.tab[aria-selected='true'] { padding-bottom: 7px; border-bottom: 2px solid var(--accent-text); color: var(--text); font-weight: 600; }
 .tab-count { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--text-secondary); }
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 
-/* controls */
+/* controls; with high contrast colours the system draws a transparent border or outline, but no background and no shadow */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
 .button:hover:not(:disabled) { background: var(--surface-hover); }
 .button:disabled { color: var(--text-secondary); border-color: var(--line); }
@@ -104,8 +107,8 @@ a { color: var(--accent-text); }
 .icon-button.is-active { color: var(--accent-text); }
 
 .switch { display: inline-flex; align-items: center; gap: 8px; padding: 2px; border: 0; background: none; border-radius: 99px; }
-.switch-track { flex: none; width: 32px; height: 18px; padding: 2px; border-radius: 99px; background: var(--line-strong); transition: background 0.15s; }
-.switch-thumb { display: block; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.switch-track { flex: none; width: 32px; height: 18px; padding: 1px; border: 1px solid transparent; border-radius: 99px; background: var(--line-strong); transition: background 0.15s; }
+.switch-thumb { display: block; width: 14px; height: 14px; border: 7px solid #fff; border-radius: 50%; transition: transform 0.15s; }
 .switch[aria-checked='true'] .switch-track { background: var(--accent); }
 .switch[aria-checked='true'] .switch-thumb { transform: translateX(14px); }
 .switch:disabled { color: var(--text-secondary); }
@@ -115,7 +118,16 @@ a { color: var(--accent-text); }
 .field::placeholder { color: var(--text-secondary); opacity: 1; }
 textarea.field { resize: vertical; min-height: 60px; }
 
-.menu { position: fixed; inset: auto; margin: 0; min-width: 180px; max-width: min(320px, calc(100vw - 16px)); padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.menu { position: fixed; inset: auto; margin: 0; min-width: min(180px, calc(100vw - 16px)); max-width: min(320px, calc(100vw - 16px)); padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font-size: 13px; box-shadow: var(--shadow); }
+/* a shadow at the edge where a list goes on; the first two layers scroll along and cover it at the ends */
+.menu, .author-list {
+  --edge: color-mix(in srgb, var(--text) 22%, transparent);
+  background-image: linear-gradient(var(--surface) 40%, transparent), linear-gradient(transparent, var(--surface) 60%), linear-gradient(var(--edge), transparent), linear-gradient(transparent, var(--edge));
+  background-position: top, bottom, top, bottom;
+  background-size: 100% 28px, 100% 28px, 100% 7px, 100% 7px;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: none; text-align: start; }
 .menu-item:hover, .menu-item:focus { background: var(--surface-hover); outline-offset: -2px; }
 .menu-item.is-danger { color: var(--danger); }
@@ -130,7 +142,7 @@ textarea.field { resize: vertical; min-height: 60px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 .notices { position: fixed; inset: auto 8px 8px; z-index: 5; display: grid; gap: 6px; pointer-events: none; }
-.notice { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-inline: auto; padding: 6px 6px 6px 12px; border-radius: var(--radius); background: var(--text); color: var(--ground); box-shadow: var(--shadow); pointer-events: auto; }
+.notice { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-inline: auto; padding: 5px 5px 5px 11px; border: 1px solid transparent; border-radius: var(--radius); background: var(--text); color: var(--ground); box-shadow: var(--shadow); pointer-events: auto; }
 .notice .icon-button { color: inherit; }
 .notice .icon-button:hover { background: rgb(128 128 128 / 0.35); color: inherit; }
 .notice-action { padding: 2px 8px; border: 1px solid currentColor; border-radius: 6px; background: none; font-weight: 600; white-space: nowrap; }
