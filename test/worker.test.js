@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAllPosts, readNote, NOTE } from '../lib/collection/database.js';
 import { fingerprint } from '../lib/matching/matching.js';
-import { MESSAGE, POST_STATUS, UNDO_SECONDS } from '../lib/messages.js';
+import { MAXIMUM_POSTS, MESSAGE, POST_STATUS, UNDO_SECONDS } from '../lib/messages.js';
 import { choicesIn } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
@@ -407,6 +407,44 @@ describe('commands of the panel', () => {
     expect(app.status.current.waiting).toBe(0);
     expect(app.settings.prompts).toHaveLength(1);
     expect(await offer(app, post('robots'))).toEqual([POST_STATUS.COLLECTED]);
+  });
+
+  it('erases the posts too that it is still reading', async () => {
+    const { app, engine, posts } = await start();
+    await begin(app);
+    const seen = [1, 2, 3].map(() => offer(app, ...Array.from({ length: MAXIMUM_POSTS }, () => post('robots'))));
+    await vi.waitFor(() => expect(engine.reads).not.toEqual([]), { interval: 1 });
+    await send(app, { type: MESSAGE.ERASE_EVERYTHING });
+    expect((await Promise.all(seen)).flat()).toEqual(Array(3 * MAXIMUM_POSTS).fill(POST_STATUS.IGNORED));
+    expect(await posts()).toEqual([]);
+  });
+
+  it('reads no other post until it has done what somebody clicked, however many are waiting', async () => {
+    const { app, engine, posts } = await start();
+    await begin(app);
+    await offer(app, post('robots'));
+    const seen = [1, 2, 3, 4, 5].map(() => offer(app, ...Array.from({ length: MAXIMUM_POSTS }, () => post('gardens'))));
+    await vi.waitFor(() => expect(engine.reads.length).toBeGreaterThan(1), { interval: 1 });
+    const goOn = hold(app.collection, 'change');
+    const click = send(app, { type: MESSAGE.SET_FAVOURITE, rows: [1], favourite: true });
+    const before = engine.reads.length;
+    await app.environment.pause(200); // enough for all of them
+    expect(engine.reads.length - before).toBeLessThanOrEqual(1);
+    goOn();
+    await Promise.all([click, ...seen]);
+    expect(await posts()).toHaveLength(1 + 5 * MAXIMUM_POSTS);
+  });
+
+  it('goes on reading while a click takes long to answer', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await offer(app, post('robots'));
+    const goOn = hold(app.collection, 'change');
+    const click = send(app, { type: MESSAGE.SET_FAVOURITE, rows: [1], favourite: true });
+    expect(await offer(app, post('gardens'))).toEqual([POST_STATUS.COLLECTED]);
+    goOn();
+    await click;
+    expect(await posts()).toMatchObject([{ favourite: true }, { favourite: false }]);
   });
 
   it('undoes nothing after everything was erased', async () => {

@@ -61,6 +61,7 @@ export function createPostCommands(app) {
     async [MESSAGE.ERASE_EVERYTHING]() {
       removals.clear();
       await eraseOlderData({ storage: app.environment.browser.storage.local });
+      app.collector.forget();
       await app.collection.erase();
       app.status.set({ waiting: 0 });
       app.tell({ type: MESSAGE.CHANGED, everything: true });

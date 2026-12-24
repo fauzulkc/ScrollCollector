@@ -120,7 +120,7 @@ export function createApp(environment = {}) {
       throw error;
     }
     if (app.status.current.upgrade.state === 'failed') return;
-    app.inBackground(app.pages.register());
+    app.inBackground(app.pages.reachOpenTabs());
     app.inBackground(app.status.refresh());
     app.inBackground(goOn(app, hasUnread));
   };

@@ -23,6 +23,8 @@ export function createCollector(app) {
   let looksAgain = false;
   /** @type {Promise<void>|undefined} */
   let reading;
+  /** How often everything was erased. */
+  let erasures = 0;
 
   /** @param {string} host */
   const isWanted = (host) => app.isReading() && isReadable(host, app.settings);
@@ -36,6 +38,7 @@ export function createCollector(app) {
    * @returns {Promise<string[]>} a POST_STATUS for each
    */
   async function collect(seen, host) {
+    const erasedBefore = erasures;
     const posts = seen.map((post) => newPost(post, siteOf(host)));
     /** @type {string[]} */
     const results = seen.map(() => POST_STATUS.IGNORED);
@@ -59,8 +62,9 @@ export function createCollector(app) {
     for (const { post } of wanted) if (!post.vector) Object.assign(post, await app.model.readPost(post.text).catch(() => null));
     const prompts = await readPrompts();
 
-    // The model took a while, and the person may have paused, changed a prompt or ignored somebody since. From here to
-    // save() nothing waits any more, so every post is decided by the settings of this moment.
+    // The model took a while, and the person may have erased everything, paused, changed a prompt or ignored somebody
+    // since. From here to save() nothing waits any more, so every post is decided by the settings of this moment.
+    if (erasures !== erasedBefore) return results.map(() => POST_STATUS.IGNORED);
     /** @type {typeof wanted} */
     const kept = [];
     for (const entry of wanted) {
@@ -139,6 +143,10 @@ export function createCollector(app) {
       looksAgain = true;
       reading ??= app.keepAwake(readAllUnread);
       return reading;
+    },
+    /** Everything is being erased: the posts that are being read at this moment are part of it. */
+    forget() {
+      erasures++;
     },
 
     handlers: {

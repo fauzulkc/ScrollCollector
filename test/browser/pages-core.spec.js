@@ -289,6 +289,25 @@ test('after an update of the extension the open page goes on, and nothing is col
   }, { everySite: false });
 });
 
+test('when the extension is switched off and on again, the open page goes on', async () => {
+  const [{ file, address, posts }] = HACKER_NEWS;
+  await withPages({ [address]: `pages/${file}` }, async ({ extension, open, panel }) => {
+    const page = await open(address);
+    await expect.poll(async () => (await storedPosts(panel)).length).toBe(posts.length);
+    const extensions = await extension.context.newPage();
+    await extensions.goto('chrome://extensions');
+    const { host } = new URL(extension.root);
+    for (const isOn of [false, true]) await extensions.evaluate(([id, value]) => chrome.management.setEnabled(String(id), Boolean(value)), [host, isOn]);
+    // Time for the page to get its new reader, as when a person goes back to it.
+    await page.bringToFront();
+    await page.waitForTimeout(1000);
+    await page.evaluate(() => document.querySelector('tr.athing')?.parentElement?.insertAdjacentHTML('beforeend', `<tr class="athing submission" id="60000010"><td class="title"><span class="titleline"><a href="https://gates.example/">Which gate is open now?</a></span></td></tr>
+      <tr><td class="subtext"><span class="subline"><a href="user?id=gannet" class="hnuser">gannet</a></span></td></tr>`));
+    const reopened = await extension.openPanel();
+    await expect.poll(async () => (await storedPosts(reopened)).length).toBe(posts.length + 1);
+  }, { everySite: false });
+});
+
 test('two thousand elements that change all the time cost the page little', async () => {
   const seconds = 5;
   const cells = Array.from({ length: 2000 }, (_, i) => `<span class="cell">${i}</span> `).join('');

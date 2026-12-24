@@ -14,9 +14,13 @@ const OTHER = { id: 5, url: 'https://other.example.org/' };
 const KNOWN_PAGES = DEFAULT_SITES.flatMap((site) => site.pages);
 const added = (/** @type {string[]} */ ...hosts) => ({ settings: { hasStarted: true, sites: hosts.map((host) => ({ host, enabled: true })) } });
 
-/** A browser that refuses what Chrome refuses, and hides what Chrome hides. @param {Parameters<typeof createFakeBrowser>[0]} options */
-function strictBrowser(options) {
+/**
+ * A browser that refuses what Chrome refuses, and hides what Chrome hides.
+ * @param {Parameters<typeof createFakeBrowser>[0] & { isFirstStart?: boolean }} options   `isFirstStart`: the extension has just been installed, updated or switched on
+ */
+function strictBrowser({ isFirstStart = false, ...options }) {
   const fake = createFakeBrowser({ tabs: [BLOG, LINKEDIN, OTHER], ...options });
+  if (!isFirstStart) fake.session.set('hasReachedTabs', true);
   const { scripting, tabs } = fake.browser;
   const { query } = tabs;
   const isShown = (/** @type {{ url: string }} */ { url }) => [...KNOWN_PAGES, ...fake.allowed].some((pattern) => new URLPattern(pattern).test(url));
@@ -123,17 +127,27 @@ describe('every website', () => {
   });
 });
 
-describe('after installing or updating the extension', () => {
+describe('once the extension was installed, updated or switched on', () => {
   it('open tabs get a new reader, which replaces the one that has lost its extension', async () => {
-    const fake = strictBrowser({ stored: added('example.com'), allowed: [...pagesOf('example.com')] });
-    const app = wake(fake);
-    await Promise.all([app.start(), app.pages.reachOpenTabs()]);
+    const fake = strictBrowser({ stored: added('example.com'), allowed: [...pagesOf('example.com')], isFirstStart: true });
+    await wake(fake).start();
+    await vi.waitFor(() => expect(new Set(fake.started)).toEqual(new Set([BLOG.id, LINKEDIN.id])));
     expect(pages(fake)).toEqual(pagesOf('example.com'));
-    expect(new Set(fake.started)).toEqual(new Set([BLOG.id, LINKEDIN.id]));
+
+    // Chrome stops the worker and starts it again all the time. Then the readers are still there.
+    fake.started.length = 0;
+    const next = wake(fake);
+    await Promise.all([next.start(), next.pages.reachOpenTabs()]);
+    expect(fake.started).toEqual([]);
+
+    // Chrome forgets what was kept for the session when the extension is switched off.
+    fake.session.clear();
+    await wake(fake).start();
+    await vi.waitFor(() => expect(new Set(fake.started)).toEqual(new Set([BLOG.id, LINKEDIN.id])));
   });
 
-  it('an open LinkedIn page first gets the helper that knows which post a card shows', async () => {
-    const fake = strictBrowser({ stored: added() });
+  it('an open LinkedIn page first gets the helper that knows which post a card shows, and each of them once', async () => {
+    const fake = strictBrowser({ stored: added(), isFirstStart: true });
     const start = vi.spyOn(fake.browser.scripting, 'executeScript');
     const app = wake(fake);
     await Promise.all([app.start(), app.pages.reachOpenTabs()]);
@@ -144,7 +158,7 @@ describe('after installing or updating the extension', () => {
   });
 
   it('tabs that Chrome has put to sleep are left alone', async () => {
-    const fake = strictBrowser({ stored: added(), tabs: [{ ...LINKEDIN, discarded: true }] });
+    const fake = strictBrowser({ stored: added(), tabs: [{ ...LINKEDIN, discarded: true }], isFirstStart: true });
     const app = wake(fake);
     await Promise.all([app.start(), app.pages.reachOpenTabs()]);
     expect(fake.started).toEqual([]);

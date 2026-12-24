@@ -22,10 +22,12 @@ export function createRouter(app, handlers) {
     const fromPanel = String(sender.url ?? '').startsWith(ownPages);
     if (fromPanel === PAGE_MESSAGES.includes(type)) return false;
 
-    (async () => {
+    const work = (async () => {
       await app.ready;
       return handlers[type](message, sender);
-    })().then(
+    })();
+    if (fromPanel) app.model.giveWayTo(work);
+    work.then(
       (answer) => respond({ ok: true, ...answer }),
       (error) => {
         const expected = error instanceof Refusal || error instanceof RefusedChange;

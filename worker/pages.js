@@ -10,10 +10,12 @@ const READER = 'content.js';
 /** Runs inside LinkedIn's own page and tells the reader which post a card shows. */
 const LINKEDIN_BRIDGE = 'linkedin-bridge.js';
 const DEFAULT_PAGES = DEFAULT_SITES.flatMap((site) => site.pages);
+/** In chrome.storage.session, which Chrome empties when the extension is updated or switched off. */
+const REACHED_KEY = 'hasReachedTabs';
 
 /** @param {import('./app.js').App} app */
 export function createPages(app) {
-  const { permissions, scripting, tabs } = app.environment.browser;
+  const { permissions, scripting, storage: { session }, tabs } = app.environment.browser;
 
   /** @returns {Promise<string[]>} the pages of added sites that may be read */
   async function allowedPages() {
@@ -28,6 +30,8 @@ export function createPages(app) {
   }
 
   let last = Promise.resolve();
+  /** @type {Promise<void>|undefined} */
+  let reaching;
 
   /**
    * Makes Chrome start the reader on exactly the allowed pages, and starts it in the tabs that show new ones. One call
@@ -77,14 +81,20 @@ export function createPages(app) {
     }
   }
 
+  async function reach() {
+    await app.ready;
+    await register();
+    if ((await session.get(REACHED_KEY))[REACHED_KEY]) return;
+    await session.set({ [REACHED_KEY]: true });
+    await startIn([...DEFAULT_PAGES, ...(await allowedPages())]);
+  }
+
   return {
-    register,
     settingsChanged,
-    /** After installing or updating: open pages have no reader, or one that has lost its extension. */
-    async reachOpenTabs() {
-      await app.ready;
-      await register();
-      await startIn([...DEFAULT_PAGES, ...(await allowedPages())]);
+    /** Once the extension was installed, updated or switched on, open pages have no reader, or one that has lost its extension. */
+    reachOpenTabs() {
+      reaching ??= reach();
+      return reaching;
     },
     /** The person allowed a site or took it back, here or in Chrome's own settings. @param {string[]} [origins]   which ones */
     async accessChanged(origins = []) {

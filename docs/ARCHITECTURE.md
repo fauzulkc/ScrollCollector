@@ -114,11 +114,15 @@ parts share. Every module exports one `create…(app)`.
   that moment. The site comes from the sender.
 - `prompts.js`: what the model read from the prompts, kept in a note where the panel finds it.
 - `settings.js`: applies a change; the new prompt is read before anybody hears of it.
-- `pages.js`: where the page reader runs: default sites from the manifest, added sites once Chrome allows them.
+- `pages.js`: where the page reader runs: default sites from the manifest, added sites once Chrome allows them. The first
+  start after an installation, an update or switching the extension on also reaches the tabs that are open already.
 - `opinions.js`, `previews.js`, `tidy.js`, `status.js`, `model.js`, `posts.js`.
 
 Chrome may stop the worker at any time. So nothing waits only in memory that matters: open questions and unread
 posts are found again from the facts at the next start. Work no event waits for runs inside `app.keepAwake()`.
+
+What somebody does in the panel goes first: while one of its commands is under way, no post is read by the model
+(`model.giveWayTo()`). So a click takes as long as the reading of one post, also while somebody scrolls fast.
 
 After an update the new worker takes over at once, and its file has a name of its own for every version: with one name for
 all, Chrome went on running the old code after an unpacked update.

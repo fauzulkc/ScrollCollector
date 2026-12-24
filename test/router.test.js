@@ -21,7 +21,7 @@ const STRANGERS = {
 /** A router with a handler for every message there is. @param {Record<string, any>} [handlers] */
 function routerWith(handlers = Object.fromEntries(Object.values(MESSAGE).map((type) => [type, () => ({ type })]))) {
   const { browser } = createFakeBrowser();
-  const app = /** @type {any} */ ({ environment: { browser }, ready: Promise.resolve() });
+  const app = /** @type {any} */ ({ environment: { browser }, ready: Promise.resolve(), model: { giveWayTo() {} } });
   return { onMessage: createRouter(app, handlers) };
 }
 const NOBODY = 'nobody answered';
