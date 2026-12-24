@@ -8,7 +8,7 @@ import { MAXIMUM_RESTORED, MESSAGE } from '../lib/messages.js';
 import { ExportPage } from '../panel/pages/ExportPage.jsx';
 import { Store } from '../panel/store.js';
 import { useStore } from '../panel/ui.jsx';
-import { NO_TOPIC } from '../panel/view.js';
+import { authorToChoose, NO_TOPIC } from '../panel/view.js';
 import { createApp } from '../worker/app.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
@@ -111,7 +111,7 @@ describe('saving posts', () => {
     expect([...table.matchAll(/"(robots[^"]*)","/g)].map(([, text]) => text)).toEqual(store.view.list.map((i) => store.posts[i].text));
     expect(table).toMatch(/"Robots \d+"/);
     expect(saved[0].name).toMatch(/^scrollcollector-\d{4}-\d\d-\d\d-\d{4}-2-posts\.csv$/);
-    await vi.waitFor(() => expect(words()).toContain(`Saved 2 posts as ${saved[0].name}, in your browser's downloads.`));
+    await vi.waitFor(() => expect(words()).toContain(`2 posts went to your browser as ${saved[0].name}. Look into its downloads to see that the file is there.`));
 
     const file = await save('Save 2 posts as HTML');
     expect(file).toContain('Posts matching “Robots”, with the words “ada”, strongest match first.');
@@ -132,14 +132,14 @@ describe('saving posts', () => {
     await store.change({ type: 'add-prompt', prompt: { id: 'robots', text: 'robots' } });
     await store.change({ type: 'ignore', list: 'words', value: 'music' });
     await store.last;
-    store.choose({ favourites: true, site: 'x.com', author: 'https://x.com/ada', topic: NO_TOPIC });
+    store.choose({ favourites: true, site: 'x.com', author: authorToChoose(store.study, 'https://x.com/ada'), topic: NO_TOPIC });
     await vi.waitFor(() => expect(choices()).toEqual([
       expect.stringMatching(/^The \d posts? listed nowMarked as favourites, without a topic, from X, by Ada Kim\.$/),
       'The whole collection (3 posts)With 1 post that no longer matches your prompts, 1 post hidden by an ignore list.'
     ]));
     await store.command(MESSAGE.REMOVE_POSTS, { rows: store.posts.map(({ row }) => row) });
     await store.last;
-    await vi.waitFor(() => expect(choices()[0]).toContain('The 0 posts listed now'));
+    await vi.waitFor(() => expect(choices()[0]).toMatch(/^The 0 posts listed now.* by Ada Kim\.$/));
   });
 
   it('is not possible while there are no posts', async () => {
@@ -239,6 +239,6 @@ describe('restoring posts', () => {
     expect(words()).not.toContain('will be deleted');
     expect(await restore(JSON.stringify(file))).toBe('Added 250 posts, 200 were already there.');
     await vi.waitFor(() => expect(store.posts).toHaveLength(450));
-    expect(words()).toContain('You now have 450 posts, and the collection holds 400. The others will be deleted within a day');
+    expect(words()).toContain('You now have 450 posts, and there is room for 400. The others will be deleted within a day. The collection is full: posts that no prompt matches any more go first');
   });
 });

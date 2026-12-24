@@ -5,16 +5,19 @@ import { IDBFactory } from 'fake-indexeddb';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNCOLLECTED_DAYS } from '../lib/collection/limits.js';
 import { VectorTable } from '../lib/engine/vectors.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { fingerprint } from '../lib/matching/matching.js';
-import { MESSAGE } from '../lib/messages.js';
+import { MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
 import { defaultSettings } from '../lib/settings/settings.js';
 import { promptColour } from '../panel/format.js';
 import { PostsPage } from '../panel/pages/PostsPage.jsx';
+import { removePosts } from '../panel/posts/actions.js';
 import { Card } from '../panel/posts/Card.jsx';
 import { whyEmpty } from '../panel/posts/Empty.jsx';
 import { factsOf } from '../panel/posts/facts.js';
+import { headlineOf } from '../panel/posts/headline.js';
 import { itemsOf } from '../panel/posts/items.js';
 import { Lines } from '../panel/posts/lines.js';
 import { Store } from '../panel/store.js';
@@ -25,6 +28,7 @@ import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
 const openFile = async (path) => new Response(await readFile(path));
+afterEach(() => { vi.useRealTimers(); });
 
 describe('what stands in the list', () => {
   const posts = (...entries) => entries.map((entry, i) => ({ row: 100 - i, at: Date.parse('2026-12-24T12:00'), text: '', favourite: false, kept: false, ...entry }));
@@ -105,6 +109,17 @@ describe('the place of every card in a long list', () => {
   });
 });
 
+describe('a headline', () => {
+  it('is a short first paragraph with another one after it, not the beginning of a sentence', () => {
+    expect(headlineOf('The old ferry is back\n\nAfter eleven years in a dry dock she sails again.')).toBe('The old ferry is back');
+    expect(headlineOf('The old ferry is back\n \nAfter eleven years.\n\nOn Sunday.')).toBe('The old ferry is back');
+    expect(headlineOf('After eleven years in a dry dock she sails again. The first trip is on Sunday.')).toBe('');
+    expect(headlineOf('After eleven years\nin a dry dock\nshe sails again')).toBe('');
+    expect(headlineOf('')).toBe('');
+    expect([120, 121].map((length) => headlineOf(`${'x'.repeat(length)}\n\nMore.`).length)).toEqual([120, 0]);
+  });
+});
+
 describe('what the page says', () => {
   let engine;
   beforeAll(async () => {
@@ -112,7 +127,7 @@ describe('what the page says', () => {
   });
 
   /** What the panel knows. @param {object[]} posts newest last @param {object[]} prompts @param {object} [more] choices, status, settings */
-  async function panelOf(posts, prompts, { choices, status = { unread: 0, upgrade: { state: 'idle' } }, ignored = {}, ...more } = {}) {
+  async function panelOf(posts, prompts, { choices, status = {}, ignored = {}, ...more } = {}) {
     const table = await VectorTable.create(openFile);
     const settings = { ...defaultSettings(), prompts: prompts.map((prompt, colour) => ({ id: prompt.text, name: '', enabled: true, collects: true, colour, ...prompt })), ...more };
     Object.assign(settings.ignored, ignored);
@@ -123,7 +138,7 @@ describe('what the page says', () => {
     const read = settings.prompts.map((prompt) => ({ ...prompt, fingerprint: fingerprint(prompt.text), ...engine.readPrompt(prompt.text) }));
     const studied = study({ posts: stored, table, prompts: read, knowsPrompts: true, settings, rules: compileIgnoreRules(settings.ignored) });
     const chosen = { ...NO_CHOICES, ...choices };
-    return { posts: stored, study: studied, settings, choices: chosen, status, view: arrange(studied, chosen) };
+    return { posts: stored, study: studied, settings, choices: chosen, status: { unread: 0, upgrade: { state: 'none' }, model: { state: 'ready' }, ...status }, view: arrange(studied, chosen) };
   }
 
   /** The first post on its card. */
@@ -173,7 +188,12 @@ describe('what the page says', () => {
     expect(await why([], [robots])).toMatch(/^Nothing collected yet \| .*Posts that match your prompts appear here\.$/);
     expect(await why([], [], { sites: [] })).toBe('No site is switched on | Choose where posts are collected. | Choose sites');
     expect(await why([], [], { sites: [], everySite: true })).toMatch(/Open any website and scroll/);
-    expect(await why([], [], { status: { unread: 0, upgrade: { state: 'running' } } })).toMatch(/^Your posts are on their way/);
+    // Nobody is told to scroll while that collects nothing.
+    expect(await why([], [], { status: { upgrade: { state: 'running' } } })).toBe('Your posts are on their way | They are being brought over from the last version.');
+    expect(await why([], [], { status: { upgrade: { state: 'failed' } } })).toBe('Your posts are not here yet | They could not be brought over from the last version.');
+    expect(await why([], [robots], { paused: true })).toBe('Nothing collected yet | Nothing is read while it is paused.');
+    expect(await why([], [robots], { status: { model: { state: 'failed' } } })).toBe('Nothing collected yet | Your prompts need the model on this computer, and it could not be started.');
+    expect(await why([], [], { status: { model: { state: 'failed' } } })).toMatch(/Every post you see appears here/);
 
     const posts = [{ text: 'gardens' }, { text: 'nearly robots', collected: false }];
     expect(await why(posts, [robots])).toBe('No sure match yet | There are possible matches below.');
@@ -181,7 +201,9 @@ describe('what the page says', () => {
     expect(await why(posts, [robots], { choices: { prompt: 'robots' } })).toBe('No sure match for “robots” yet | There are possible matches below.');
     expect(await why(posts.slice(0, 1), [robots], { choices: { prompt: 'robots' } })).toBe('No match for “robots” yet | Posts that match appear here while you scroll.');
     expect(await why(posts.slice(0, 1), [{ ...robots, collects: false }], { choices: { prompt: 'robots' } })).toMatch(/only sorts/);
-    expect(await why(posts, [robots], { choices: { prompt: 'robots' }, status: { unread: 2, upgrade: { state: 'idle' } } })).toMatch(/^Still reading \| 2 posts have not been compared with “robots” yet/);
+    expect(await why(posts.slice(0, 1), [robots], { paused: true })).toBe('No match yet | Nothing is collected at the moment.');
+    expect(await why(posts.slice(0, 1), [robots], { paused: true, choices: { prompt: 'robots' } })).toBe('No match for “robots” yet | Nothing is collected at the moment.');
+    expect(await why(posts, [robots], { choices: { prompt: 'robots' }, status: { unread: 2 } })).toMatch(/^Still reading \| 2 posts have not been compared with “robots” yet/);
 
     expect(await why(posts, [], { choices: { words: ' submarine  ' } })).toBe('Nothing found for “submarine” | A post has to contain all of these words, in any order. | Clear filters');
     expect(await why(posts, [], { choices: { favourites: true } })).toBe('No post fits these filters |  | Clear filters');
@@ -190,6 +212,49 @@ describe('what the page says', () => {
     expect(await why([post], [], { ignored: { sites: ['x.com'] } })).toBe('1 post is hidden | Your ignore lists hide it. | See the ignore lists');
     expect(await why(posts, [], { ignored: { sites: ['x.com'] }, choices: { words: 'gardens' } })).toBe('Nothing found for “gardens” | Your ignore lists hide 1 post that would fit. | Clear filters');
   });
+});
+
+it('says what it is doing while posts go or come back, when that takes longer than a moment', async () => {
+  vi.useFakeTimers();
+  const said = [];
+  let answer;
+  const store = {
+    last: Promise.resolve(),
+    command: (type, fields) => new Promise((resolve) => {
+      said.push([type, fields]);
+      answer = resolve;
+    }),
+    notify: (text, action, seconds) => {
+      said.push([text, seconds]);
+      store.run = action?.run;
+      return said.length;
+    },
+    dismiss: (id) => said.push(['dismissed', said[id - 1][0]])
+  };
+  const here = { say: (text) => said.push(['said', text]), goTo: (rows) => said.push(['went to', rows]) };
+  const all = Array.from({ length: 6588 }, (_, i) => 9000 - i);
+
+  const removing = removePosts(store, here, all);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(said.splice(0)).toEqual([[MESSAGE.REMOVE_POSTS, { rows: all }]]);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(said).toEqual([['Removing 6,588 posts…', Infinity]]);
+  answer({ ok: true, undo: 7, removed: 6587 });
+  await removing;
+  expect(said.splice(0).slice(1)).toEqual([['dismissed', 'Removing 6,588 posts…'], ['Removed 6,587 posts.', UNDO_SECONDS]]);
+
+  const bringing = store.run();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(said).toEqual([[MESSAGE.UNDO, { undo: 7 }], ['Bringing back 6,587 posts…', Infinity]]);
+  answer({ ok: true });
+  await bringing;
+  expect(said.splice(0).slice(2)).toEqual([['dismissed', 'Bringing back 6,587 posts…'], ['said', '6,587 posts are back.'], ['went to', all]]);
+
+  // Another window was faster: there is nothing to say, and nothing to take back.
+  const second = removePosts(store, here, [1]);
+  answer({ ok: true, undo: 8, removed: 0 });
+  await second;
+  expect(said).toEqual([[MESSAGE.REMOVE_POSTS, { rows: [1] }]]);
 });
 
 describe('the page', () => {
@@ -230,7 +295,7 @@ describe('the page', () => {
       await send(app, { type: MESSAGE.POSTS, posts: posts.map((post) => ({ key: `x:${post.text}`, url: '', author: '', authorUrl: '', ad: false, image: '', ...post })) }, FEED);
       await store.last;
     });
-    return { store, offer, show };
+    return { app, store, offer, show };
   }
 
   const listed = () => [...document.querySelectorAll('.card .text')].map(({ textContent }) => textContent);
@@ -241,6 +306,15 @@ describe('the page', () => {
   const button = (name, within = document) => [...within.querySelectorAll('button')].find((element) => nameOf(element).startsWith(name));
   const click = (name, within) => act(() => button(name, within).click());
   const until = (check) => vi.waitFor(check, { interval: 5 });
+  /** @param {string} key @param {Element} element @param {object} [more] */
+  const press = (key, element, more) => act(() => { element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...more })); });
+  /** Into the text box that has the focus. @param {string} text */
+  const type = (text) => act(() => {
+    document.activeElement.value = text;
+    document.activeElement.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  /** What only screen readers are told. */
+  const spoken = () => [...document.querySelectorAll('.visually-hidden[role="status"]')].at(-1).textContent;
 
   it('says what was removed, takes it back, and does not collect it again when its page shows it again', async () => {
     const { offer } = await open();
@@ -252,6 +326,57 @@ describe('the page', () => {
     expect(listed()).toEqual(['gardens']);
     await click('Undo');
     await until(() => expect(listed().sort()).toEqual(['gardens', 'robots']));
+  });
+
+  it('removes with Delete only, one post however long it is held, and says nothing when another window was faster', async () => {
+    const { app, offer } = await open();
+    await offer({ text: 'robots' }, { text: 'gardens' }, { text: 'music' }, { text: 'trains' });
+    await press('Backspace', card('robots'));
+    await press('Delete', card('robots'), { repeat: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect([listed().length, messages()]).toEqual([4, []]);
+    const [robots] = [card('robots')];
+    await press('Delete', robots);
+    await press('Delete', robots); // before the panel knows that it is gone
+    await until(() => expect(listed()).toHaveLength(3));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(messages()).toEqual(['Removed the post.']);
+
+    await click('Remove these 3 posts');
+    const { rows } = { rows: [...document.querySelectorAll('.card .text')].slice(0, 2).map(({ id }) => Number(id.replace('text-', ''))) };
+    await act(() => send(app, { type: MESSAGE.REMOVE_POSTS, rows }));
+    await click('Remove', document.querySelector('dialog'));
+    await until(() => expect(messages().at(-1)).toBe('Removed 1 post.'));
+    expect(listed()).toEqual([]);
+  });
+
+  it('says before removing the posts under a prompt how many of them other prompts list too', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'robots', text: 'robots' } }));
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'music', text: 'music' } }));
+    await offer({ text: 'robots' }, { text: 'robots and music' }, { text: 'robots with music' }, { text: 'music and more' }, { text: 'nearly robots, but music' });
+    await until(() => expect(listed()).toHaveLength(5));
+    const question = async (title) => {
+      await click(title);
+      const text = document.querySelector('dialog p').textContent;
+      await act(() => document.querySelector('dialog').close());
+      return text;
+    };
+    // Whatever is listed goes: that is the whole collection here.
+    expect(await question('Remove these 5 posts')).toBe('Only the posts listed here are removed. You can undo it for 10 seconds.');
+    await click('robots');
+    await until(() => expect(button('Remove these 3 posts')).toBeTruthy());
+    expect(await question('Remove these 3 posts')).toBe('2 of them are also listed under other prompts, and go there too. You can undo it for 10 seconds.');
+    await click('music');
+    await until(() => expect(button('Remove these 4 posts')).toBeTruthy());
+    expect(await question('Remove these 4 posts')).toBe('2 of them are also listed under other prompts, and go there too. You can undo it for 10 seconds.');
+    // "Them" are the posts of the title, not the favourites.
+    await click('Favourite', card('robots and music'));
+    await until(() => expect(button('Remove these 3 posts')).toBeTruthy());
+    expect(await question('Remove these 3 posts')).toBe('1 of them is also listed under another prompt, and goes there too. 1 favourite stays. You can undo it for 10 seconds.');
+    await click('Favourite', card('robots with music'));
+    await until(() => expect(button('Remove these 2 posts')).toBeTruthy());
+    expect(await question('Remove these 2 posts')).toBe('2 favourites stay. You can undo it for 10 seconds.');
   });
 
   it('says which prompt only sorts, among the filters and on a card', async () => {
@@ -285,6 +410,36 @@ describe('the page', () => {
     }
   });
 
+  it('shows a headline strongly, and the same words as before', async () => {
+    const { store, offer } = await open();
+    const text = 'robots are here\n\nThey came by train.\n\nMore tomorrow.';
+    await offer({ text }, { text: 'gardens and music' });
+    expect(listed().sort()).toEqual(['gardens and music', 'robots are here\nThey came by train.\nMore tomorrow.']);
+    expect([...document.querySelectorAll('.text .headline')].map(({ textContent }) => textContent)).toEqual(['robots are here']);
+    const item = { kind: 'post', key: 1, post: store.posts[0], position: 0, group: 'list', number: 1, of: 1 };
+    await act(() => render(<Card store={store} item={item} facts={factsOf(store, item)} time="now" isOpen isStop onToggle={() => {}} />, root));
+    expect(listed()).toEqual([text]);
+  });
+
+  it('names six prompts on a closed card and counts the others, and all of them on an open one', async () => {
+    const { store, offer } = await open();
+    for (let i = 1; i <= 9; i++) await act(() => store.change({ type: 'add-prompt', prompt: { id: `p${i}`, text: `robots ${i}` } }));
+    await offer({ text: 'robots' });
+    const names = () => [...card('robots').querySelectorAll('.chip-name')].map(({ textContent }) => textContent);
+    await until(() => expect(names()).toHaveLength(6));
+    expect(names()[5]).toBe('robots 6');
+    expect(nameOf(card('robots').querySelector('.more-chips'))).toBe('3 more prompts');
+    await press('Enter', card('robots'));
+    expect(names()).toHaveLength(9);
+    expect(card('robots').querySelector('.more-chips')).toBe(null);
+    expect(spoken()).toBe('Shown in full.');
+
+    await act(() => store.change({ type: 'remove-prompt', id: 'p1' }));
+    await act(() => store.change({ type: 'remove-prompt', id: 'p2' }));
+    await press('Enter', card('robots'));
+    expect(nameOf(card('robots').querySelector('.more-chips'))).toBe('1 more prompt');
+  });
+
   it('has no button to remove posts when only favourites are listed', async () => {
     const { offer } = await open();
     await offer({ text: 'robots' }, { text: 'gardens' });
@@ -309,7 +464,8 @@ describe('the page', () => {
     await click('Favourite', card('music'));
     await until(() => expect(button('Only favourites: 1')).toBeTruthy());
     await click('More actions', card('robots'));
-    await click('Ignore Ada Kim');
+    expect([...document.querySelectorAll('.menu-label')].map(({ textContent }) => textContent)).toEqual(['Keep this post, whatever my prompts are', 'Ignore everything by Ada Kim', 'Ignore everything from X']);
+    await click('Ignore everything by Ada Kim');
     await until(() => expect(messages()).toEqual(['Ignoring everybody called Ada Kim. 2 posts are hidden.']));
     expect(listed().sort()).toEqual(['music', 'trains']);
     await click('Undo');
@@ -332,7 +488,7 @@ describe('the page', () => {
     await offer({ text: 'robots', author: 'John Smith', authorUrl: 'https://x.com/john' }, { text: 'gardens', author: 'John Smith', authorUrl: 'https://x.com/smith' }, { text: 'music', author: 'John Smithson', authorUrl: 'https://x.com/johnson' });
     const options = () => [...document.querySelectorAll('[role="option"]')].map(({ textContent }) => textContent).sort();
     await click('Author');
-    expect(options()).toEqual(['Any author', 'John SmithX1', 'John SmithX1', 'John SmithsonX1']);
+    expect(options()).toEqual(['Any author', 'John Smith johnX1', 'John Smith smithX1', 'John SmithsonX1']);
     await click('Author');
 
     for (let first = 0; first < 500; first += 100) {
@@ -342,15 +498,64 @@ describe('the page', () => {
     await click('Author');
     expect(options()).toHaveLength(101);
     expect(document.querySelector('.author-menu').textContent).toMatch(/403 more authors\. Type a name to find them\.$/);
-    const field = document.activeElement;
-    await act(() => {
-      field.value = '437 PERSON';
-      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    });
+    await type('437 PERSON');
     expect(options()).toEqual(['Person 437example.org1']);
-    await act(() => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await press('Enter', document.activeElement);
     expect(listed()).toEqual(['Post 437']);
     expect(document.activeElement).toBe(button('Author: Person 437'));
+  });
+
+  it('says which of two people with one name is meant, and that for some posts nobody knows', async () => {
+    const { offer } = await open();
+    const ada = { author: 'Ada Kim' };
+    await offer({ ...ada, text: 'one' }, { ...ada, text: 'two', authorUrl: 'https://x.com/ada_kim' }, { ...ada, text: 'three', authorUrl: 'https://x.com/in/%E9%98%BF%E8%BE%BE-7f3a' }, { text: 'four', author: 'Mei Tanaka', authorUrl: 'https://x.com/mei' });
+    await click('Author');
+    const options = () => [...document.querySelectorAll('[role="option"]')].map(({ textContent }) => textContent).sort();
+    expect(options()).toEqual(['Ada Kim ada_kimX1', 'Ada Kim profile not knownX1', 'Ada Kim 阿达-7f3aX1', 'Any author', 'Mei TanakaX1']);
+    await type('7F3A');
+    expect(options()).toEqual(['Ada Kim 阿达-7f3aX1']);
+  });
+
+  it('finds an author however the name and the keyboard write an apostrophe', async () => {
+    const { offer } = await open();
+    await offer({ text: 'robots', author: 'Dara O’Brien' }, { text: 'gardens', author: 'Mei Tanaka' });
+    await click('Author');
+    await type("o'brien");
+    expect([...document.querySelectorAll('[role="option"]')].map(({ textContent }) => textContent)).toEqual(['Dara O’BrienX1']);
+  });
+
+  it('keeps the author somebody chose, with the name, when posts arrive and when all are gone', async () => {
+    const { store, offer } = await open();
+    await offer({ text: 'one', author: 'Ada Kim' }, { text: 'two', author: 'Ada Kim' }, { text: 'three', author: 'Mei Tanaka' });
+    await click('Ada Kim', card('one'));
+    expect(listed().sort()).toEqual(['one', 'two']);
+    const filter = () => button('Author');
+    expect(nameOf(filter())).toBe('Author: Ada Kim');
+
+    // One with her address: now that is what tells her from others.
+    await offer({ text: 'four', author: 'Ada Kim', authorUrl: 'https://x.com/ada' });
+    expect(listed().sort()).toEqual(['four', 'one', 'two']);
+    await act(() => store.command(MESSAGE.REMOVE_POSTS, { rows: store.posts.filter(({ author }) => author === 'Ada Kim').map(({ row }) => row) }));
+    await until(() => expect(listed()).toEqual([]));
+    expect(document.querySelector('.nothing').textContent).toMatch(/^No post fits these filters/);
+    expect([nameOf(filter()), filter().textContent]).toEqual(['Author: Ada Kim', 'Ada Kim']);
+    await act(() => filter().click());
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => [option.textContent, option.getAttribute('aria-selected')])).toEqual([['Any author', 'false'], ['Ada Kim0', 'true'], ['Mei TanakaX1', 'false']]);
+  });
+
+  it('keeps the lines of the open menu in their order, and the mark on its author, when posts arrive', async () => {
+    const { offer } = await open();
+    await offer({ text: 'one', author: 'Ada Kim' }, { text: 'two', author: 'Ada Kim' }, { text: 'three', author: 'Ben Roe' });
+    await click('Author');
+    const field = document.activeElement;
+    const lines = () => [...document.querySelectorAll('[role="option"]')].map((line) => `${line.id === field.getAttribute('aria-activedescendant') ? '> ' : ''}${line.textContent}`);
+    await press('ArrowDown', field);
+    await press('ArrowDown', field);
+    expect(lines()).toEqual(['Any author', 'Ada KimX2', '> Ben RoeX1']);
+    await offer({ text: 'four', author: 'Cleo Fox' }, { text: 'five', author: 'Cleo Fox' }, { text: 'six', author: 'Cleo Fox' }, { text: 'seven', author: 'Ben Roe' });
+    expect(lines()).toEqual(['Any author', 'Ada KimX2', '> Ben RoeX2', 'Cleo FoxX3']);
+    await press('Enter', field);
+    expect(listed().sort()).toEqual(['seven', 'three']);
   });
 
   it('says where a post went when it moves to another list', async () => {
@@ -361,16 +566,103 @@ describe('the page', () => {
     await click('1 collected earlier no longer matches your prompts');
     await click('More actions', card('gardens'));
     await click('Keep this post');
-    await until(() => expect(messages()).toEqual(['The post is in your list now.']));
+    await until(() => expect(messages()).toEqual(['The post is kept now, so it moved to your list.']));
     expect(card('gardens').textContent).toMatch(/Kept by you/);
     await click('More actions', card('gardens'));
     await click('Stop keeping this post');
-    await until(() => expect(messages()).toEqual(['The post is in your list now.', 'The post is no longer in this list.']));
+    await until(() => expect(messages()).toEqual(['The post is kept now, so it moved to your list.', 'The post is no longer kept, so it left this list.']));
+  });
 
-    // Nothing on the card shows that this one is kept.
+  it('shows on every kept post that it is kept', async () => {
+    const { offer } = await open();
+    await offer({ text: 'robots', author: 'Ada Kim' });
+    const mark = () => card('robots').querySelector('.kept');
+    expect(mark()).toBe(null);
     await click('More actions', card('robots'));
     await click('Keep this post');
-    await until(() => expect(messages().at(-1)).toBe('Kept, whatever your prompts are.'));
+    await until(() => expect(messages()).toEqual(['The post by Ada Kim is kept now.']));
+    expect(mark().textContent).toBe('Kept');
+    await click('Undo');
+    await until(() => expect(mark()).toBe(null));
+  });
+
+  it('takes a mark back completely, and says that a favourite was taken away', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'nearly robots', author: 'Ada Kim' }, { text: 'robots', author: 'Mei Tanaka' });
+    await click('Possible matches (1)');
+    const post = () => store.posts.find(({ text }) => text === 'nearly robots');
+    await click('Favourite', card('nearly robots'));
+    await until(() => expect(messages()).toEqual(['The post by Ada Kim is a favourite now, so it moved to your list.']));
+    expect(post()).toMatchObject({ favourite: true, collected: true });
+    await click('Undo');
+    await until(() => expect(post()).toMatchObject({ favourite: false, collected: false }));
+    await until(() => expect(spoken()).toBe('Undone.'));
+
+    // The heart says that it is a favourite. That it was one is said, wherever the post is.
+    await click('Favourite', card('robots'));
+    await until(() => expect(spoken()).toBe('The post by Mei Tanaka is a favourite now.'));
+    expect(messages()).toEqual([]);
+    await click('Favourite', card('robots'));
+    await until(() => expect(messages()).toEqual(['The post by Mei Tanaka is no longer a favourite.']));
+    await click('Undo');
+    await until(() => expect(post()).toBeTruthy());
+    await until(() => expect(store.posts.find(({ text }) => text === 'robots').favourite).toBe(true));
+
+    await click('Topic: ', card('robots'));
+    await click('Culture');
+    await until(() => expect(spoken()).toBe('The post by Mei Tanaka has the topic Culture now.'));
+  });
+
+  it('says that there is more under the list, opens it, and says how long it stays', async () => {
+    const { store, offer } = await open();
+    const below = () => [...document.querySelectorAll('.filters [aria-label="Below the list"] button')].map(({ textContent }) => textContent);
+    await offer({ text: 'gardens' });
+    expect(below()).toEqual([]);
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'robots' }, { text: 'nearly robots' });
+    await until(() => expect(below()).toEqual(['1 possible match', '1 collected earlier']));
+    expect(listed()).toEqual(['robots']);
+    await click('1 possible match');
+    expect(listed()).toEqual(['robots', 'nearly robots']);
+    expect(button('Possible matches (1)').getAttribute('aria-expanded')).toBe('true');
+    expect(button('Possible matches (1)').parentElement.textContent).toContain(`It is kept for ${UNCOLLECTED_DAYS} days at most. To hold on to it, mark it as a favourite or keep it.`);
+    await click('1 possible match');
+    expect(listed()).toEqual(['robots', 'nearly robots']);
+  });
+
+  it('names the order on its button', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'robots' });
+    await until(() => expect(button('robots').disabled).toBe(false));
+    await click('robots');
+    expect(nameOf(button('Order'))).toBe('Order: strongest match first');
+    await click('Order');
+    await click('Newest first');
+    expect(nameOf(button('Order'))).toBe('Order: newest first');
+  });
+
+  it('gives the focus to "All" when another window takes away the prompt that had it', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'first', text: 'robots' } }));
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'second', text: 'music' } }));
+    await offer({ text: 'robots' });
+    await until(() => expect(button('music').disabled).toBe(false));
+    button('music').focus();
+    await act(() => store.change({ type: 'edit-prompt', id: 'second', enabled: false }));
+    await until(() => expect(button('music')).toBe(undefined));
+    expect(nameOf(document.activeElement)).toMatch(/^All/);
+
+    // It is still there, but nobody can press it: the model has not read what it says now.
+    button('robots').focus();
+    await act(() => {
+      store.readings = {};
+      store.studied = undefined;
+      store.changed();
+    });
+    expect(button('robots').disabled).toBe(true);
+    expect(nameOf(document.activeElement)).toMatch(/^All/);
   });
 
   it('shows a text as it was written, and copies its address', async () => {

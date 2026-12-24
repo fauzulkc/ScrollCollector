@@ -62,7 +62,7 @@ const PEOPLE = ['Ada Kim', 'ADA KIM', 'Omar Diaz', 'Mei Tanaka', ''];
 /** What the person looks at when the lists are compared. */
 const CHOICES = [
   {}, { words: 'robots' }, { words: 'kim hacker' }, { topic: 't1' }, { topic: 'none', site: 'x.com' }, { site: 'linkedin.com', favourites: true },
-  { author: 'https://x.com/ada' }, { prompt: 0 }, { prompt: 1, order: 'newest' }, { prompt: 2, words: 'a' }, { prompt: 0, site: 'x.com', topic: 't4' }
+  { author: { name: 'Ada Kim', keys: ['https://x.com/ada'] } }, { author: { name: 'Ada Kim', keys: ['x.com ada kim'] } }, { prompt: 0 }, { prompt: 1, order: 'newest' }, { prompt: 2, words: 'a' }, { prompt: 0, site: 'x.com', topic: 't4' }
 ];
 
 /** What the worker stores and says, without a worker: every step changes what is stored, then names what has changed. */

@@ -19,6 +19,8 @@
   --danger: #b91c1c;
   --danger-ground: #fdecec;
   --shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  /* at the edge where a list goes on */
+  --edge: color-mix(in srgb, var(--text) 22%, transparent);
   --radius: 8px;
   color-scheme: light;
 }
@@ -56,6 +58,8 @@ body {
   background: var(--ground);
   color: var(--text);
   font: 13px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* a name or an address can be one long word */
+  overflow-wrap: break-word;
 }
 
 h1, h2, h3, p, ul, ol { margin: 0; }
@@ -73,7 +77,7 @@ a { color: var(--accent-text); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .quiet { color: var(--text-secondary); }
-/* only when it takes long enough to wonder */
+/* what may be over in a moment is only shown when it takes long enough to wonder */
 .opening { animation: opening 0.4s steps(1, end); }
 @keyframes opening { from { visibility: hidden; } }
 .empty { margin: auto; padding: 32px 20px; max-width: 420px; text-align: center; color: var(--text-secondary); }
@@ -83,9 +87,10 @@ a { color: var(--accent-text); }
 .header h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reading-state { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; background: none; }
 .reading-state:hover { background: var(--surface-hover); }
+.reading-state[aria-disabled='true'] { border-color: transparent; background: none; color: var(--text-secondary); cursor: default; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
 .dot.is-on { background: var(--good); }
-.attention { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--caution-ground); color: var(--caution); }
+.attention { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--caution-ground); color: var(--caution); overflow-wrap: anywhere; }
 .attention.is-serious { background: var(--danger-ground); color: var(--danger); }
 .tabs { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 8px 9px; border: 0; background: none; color: var(--text-secondary); }
@@ -104,7 +109,6 @@ a { color: var(--accent-text); }
 .button-danger { border-color: var(--danger); color: var(--danger); }
 .icon-button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); }
 .icon-button:hover:not(:disabled), .icon-button[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
-.icon-button.is-active { color: var(--accent-text); }
 
 .switch { display: inline-flex; align-items: center; gap: 8px; padding: 2px; border: 0; background: none; border-radius: 99px; }
 .switch-track { flex: none; width: 32px; height: 18px; padding: 1px; border: 1px solid transparent; border-radius: 99px; background: var(--line-strong); transition: background 0.15s; }
@@ -119,18 +123,17 @@ a { color: var(--accent-text); }
 textarea.field { resize: vertical; min-height: 60px; }
 
 .menu { position: fixed; inset: auto; margin: 0; min-width: min(180px, calc(100vw - 16px)); max-width: min(320px, calc(100vw - 16px)); padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius); background-color: var(--surface); color: var(--text); font-size: 13px; box-shadow: var(--shadow); }
-/* a shadow at the edge where a list goes on; the first two layers scroll along and cover it at the ends */
-.menu, .author-list {
-  --edge: color-mix(in srgb, var(--text) 22%, transparent);
-  background-image: linear-gradient(var(--surface) 40%, transparent), linear-gradient(transparent, var(--surface) 60%), linear-gradient(var(--edge), transparent), linear-gradient(transparent, var(--edge));
-  background-position: top, bottom, top, bottom;
+/* a shadow at the edge where a list goes on; the first two layers scroll along and cover it at the ends. They do not
+   reach the last pixel of a list that begins between two, so the lower shadow stays off it. */
+.menu, .author-list, .news ul {
+  background-image: linear-gradient(var(--behind, var(--surface)) 40%, transparent), linear-gradient(transparent, var(--behind, var(--surface)) 60%), linear-gradient(var(--edge), transparent), linear-gradient(transparent, var(--edge));
+  background-position: top, bottom, top, left bottom 1px;
   background-size: 100% 28px, 100% 28px, 100% 7px, 100% 7px;
   background-repeat: no-repeat;
   background-attachment: local, local, scroll, scroll;
 }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: none; text-align: start; }
 .menu-item:hover, .menu-item:focus { background: var(--surface-hover); outline-offset: -2px; }
-.menu-item.is-danger { color: var(--danger); }
 .menu-item.is-separated { margin-top: 5px; box-shadow: 0 -3px 0 -2px var(--line); }
 .menu-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .menu-count { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
@@ -143,6 +146,7 @@ textarea.field { resize: vertical; min-height: 60px; }
 
 .notices { position: fixed; inset: auto 8px 8px; z-index: 5; display: grid; gap: 6px; pointer-events: none; }
 .notice { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-inline: auto; padding: 5px 5px 5px 11px; border: 1px solid transparent; border-radius: var(--radius); background: var(--text); color: var(--ground); box-shadow: var(--shadow); pointer-events: auto; }
+.notice > span { min-width: 0; overflow-wrap: anywhere; }
 .notice .icon-button { color: inherit; }
 .notice .icon-button:hover { background: rgb(128 128 128 / 0.35); color: inherit; }
 .notice-action { padding: 2px 8px; border: 1px solid currentColor; border-radius: 6px; background: none; font-weight: 600; white-space: nowrap; }

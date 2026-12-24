@@ -11,7 +11,9 @@ import { MAXIMUM_RESTORED, MESSAGE } from '../../lib/messages.js';
 import { foldText, MAXIMUM_TEXT } from '../../lib/text.js';
 import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { count, counted, promptName, siteName } from '../format.js';
-import { Button } from '../ui.jsx';
+import { whatGoesFirst } from '../limits.js';
+import { insideSentence } from '../posts/people.js';
+import { Button, Guard } from '../ui.jsx';
 import { IGNORED, matchesOf, NO_TOPIC } from '../view.js';
 
 /** @typedef {import('../store.js').Store} Store */
@@ -32,9 +34,9 @@ const FILES = [
 const LONGEST_TURN = 16;
 
 /** @param {import('../App.jsx').PageProps} props */
-export const ExportPage = ({ store }) => (
+export const ExportPage = ({ store, isShown }) => (
   <div class="export">
-    <SavePosts store={store} />
+    <Guard again={isShown} instead={<SaveEverything store={store} />}><SavePosts store={store} /></Guard>
     <RestorePosts store={store} />
   </div>
 );
@@ -52,7 +54,7 @@ function SavePosts({ store }) {
   const positions = scope === 'listed' ? view.list : whole;
 
   /** @param {typeof FILES[number]} file */
-  const save = async ({ extension, type, write }) => {
+  const save = async (file) => {
     if (isSaving) return;
     setIsSaving(true);
     setMessage(`Preparing ${counted(positions.length, 'post')}…`);
@@ -64,10 +66,9 @@ function SavePosts({ store }) {
       byDay: scope === 'whole' || !isStrongestFirst(choices),
       at: Date.now()
     };
-    const name = fileName(extension, entries.length, how.at);
-    download(new Blob(await inTurns(write(entries, how)), { type }), name);
-    const isPart = extension === 'json' && entries.length < whole.length;
-    setMessage(`Saved ${counted(entries.length, 'post')} as ${name}, in your browser's downloads.${isPart ? ` This is a part of your ${counted(whole.length, 'post')}: for a full backup choose the whole collection.` : ''}`);
+    const name = await saveFile(file, entries, how);
+    const isPart = file.extension === 'json' && entries.length < whole.length;
+    setMessage(`${handedOver(entries.length, name)}${isPart ? ` This is a part of your ${counted(whole.length, 'post')}: for a full backup choose the whole collection.` : ''}`);
     setIsSaving(false);
   };
 
@@ -88,6 +89,23 @@ function SavePosts({ store }) {
       </ul>
       <p class="export-message" role="status">{message}</p>
       <p class="quiet">Times say when a post was collected, not when it was published. A post longer than {count(MAXIMUM_TEXT)} characters is saved only up to there and ends with “…”. Pictures are not in the files.</p>
+    </section>
+  );
+}
+
+/** What is left when nothing can be worked out about the posts: all of them, as they are stored. @param {{ store: Store }} props */
+function SaveEverything({ store: { posts, settings } }) {
+  const [message, setMessage] = useState('');
+  const save = async () => {
+    const entries = posts.map((post) => ({ post, matches: [], topic: post.topic, place: PLACE.LIST }));
+    setMessage(handedOver(entries.length, await saveFile(FILES[0], entries, { prompts: settings.prompts, about: '', byDay: true, at: Date.now() })));
+  };
+  return (
+    <section aria-labelledby="save-title">
+      <h2 id="save-title">Save posts as a file</h2>
+      <p>Something is wrong: your posts cannot be compared with your prompts at the moment. You can still save all of them as a backup.</p>
+      <Button icon="download" onClick={save}>Save all {counted(posts.length, 'post')}</Button>
+      <p class="export-message" role="status">{message}</p>
     </section>
   );
 }
@@ -143,7 +161,7 @@ function RestorePosts({ store }) {
         ? <p class="export-progress"><progress aria-label="Restoring posts" max={progress.total} value={progress.done} /> {count(progress.done)} of {counted(progress.total, 'post')}. Keep the panel open.</p>
         : <p>Reading the file…</p>)}
       <p class="export-message" role="status">{message}</p>
-      {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and the collection holds {count(MAXIMUM_COLLECTED)}. The others will be deleted within a day: first those that no prompt matches any more, then the oldest. Favourites and kept posts stay. To have a copy of all, save the whole collection as JSON now.</p>}
+      {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and there is room for {count(MAXIMUM_COLLECTED)}. The others will be deleted within a day. {whatGoesFirst(collected)} To have a copy of all, save the whole collection as JSON now.</p>}
       {offered.length > 0 && (
         <>
           <p>The file also has {counted(offered.length, 'prompt')} that you do not have here:</p>
@@ -203,14 +221,14 @@ function hiddenInWords(whole, { places }) {
 const isStrongestFirst = ({ prompt, order }) => prompt !== null && order === 'strongest';
 
 /** What narrows the list down, to follow the word "posts"; '' when nothing does. @param {Choices} choices @param {Study} study */
-function filtersInWords(choices, { posts, prompts, authors }) {
+function filtersInWords(choices, { prompts }) {
   const prompt = prompts.find(({ id }) => id === choices.prompt);
   return [
     prompt && `matching “${promptName(prompt)}”`,
     choices.favourites && 'marked as favourites',
     choices.topic && (choices.topic === NO_TOPIC ? 'without a topic' : `with the topic ${topicName(choices.topic)}`),
     choices.site && `from ${siteName(choices.site)}`,
-    choices.author && `by ${posts[authors.indexOf(choices.author)]?.author ?? 'an author whose posts were removed'}`,
+    choices.author && `by ${insideSentence(choices.author.name)}`,
     choices.words.trim() && `with the words “${choices.words.trim()}”`,
     prompt && (isStrongestFirst(choices) ? 'strongest match first' : 'newest first')
   ].filter(Boolean).join(', ');
@@ -229,11 +247,19 @@ async function inTurns(pieces) {
   return collected;
 }
 
-/** Hands a file to the browser, which saves it like any download. @param {Blob} blob @param {string} name */
-function download(blob, name) {
+/**
+ * Writes a file and hands it to the browser, which saves it like any download.
+ * @param {typeof FILES[number]} file @param {import('../../lib/export/entry.js').Entry[]} entries @param {How} how
+ * @returns {Promise<string>} its name
+ */
+async function saveFile({ extension, type, write }, entries, how) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
+  link.href = URL.createObjectURL(new Blob(await inTurns(write(entries, how)), { type }));
+  link.download = fileName(extension, entries.length, how.at);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return link.download;
 }
+
+/** The browser does not tell a page whether a download was cancelled or found no space. @param {number} posts @param {string} name */
+const handedOver = (posts, name) => `${counted(posts, 'post')} went to your browser as ${name}. Look into its downloads to see that the file is there.`;

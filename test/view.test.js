@@ -5,7 +5,7 @@ import { VectorTable } from '../lib/engine/vectors.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { fingerprint } from '../lib/matching/matching.js';
 import { defaultSettings } from '../lib/settings/settings.js';
-import { arrange, matchesOf, NO_CHOICES, study } from '../panel/view.js';
+import { arrange, authorToChoose, matchesOf, NO_CHOICES, study } from '../panel/view.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
 const openFile = async (path) => new Response(await readFile(path));
@@ -149,13 +149,15 @@ describe('filters', () => {
   });
 
   it('gives every option the length of the list it opens', async () => {
-    const { view } = await look(posts, [{ text: 'robots' }, { text: 'gardens' }]);
-    expect(view().sites).toEqual([{ value: 'x.com', count: 3 }, { value: 'linkedin.com', count: 1 }]);
-    const filters = [{ site: 'x.com' }, { topic: 't2' }, { author: 'https://x.com/ada' }, { words: 'rome' }, { favourites: true }, { prompt: 'robots' }];
+    // Two people with one name, and posts that can be by either.
+    const { studied, view } = await look([...posts, { text: 'gardens and music', site: 'x.com', author: 'Ada Kim', authorUrl: 'https://x.com/other-ada', topic: 't2' }], [{ text: 'robots' }, { text: 'gardens' }]);
+    expect(view().sites).toEqual([{ value: 'x.com', count: 4 }, { value: 'linkedin.com', count: 1 }]);
+    const chosenBy = { author: (key) => authorToChoose(studied, key) };
+    const filters = [{ site: 'x.com' }, { topic: 't2' }, { author: chosenBy.author('https://x.com/ada') }, { author: chosenBy.author('x.com ada kim') }, { words: 'rome' }, { favourites: true }, { prompt: 'robots' }];
     for (const start of [{}, ...filters.flatMap((one, i) => filters.slice(i).map((other) => ({ ...one, ...other })))]) {
       const now = view(start);
       for (const [filter, options] of [['topic', now.topics], ['site', now.sites], ['author', now.authors]]) {
-        for (const { value, count } of options) expect(view({ ...start, [filter]: value }).list, `${JSON.stringify(start)} ${filter}=${value}`).toHaveLength(count);
+        for (const { value, count } of options) expect(view({ ...start, [filter]: chosenBy[filter]?.(value) ?? value }).list, `${JSON.stringify(start)} ${filter}=${value}`).toHaveLength(count);
       }
       for (const [prompt, count] of now.prompts) expect(view({ ...start, prompt }).list).toHaveLength(count);
       expect(view({ ...start, prompt: null }).list).toHaveLength(now.all);
@@ -176,6 +178,43 @@ describe('filters', () => {
     expect(view({ site: 'x.com' }).authors.map(({ value, count }) => [value, count])).toEqual([['https://x.com/ada', 1], ['https://x.com/joada', 1], ['https://x.com/other-ada', 1], ['x.com ada kim', 1]]);
     expect((await look(posts)).view().authors[0]).toEqual({ value: 'https://x.com/ada', count: 2 });
     expect((await look([{ text: 'nobody knows who' }, { text: 'nor whose', authorUrl: 'https://x.com/ada' }])).view().authors).toEqual([]);
+  });
+
+  it('keep the author somebody chose, whatever becomes known about people of that name', async () => {
+    const ada = { site: 'x.com', author: 'Ada Kim' };
+    const unnamed = [{ ...ada, text: 'one' }, { ...ada, text: 'two', author: 'ADA  KIM' }];
+    const known = { ...ada, text: 'three', authorUrl: 'https://x.com/ada' };
+    const other = { ...ada, text: 'four', authorUrl: 'https://x.com/other-ada' };
+    /** What was chosen among some posts, and what it lists when there are others. */
+    const choose = async (posts, key) => {
+      const author = authorToChoose((await look(posts)).studied, key);
+      expect(author.name).toBe('Ada Kim');
+      return async (...later) => {
+        const { studied, view } = await look(later);
+        return view({ author }).list.map((i) => studied.posts[i].text).sort();
+      };
+    };
+
+    // Without an address, until one is known.
+    const byName = await choose([{ ...ada, text: 'zero' }, unnamed[1], unnamed[0]], 'x.com ada kim');
+    expect(await byName(...unnamed)).toEqual(['one', 'two']);
+    expect(await byName(...unnamed, known)).toEqual(['one', 'three', 'two']);
+    expect(await byName(...unnamed, known, other)).toEqual(['one', 'two']);
+    const byNobody = await choose([unnamed[1], unnamed[0], known, other], 'x.com ada kim');
+    expect(await byNobody(...unnamed, known, other)).toEqual(['one', 'two']);
+    expect(await byNobody(...unnamed, known)).toEqual(['one', 'three', 'two']);
+
+    // With an address, until a second person has the name.
+    const byAddress = await choose([...unnamed, known], 'https://x.com/ada');
+    expect(await byAddress(...unnamed, known, other)).toEqual(['one', 'three', 'two']);
+    expect(await byAddress(...unnamed)).toEqual(['one', 'two']);
+    expect(await byAddress(other)).toEqual([]);
+    // Whoever is the only one of that name now has the posts without an address, and the number beside them says so.
+    expect(await byAddress(...unnamed, other)).toEqual([]);
+
+    // One of two people from the beginning: the posts that can be by either are not in the list, as the number beside it said.
+    const one = await choose([...unnamed, known, other], 'https://x.com/ada');
+    expect(await one(...unnamed, known, other)).toEqual(['three']);
   });
 });
 

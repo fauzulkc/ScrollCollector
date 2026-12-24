@@ -10,6 +10,7 @@ import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { activePrompts, fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 import { defaultSettings, readSettings, SETTINGS_KEY } from '../lib/settings/settings.js';
+import { isUpdateUnfinished } from './collecting.js';
 import { arrange, NO_CHOICES, study } from './view.js';
 
 /** @typedef {import('../lib/collection/database.js').Post} Post */
@@ -65,16 +66,42 @@ export class Store {
 
   /** Reads everything and follows the worker from then on. */
   async open() {
+    /** What the worker said last about itself. @type {Status} */
+    let latest;
+    let isReadingAgain = false;
+    /**
+     * What is here may be from before the worker had brought over the settings and posts of an older version. So its
+     * first word, and the end of that work, are only passed on when everything has been read after them.
+     * @param {Status} status
+     */
+    const hear = (status) => {
+      latest = status;
+      if (isUpdateUnfinished(status) || (this.status && !isUpdateUnfinished(this.status))) {
+        this.status = status;
+        this.changed();
+      } else if (!isReadingAgain) {
+        isReadingAgain = true;
+        this.last = this.last.then(async () => {
+          // Settings are brought over before posts: whoever has both has everything.
+          if (this.status || !this.settings.hasStarted || !this.posts.length) this.waiting.push({ everything: true });
+          await this.follow();
+        }).catch((error) => this.fail(error)).then(() => {
+          isReadingAgain = false;
+          this.status = latest;
+          this.changed();
+        });
+      }
+    };
     this.browser.runtime.onMessage.addListener((/** @type {any} */ message, /** @type {any} */ sender) => {
       if (sender.id !== this.browser.runtime.id || sender.tab) return;
-      if (message.type === MESSAGE.STATUS) {
-        this.status = message.status;
-        this.changed();
-      } else if (message.type === MESSAGE.CHANGED) {
+      if (message.type === MESSAGE.STATUS) hear(message.status);
+      else if (message.type === MESSAGE.CHANGED) {
         this.waiting.push(message);
         this.last = this.last.then(() => this.follow()).catch((error) => this.fail(error));
       }
     });
+    // First, because it also starts the worker, which may have posts of an older version to bring over.
+    const asked = this.ask(MESSAGE.GET_STATUS).then((answer) => { if (answer.ok) hear(answer.status); });
     this.last = this.last.then(async () => {
       this.database = await openDatabase();
       this.table = await VectorTable.create(this.openFile);
@@ -83,11 +110,8 @@ export class Store {
       this.state = 'open';
       this.changed();
     }).catch((error) => this.fail(error));
+    await asked;
     await this.last;
-    // This also starts the worker, which may have posts of an older version to bring over.
-    const answer = await this.ask(MESSAGE.GET_STATUS);
-    if (answer.ok) this.status = answer.status;
-    this.changed();
   }
 
   /** @param {unknown} error */

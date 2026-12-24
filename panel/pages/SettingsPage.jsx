@@ -8,6 +8,9 @@ import { useFocusKeeper } from '../settings/parts.jsx';
 import { SecondOpinions } from '../settings/SecondOpinions.jsx';
 import { Sites } from '../settings/Sites.jsx';
 import { YourData } from '../settings/YourData.jsx';
+import { Guard } from '../ui.jsx';
+
+const CANNOT_BE_SHOWN = <p class="quiet" role="alert">This part cannot be shown at the moment. Close this panel and open it again.</p>;
 
 /** @param {import('../App.jsx').PageProps} props */
 export function SettingsPage({ store, isShown, show }) {
@@ -16,9 +19,9 @@ export function SettingsPage({ store, isShown, show }) {
   return (
     <div ref={page} class="settings">
       <div>
-        <Sites store={store} />
+        <Guard again={isShown} instead={CANNOT_BE_SHOWN}><Sites store={store} /></Guard>
         <Collecting store={store} />
-        <IgnoreLists store={store} />
+        <Guard again={isShown} instead={CANNOT_BE_SHOWN}><IgnoreLists store={store} /></Guard>
         <TopicLabels store={store} />
       </div>
       <div>

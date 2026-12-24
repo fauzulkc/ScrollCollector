@@ -10,8 +10,10 @@ import { Component, createRef } from 'preact';
 import { counted } from '../format.js';
 import { Icon } from '../ui.jsx';
 import { Lines } from './lines.js';
+import { ToTop } from './ToTop.jsx';
 
 /** @typedef {import('./items.js').Item} Item */
+/** Where a way through the list ends: at an item that comes into view, or at the beginning of what this item is the heading of. @typedef {{ key: Item['key'], takesFocus: boolean, isHeading?: boolean }} Goal */
 
 /** Cards are drawn this far beyond the window, so that scrolling does not outrun them. In pixels. */
 const MARGIN = 400;
@@ -31,6 +33,7 @@ const FOCUSABLE = /** @type {'button'} */ ('[tabindex], button');
  * @property {object} subject   what the person chose to look at: another object begins at the top
  * @property {(item: Item, isStop: boolean) => import('preact').VNode} draw   `isStop`: this card is the one Tab leads to
  * @property {(enter: () => void) => import('preact').VNode} above   stands above the list and scrolls away with it; enter() gives the focus to the list
+ * @property {{ current: List|null }} handle   is given this component: the page around it can show() an item
  */
 
 /** @extends {Component<ListProps>} */
@@ -60,11 +63,14 @@ export class List extends Component {
     this.hold = undefined;
     /** This item had the focus, and may have lost it. @type {{ lines: Lines, index: number }|undefined} */
     this.hadFocus = undefined;
-    /** This item gets the focus. @type {Item['key']|undefined} */
-    this.focusNext = undefined;
+    /** Something above the list had it. */
+    this.hadFocusAbove = false;
+    /** Somebody goes there. @type {Goal|undefined} */
+    this.goal = undefined;
   }
 
   componentDidMount() {
+    this.props.handle.current = this;
     // The panel changes its size, or a card does because its picture has arrived.
     this.observer = new ResizeObserver(() => requestAnimationFrame(this.settle));
     this.observer.observe(this.scroller.current);
@@ -77,7 +83,12 @@ export class List extends Component {
   }
 
   componentWillUnmount() {
+    this.props.handle.current = null;
     this.observer?.disconnect();
+  }
+
+  get hasFocus() {
+    return this.body.current.contains(document.activeElement);
   }
 
   /** The elements of the drawn items. */
@@ -159,13 +170,14 @@ export class List extends Component {
       this.look();
       this.hold = undefined;
       this.current = undefined;
-      if (this.hadFocus) this.focusNext = items[lines.postFrom(0, 1)]?.key;
+      const first = items[lines.postFrom(0, 1)];
+      if (this.hadFocus && first) this.goal = { key: first.key, takesFocus: true };
     }
     this.drawn = hasOtherWidth ? { from: 0, to: 0 } : this.drawnIn(lines);
     this.lines = lines;
     // Without anything to hold, the person is at the top, where they see what comes.
     if (!this.hold) this.newestSeen = newestOf(items);
-    if (this.focusNext !== undefined && lines.indexOf(this.focusNext) < 0) this.focusNext = undefined;
+    if (this.goal && lines.indexOf(this.goal.key) < 0) this.goal = undefined;
   }
 
   /** Where the items that are in the page are in other lines; nothing when they are not together any more. @param {Lines} next */
@@ -198,7 +210,7 @@ export class List extends Component {
     const { inView } = this;
     const busy = inView.find(({ cell }) => cell.matches(':focus-within')) ?? inView.find(({ cell }) => cell.matches(':hover'));
     if (!busy && this.isAtTop) return undefined;
-    const isStillThere = (/** @type {Item} */ item) => item.kind !== 'day' && next.indexOf(item.key) >= 0;
+    const isStillThere = (/** @type {Item} */ item) => item.kind !== 'day' && isIn(item, next);
     const successor = busy && items.slice(busy.index).find(isStillThere);
     if (successor) return { key: successor.key, at: busy.at };
     const first = inView.find(({ index }) => isStillThere(items[index]));
@@ -210,6 +222,7 @@ export class List extends Component {
     if (this.scroller.current) {
       const index = this.indexWith(document.activeElement);
       this.hadFocus = index < 0 ? undefined : { lines: this.lines, index };
+      this.hadFocusAbove = index < 0 && this.scroller.current.contains(document.activeElement);
       const width = this.body.current.clientWidth || this.lines.width; // 0 while another page is shown
       if (items !== this.lines.items || width !== this.lines.width) this.rebuild(width);
     }
@@ -220,17 +233,20 @@ export class List extends Component {
     const stop = [this.current, items[lines.postNear(this.top)]?.key].find((key) => drawn.some((item) => item.key === key));
     const found = this.countNew();
     return (
-      <div class="posts" ref={this.scroller} onScroll={this.onScroll}>
-        {above(this.enter)}
-        <div class="new-posts" role="status">
-          {found > 0 && <button type="button" onClick={() => this.goTo(items[lines.postFrom(0, 1)].key)}><Icon name="up" size={14} />{counted(found, 'new post')}</button>}
+      <>
+        <div class="posts" ref={this.scroller} onScroll={this.onScroll}>
+          {above(this.enter)}
+          <div class="new-posts" role="status">
+            {found > 0 && <button type="button" onClick={() => this.goTo(items[lines.postFrom(0, 1)].key)}><Icon name="up" size={14} />{counted(found, 'new post')}</button>}
+          </div>
+          <div class="cards" ref={this.body} role="feed" aria-label="Posts" tabIndex={-1} style={{ '--columns': lines.columns }} onKeyDown={this.onKeyDown} onFocusIn={this.onFocusIn}>
+            <div key="above" class="space" style={{ height: `${lines.offsets[from]}px` }} />
+            {drawn.map((item) => <div key={item.key} class={item.kind === 'post' ? 'cell' : 'cell is-wide'}>{draw(item, item.key === stop)}</div>)}
+            <div key="below" class="space" style={{ height: `${lines.offsets[lines.offsets.length - 1] - lines.offsets[to]}px` }} />
+          </div>
         </div>
-        <div class="cards" ref={this.body} role="feed" aria-label="Posts" tabIndex={-1} style={{ '--columns': lines.columns }} onKeyDown={this.onKeyDown} onFocusIn={this.onFocusIn}>
-          <div key="above" class="space" style={{ height: `${lines.offsets[from]}px` }} />
-          {drawn.map((item) => <div key={item.key} class={item.kind === 'post' ? 'cell' : 'cell is-wide'}>{draw(item, item.key === stop)}</div>)}
-          <div key="below" class="space" style={{ height: `${lines.offsets[lines.offsets.length - 1] - lines.offsets[to]}px` }} />
-        </div>
-      </div>
+        <ToTop scroller={this.scroller} onPress={this.goToTop} />
+      </>
     );
   }
 
@@ -261,11 +277,14 @@ export class List extends Component {
     this.hasLearned ||= learns;
     if (this.hold) this.place(this.hold);
     this.look();
-    if (this.hadFocus && document.activeElement === document.body) this.giveFocusBack(this.hadFocus);
+    if (this.hadFocus && (document.activeElement === document.body || !isIn(this.hadFocus.lines.items[this.hadFocus.index], lines))) this.giveFocusBack(this.hadFocus);
     this.hadFocus = undefined;
+    // What stands above the list looks after its own focus, as long as anything of it is left.
+    if (this.hadFocusAbove && document.activeElement === document.body) this.enter();
+    this.hadFocusAbove = false;
     if (learns || this.seesNew() || !this.isEnough()) return this.forceUpdate();
     this.hold = undefined;
-    if (this.focusNext !== undefined) this.focus(this.focusNext);
+    if (this.goal) this.reach(this.goal);
   };
 
   /** Scrolls until an item stands where it was, or can be seen again if it has become too small for that. @param {{ key: Item['key'], at: number }} hold */
@@ -279,41 +298,74 @@ export class List extends Component {
     hold.at = now - (scroller.scrollTop - before);
   }
 
-  /** What had the focus is not in the page any more. @param {{ lines: Lines, index: number }} before */
+  /** What had the focus is not in its place any more. @param {{ lines: Lines, index: number }} before */
   giveFocusBack({ lines: { items }, index }) {
-    const isStillThere = (/** @type {Item} */ item) => this.lines.indexOf(item.key) >= 0;
-    const cell = this.cellOf(items[index].key);
-    if (cell) return cell.querySelector(FOCUSABLE)?.focus({ preventScroll: true });
-    // It was scrolled away: no other card gets the focus by surprise, but the keys still work.
-    if (isStillThere(items[index])) return this.body.current.focus({ preventScroll: true });
-    const posts = items.map((item, i) => ({ item, i })).filter(({ item }) => item.kind === 'post' && isStillThere(item));
-    const next = posts.find(({ i }) => i > index) ?? posts.at(-1);
+    const before = items[index];
+    if (isIn(before, this.lines)) {
+      // When it was scrolled away, no other card gets the focus by surprise, but the keys still work.
+      const cell = this.cellOf(before.key);
+      return (cell ? /** @type {HTMLElement|null} */ (cell.querySelector(FOCUSABLE)) : this.body.current)?.focus({ preventScroll: true });
+    }
+    // The next one of the same list, or else the one before it. Only then another list.
+    const posts = items.map((item, i) => ({ item, i })).filter(({ item }) => item.kind === 'post' && isIn(item, this.lines));
+    const beside = posts.filter(({ item }) => before.kind === 'post' && item.kind === 'post' && item.group === before.group);
+    const next = [beside, posts].flatMap((some) => some.find(({ i }) => i > index) ?? some.at(-1) ?? [])[0];
     if (next) this.goTo(next.item.key);
-    else (this.body.current.querySelector(FOCUSABLE) ?? this.body.current).focus();
+    else this.enter();
   }
 
   /** Gives the focus to the first card in the window. */
   enter = () => {
     const near = this.lines.postNear(this.top);
     if (near >= 0) this.goTo(this.lines.items[near].key);
+    else this.focusFirst();
   };
 
-  /** Gives an item the focus, wherever it is. @param {Item['key']} key */
-  goTo(key) {
-    this.current = this.focusNext = key;
+  /** Gives the focus to the first thing in the page that can have it, wherever that is. */
+  focusFirst() {
+    (this.body.current.querySelector(FOCUSABLE) ?? this.body.current).focus({ preventScroll: true });
+  }
+
+  /** Back to the beginning, and to what stands above it. */
+  goToTop = () => {
+    this.scroller.current.scrollTop = 0;
+    this.look();
+    this.forceUpdate(() => this.focusFirst());
+  };
+
+  /** Shows an item, wherever it is, and gives it the focus. @param {Item['key']} key @param {boolean} [takesFocus] */
+  goTo(key, takesFocus = true) {
+    this.current = key;
+    this.goal = { key, takesFocus };
     this.forceUpdate();
   }
 
-  /** @param {Item['key']} key */
-  focus(key) {
+  /** Goes to a list under the main one, and gives the focus to its heading. @param {Item['key']} key */
+  begin(key) {
+    this.goal = { key, takesFocus: true, isHeading: true };
+    this.forceUpdate();
+  }
+
+  /** Shows the first of these items that is in the list. It gets the focus if something in the list has it. @param {Item['key'][]} keys */
+  show(keys) {
+    // The list may be just about to be drawn with them.
+    this.forceUpdate(() => {
+      const key = keys.find((one) => this.lines.indexOf(one) >= 0);
+      if (key !== undefined && this.canBeMeasured) this.goTo(key, this.hasFocus);
+    });
+  }
+
+  /** @param {Goal} goal */
+  reach({ key, takesFocus, isHeading }) {
     const cell = this.cellOf(key);
     if (!cell) {
       this.hold = { key, at: AIR };
       return this.forceUpdate();
     }
-    this.focusNext = undefined;
-    this.reveal(cell);
-    cell.querySelector(FOCUSABLE)?.focus({ preventScroll: true });
+    this.goal = undefined;
+    if (isHeading) this.scroller.current.scrollTop += cell.getBoundingClientRect().top - this.scroller.current.getBoundingClientRect().top - AIR;
+    else this.reveal(cell);
+    if (takesFocus) cell.querySelector(FOCUSABLE)?.focus({ preventScroll: true });
   }
 
   /** Scrolls until an item is in view. The first cards bring back what stands above the list, if there is room for both. @param {Element} cell */
@@ -380,6 +432,12 @@ export class List extends Component {
     this.scroller.current.scrollTop += Math.sign(distance) * Math.min(rest + AIR, Math.abs(distance));
     return true;
   }
+}
+
+/** Whether an item is in these lines, and a post still in the same list: one that somebody has marked may have moved to another. @param {Item} item @param {Lines} lines */
+function isIn(item, lines) {
+  const found = lines.items[lines.indexOf(item.key)];
+  return found !== undefined && (item.kind !== 'post' || found.kind !== 'post' || found.group === item.group);
 }
 
 /** The highest row in the list. @param {Item[]} items */

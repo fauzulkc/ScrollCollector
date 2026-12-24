@@ -4,10 +4,11 @@ import { topicName } from '../../lib/matching/topics.js';
 import { foldText } from '../../lib/text.js';
 import { promptColour, promptName, siteName } from '../format.js';
 import { matchesOf } from '../view.js';
+import { insideSentence } from './people.js';
 
 /** @typedef {import('../../lib/settings/settings.js').Settings} Settings */
 /** A prompt on a card (docs/DESIGN.md D-3). @typedef {{ id: string, name: string, colour: string, strength: string, isChosen: boolean, onlySorts: boolean }} Chip */
-/** An entry for an ignore list, and what a person calls it. @typedef {{ list: keyof import('../../lib/settings/settings.js').Ignored, value: string, name: string, isIgnored: boolean }} Ignorable */
+/** An entry for an ignore list, and what it hides. @typedef {{ list: keyof import('../../lib/settings/settings.js').Ignored, value: string, name: string, isIgnored: boolean }} Ignorable */
 
 /**
  * @typedef {object} CardFacts
@@ -74,10 +75,10 @@ function withoutPrompt(post, group, settings) {
 /** @param {import('../view.js').PanelPost} post @param {string|null} topic @param {Settings} settings @returns {Ignorable[]} */
 function ignorablesOf(post, topic, { ignored }) {
   const entries = /** @type {const} */ ([
-    ['authors', post.author, post.author],
-    ['sites', post.site, siteName(post.site)],
-    ['topics', topic ?? '', `the topic ${topicName(topic)}`],
-    ['links', post.url, 'this address']
+    ['authors', post.author, `everything by ${insideSentence(post.author)}`],
+    ['sites', post.site, `everything from ${siteName(post.site)}`],
+    ['topics', topic ?? '', `everything with the topic ${topicName(topic)}`],
+    ['links', post.url, 'this post, by its address']
   ]);
   return entries.filter(([, value]) => value).map(([list, value, name]) => ({ list, value, name, isIgnored: ignored[list].some((entry) => foldText(entry) === foldText(value)) }));
 }

@@ -485,21 +485,41 @@ shipped without it).
 ### D-10 · The panel of 0.12.0 (2026-12-24, taken by the 🧭 CEO seat for the release the owner asked for; 📐 Design reviews the render)
 **Ruling.** Where this entry and an earlier one differ, this one binds for 0.12.0.
 1. **Four pages:** Posts, Prompts, Export, Settings. Prompts are the product, so they have a page of their own;
-   there is no second place to write one (closes D-1's "one list" for good).
+   there is no second place to write one (closes D-1's "one list" for good). A page or a post that cannot be drawn
+   says so and what the person can do; everything else goes on working (added 2026-12-25).
 2. **Two filter lines instead of four.** Line one: the prompt pills of D-2, unchanged, with "All" first. Line two:
    favourites, topic, site, author (each a button that opens a menu with counts, P-2) and, under a prompt, the
    order. Search sits above. On a short or narrow panel the filters scroll away with the list. D-2's sentence
    "the tag row keeps its present form" no longer binds: the three rows of pills took half of an 800 px panel.
+   The chosen pill is always in view, and a shadow at an end of its row says that there are more (added 2026-12-25).
 3. **Which prompts are collecting (D-6, 2 i)** is one line, cut with an ellipsis, never a paragraph.
 4. **Built-in tags are called topics**, one per post, on the card and in the filter. No hashtags are made from
    words of a post.
-5. **Card:** site mark (a letter on a colour, no favicon: it needs a permission of its own), author, site, time,
-   then the text with its first line strong, the preview picture (D-4), the prompt chips (D-3), the topic. One
-   short sentence says why a post without a matching prompt is here. The ignore actions sit in one menu; no
-   invisible Tab stops.
+5. **Card:** site mark (a letter on a colour, no favicon: it needs a permission of its own), author, site, time, a
+   small bookmark if the person keeps the post, then the text, the preview picture (D-4), the prompt chips (D-3),
+   the topic. **Only a headline is strong** (amended 2026-12-25; it read "the text with its first line strong"): a
+   first paragraph of at most 120 characters with another paragraph after it. A closed card shows one line of chips,
+   the first six in the order of D-3 at most, and the number of the others as "+3"; an open one shows all of them,
+   and names in full, that of a prompt in two lines at most (amended 2026-12-25; D-3 had every chip on every card).
+   One short sentence says why a post without a matching prompt is here. The ignore actions sit in one menu, and
+   each says what it hides; no invisible Tab stops.
 6. **Possible matches (N)** (D-9, draft no longer): a closed group under the list, in the same card form with
-   full contrast (D-8). **"N collected earlier no longer match your prompts · Show"** is a second one.
-7. **Removing** says how many, keeps favourites and says so, and can be undone for ten seconds.
+   full contrast (D-8), and a line that says how long they stay and what holds one. **"N collected earlier no longer
+   match your prompts · Show"** is a second one. When there are any, a quiet last line of the filters says so, for
+   example **"4 possible matches · 47 collected earlier"**; each part opens its list and goes there (added
+   2026-12-25).
+7. **Removing** says how many were removed, keeps favourites and says so, and can be undone for ten seconds. Of the
+   keys only Delete does it, and what takes longer than a moment says that it is under way (amended 2026-12-25).
+8. **Back to the top** (added 2026-12-25): a round button once somebody is two windows down. It has a line of its own
+   under the list, so it covers no card, and no message covers it.
+9. **Nothing is claimed before it is known** (added 2026-12-25). The green dot and "Collecting" only stand in the
+   header while posts are collected; otherwise it says "Paused" or "Not collecting", and a line below it says why.
 **Measured.** Hands-on test of 0.11.0 by ten testers in a real browser, 2026-12-24: list height 420 px of 800 px,
 68 px at 360 × 600 with 20 prompts, 98 px at 420 × 600; low contrast on headings, placeholders and helper lines
 (1.96 to 2.57:1); up to five invisible Tab stops per card.
+**Record, 2026-12-25. Amended in place** after a review of the panel at `b93f74b`. With the first line strong, a card
+often began with half a sentence in bold, which stopped wherever the width of the panel ended the line. With fifty
+prompts about one subject and 2,000 posts, the panel had 2,877 nodes at 900 px and 5,635 at 1,400 px, where 3,000 are
+the limit; now 1,411 and 2,341. The pill of a prompt chosen on the Prompts page stood 4,000 px to the right, out of
+sight. Renders read at 320, 420 and 900 px in light and dark. **Pins** (real browser):
+`test/browser/getting-around.spec.js`, `posts.spec.js`, `controls.spec.js` and `opening.spec.js`.

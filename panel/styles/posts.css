@@ -14,6 +14,14 @@
 .search kbd { position: absolute; inset: 0 8px 0 auto; height: 20px; margin-block: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--text-secondary); font: 12px/18px system-ui, sans-serif; pointer-events: none; }
 .search .field:focus ~ kbd { display: none; }
 .pills { display: flex; gap: 6px; margin: -2px; padding: 2px; overflow-x: auto; scrollbar-width: thin; }
+/* as in a menu, but sideways: there are more prompts than fit */
+.pills {
+  background-image: linear-gradient(to right, var(--ground) 40%, transparent), linear-gradient(to left, var(--ground) 40%, transparent), linear-gradient(to right, var(--edge), transparent), linear-gradient(to left, var(--edge), transparent);
+  background-position: left, right, left, right;
+  background-size: 28px 100%, 28px 100%, 8px 28px, 8px 28px;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}
 .pill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 99px; background: none; white-space: nowrap; }
 .pill:hover:not(:disabled) { background: var(--surface-hover); }
 .pill[aria-pressed='true'] { padding: 0 9px; border: 2px solid var(--colour, var(--accent-text)); }
@@ -22,7 +30,7 @@
 .prompt-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--colour); }
 .prompt-name, .chip-name { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .only-sorts { flex: none; padding-inline-start: 6px; border-inline-start: 1px solid var(--line-strong); }
-.filters p { color: var(--text-secondary); font-size: 12px; }
+.filters p, .lists-below { color: var(--text-secondary); font-size: 12px; }
 .collecting { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .filter { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-variant-numeric: tabular-nums; }
@@ -33,13 +41,18 @@
 .filter.is-active > .icon { color: var(--accent-text); }
 .clear { height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--accent-text); }
 .clear:hover { text-decoration: underline; }
+.lists-below { display: flex; flex-wrap: wrap; align-items: center; margin-block: -4px; }
+.lists-below button { padding: 3px 0; border: 0; border-radius: 3px; background: none; color: inherit; text-decoration: underline var(--line-strong); text-underline-offset: 3px; }
+.lists-below button:hover { color: var(--text); text-decoration-color: currentColor; }
+.lists-below button + button::before { content: '·'; display: inline-block; width: 16px; text-align: center; text-decoration: none; }
 
 .author-menu { width: min(300px, calc(100vw - 16px)); padding: 8px; overflow: hidden; }
 .author-menu:popover-open { display: flex; flex-direction: column; gap: 6px; }
 .author-list { min-height: 0; max-height: 320px; overflow-y: auto; }
 .author-list .menu-item { cursor: pointer; }
 .author-list .menu-item.is-marked { outline: 2px solid transparent; outline-offset: -2px; background: var(--surface-hover); box-shadow: inset 2px 0 var(--accent-text); }
-.author-list .quiet { flex: 0 1 auto; max-width: 40%; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.author-list .quiet, .author-site { color: var(--text-secondary); font-size: 12px; }
+.author-site { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the list: one to four columns, and lines across all of them */
 .cards { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); column-gap: 12px; align-items: start; outline-offset: 4px; }
@@ -48,6 +61,10 @@
 .cell.is-wide { grid-column: 1 / -1; }
 .new-posts { position: sticky; top: 8px; z-index: 1; height: 0; text-align: center; }
 .new-posts button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 13px 4px 9px; border: 1px solid transparent; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: var(--shadow); }
+/* a line of its own, so that the button covers no card and no message covers the button */
+.to-top { display: flex; justify-content: center; padding: 4px 12px; border-top: 1px solid var(--line); }
+.to-top .icon-button { border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--text); }
+.page:not([hidden]):has(> .to-top) ~ .notices { bottom: 45px; }
 .day { padding-top: 4px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
 .group { padding: 12px 0 0; border-top: 1px solid var(--line); }
 .group button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0; border: 0; background: none; font-weight: 600; text-align: start; }
@@ -72,12 +89,13 @@
 .site > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.site:hover { color: var(--text); text-decoration: underline; }
 .promoted { padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px; font-size: 11px; line-height: 15px; }
+.kept { align-self: center; }
 .card-actions { display: flex; margin: 0 -6px 0 auto; }
 .card-actions [aria-pressed='true'] { color: var(--accent-text); }
 .card-main { display: flex; align-items: flex-start; gap: 12px; }
 .text-box { position: relative; flex: 1; min-width: 0; max-height: 6em; overflow: hidden; }
 .text { white-space: pre-line; overflow-wrap: anywhere; }
-.text::first-line { font-weight: 600; }
+.headline { font-weight: 600; }
 .show-more { position: absolute; inset: auto 0 0 auto; padding: 0 0 0 20px; border: 0; background: linear-gradient(to right, transparent, var(--surface) 16px); color: var(--accent-text); font-weight: 600; line-height: 19px; white-space: nowrap; }
 .text:dir(rtl) + .show-more { inset: auto auto 0 0; padding: 0 20px 0 0; background: linear-gradient(to left, transparent, var(--surface) 16px); }
 .show-more:hover { text-decoration: underline; }
@@ -103,3 +121,7 @@ a.site:hover { color: var(--text); text-decoration: underline; }
 .topic { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; margin: 0 -6px 0 auto; padding: 3px 6px; border: 0; border-radius: 6px; background: none; }
 .topic > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topic:hover, .topic[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
+/* an open card has room for whole names; a prompt without one is named by its text */
+.card.is-open :is(.author, .site > span, .chip-name) { overflow-wrap: anywhere; white-space: normal; }
+.card.is-open .chip { height: auto; min-height: 24px; }
+.card.is-open .chip-name { display: -webkit-box; max-width: none; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

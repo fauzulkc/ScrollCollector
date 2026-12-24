@@ -193,12 +193,34 @@ function authorKeys(posts, names, positions) {
 }
 
 /**
+ * An author somebody has chosen. The key of a post without a profile address changes when an address becomes known, and
+ * again with a second person of that name. So a choice remembers every key that led to this author when it was made;
+ * and the name, which is needed longer than there are posts.
+ * @typedef {{ name: string, keys: string[] }} ChosenAuthor
+ */
+
+/** @param {Study} study @param {string} key   as in Study.authors and View.authors @returns {ChosenAuthor} */
+export function authorToChoose({ posts, authors, newestFirst }, key) {
+  const names = new Set(posts.filter((_, i) => authors[i] === key).map(nameOf));
+  // A name that somebody else has too does not say who wrote a post.
+  for (const post of posts) if (post.authorUrl && post.authorUrl !== key) names.delete(nameOf(post));
+  return { name: posts[newestFirst.find((position) => authors[position] === key) ?? -1]?.author ?? '', keys: [...new Set([key, ...names])] };
+}
+
+/** The keys of a chosen author now: an address may have become known for the name since. @param {Study} study @param {ChosenAuthor} author */
+export function keysNow({ posts, authors }, { keys }) {
+  const [key] = keys;
+  const position = keys.length > 1 ? -1 : posts.findIndex((post) => !post.authorUrl && key.startsWith(post.site) && nameOf(post) === key);
+  return new Set([...keys, authors[position] ?? key]);
+}
+
+/**
  * What the person is looking at. null = no such filter.
  * @typedef {object} Choices
  * @property {string|null} prompt      id
  * @property {string|null} topic       id, or NO_TOPIC
  * @property {string|null} site
- * @property {string|null} author      key
+ * @property {ChosenAuthor|null} author
  * @property {boolean} favourites      only favourites
  * @property {string} words            every word must occur, in any order, in text, author, or name or address of the site
  * @property {'strongest'|'newest'} order   under a prompt; without one the list is always newest first
@@ -240,8 +262,10 @@ const WORDS = 16;
  * @param {Choices} choices
  * @returns {View}
  */
-export function arrange({ posts, prompts, judged, topics, places, authors, newestFirst }, choices) {
+export function arrange(study, choices) {
+  const { posts, prompts, judged, topics, places, authors, newestFirst } = study;
   const words = foldForSearch(choices.words).split(' ').filter(Boolean);
+  const chosenAuthor = choices.author && keysNow(study, choices.author);
   const chosen = choices.prompt === null ? undefined : judged.get(choices.prompt);
   /** @type {Pick<View, 'list'|'possible'|'earlier'|'all'|'favourites'|'ignored'>} */
   const view = { list: [], possible: [], earlier: [], all: 0, favourites: 0, ignored: 0 };
@@ -258,7 +282,7 @@ export function arrange({ posts, prompts, judged, topics, places, authors, newes
     const place = places[i];
     const failed = (choices.topic !== null && choices.topic !== (topics[i] ?? NO_TOPIC) ? TOPIC : 0)
       | (choices.site !== null && choices.site !== post.site ? SITE : 0)
-      | (choices.author !== null && choices.author !== authors[i] ? AUTHOR : 0)
+      | (chosenAuthor && !chosenAuthor.has(authors[i]) ? AUTHOR : 0)
       | (choices.favourites && !post.favourite ? FAVOURITES : 0)
       | (words.length && !hasWords(post, words) ? WORDS : 0);
     if (place === IGNORED) {
