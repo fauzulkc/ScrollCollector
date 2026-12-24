@@ -269,7 +269,7 @@ describe('a large collection', () => {
     await store.change({ type: 'set', name: 'hasStarted', value: true });
     await offer('robots', 'gardens', 'music');
     await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } });
-    const comparing = vi.spyOn(VectorTable.prototype, 'products');
+    const comparing = vi.spyOn(/** @type {VectorTable} */ (store.table), 'products'); // the worker compares as well, in a table of its own
     /** How often every post is compared with something. @param {() => Promise<unknown>} step */
     const comparisons = async (step) => {
       expect(store.view.list).not.toEqual([]);

@@ -6,7 +6,7 @@
  * filter, words. Typing in the search box only repeats the second step, and when posts arrive or change, the first
  * step only looks at these.
  */
-import { BAND, judgeCollection, PLACE, placeOf } from '../lib/matching/matching.js';
+import { BAND, bestBands, judgeCollection, PLACE, placeOf } from '../lib/matching/matching.js';
 import { computeTopics } from '../lib/matching/topics.js';
 import { foldForSearch, foldText } from '../lib/text.js';
 import { siteName } from './format.js';
@@ -142,18 +142,6 @@ function judgeAgain({ posts, table, prompts }, changed, known) {
 
 /** So many posts can arrive before the columns of the prompts have to grow again. */
 const ROOM = 1000;
-
-/** The best band of each of some posts. One prompt after the other: that is several times as fast as one post after the other. @param {Uint8Array[]} columns @param {number[]} positions */
-function bestBands(columns, positions) {
-  const best = new Uint8Array(positions.length);
-  for (const bands of columns) {
-    for (let k = 0; k < positions.length; k++) {
-      const band = bands[positions[k]];
-      if (band > best[k]) best[k] = band;
-    }
-  }
-  return best;
-}
 
 /**
  * The newest post first.
