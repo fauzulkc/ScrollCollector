@@ -117,7 +117,8 @@ export const everywhere = {
 
   find(part) {
     look = newLook();
-    if (page.address !== location.href || page.article?.element.isConnected === false) page = pageAt(location.href);
+    // Who asks for the whole page may have missed a part of it, or what was found there.
+    if (part === document.documentElement || page.address !== location.href || page.article?.element.isConnected === false) page = pageAt(location.href);
     if (page.article?.isCertain) return [];
     const posts = postsIn(part);
     if (page.article) {
@@ -456,6 +457,9 @@ function articleIn(root) {
   // Posts may have headings of their own.
   const title = heading && !postAround(heading) ? heading : null;
   if (weight < LABEL || !(title || isPublished) || isPrivate()) return null;
+  // Newspapers add the next article below the first one, and change the address of the page when a person gets there.
+  const own = title?.closest('article');
+  if (own && Array.from(root.querySelectorAll('article:has(h1)')).some((other) => !other.contains(own) && !own.contains(other))) return articleIn(own);
   const body = bodyOf(root, weights);
   // The title stands above the text, or else the author does.
   let element = /** @type {Element|null} */ (body);
@@ -502,13 +506,14 @@ function isPrivate() {
 
 /** @param {Element} root */
 function titleOfPage(root) {
-  const names = foldText(`${document.title} ${metaOf('og:title')}`);
   const titles = Array.from(root.querySelectorAll('h1')).filter((heading) => {
     const link = /** @type {HTMLAnchorElement|null} */ (heading.closest('a[href]') ?? heading.querySelector('a[href]'));
     const isLogo = link?.pathname === '/' && location.pathname !== '/';
     return !isLogo && textOf(heading) !== '';
   });
-  return titles.find((heading) => names.includes(foldText(textOf(heading)))) ?? titles[0] ?? null;
+  const namedIn = (/** @type {string} */ name) => titles.find((heading) => foldText(name).includes(foldText(textOf(heading))));
+  // What a page tells other sites may still be the title of the article before.
+  return namedIn(document.title) ?? namedIn(metaOf('og:title')) ?? titles[0] ?? null;
 }
 
 /** @param {Element} element @returns {PostParts|null} */
@@ -522,7 +527,9 @@ function readArticle(element) {
   // Above its first sentence stand the author, the date and buttons.
   const start = Math.max(0, lines.findIndex(isSentence));
   const above = linesOf(element, address, (part) => part === title || !isBefore(part, body) || isNotOwn(part));
-  const author = authorOfArticle(element, signatureOf(element, look.address) ?? bylineIn([...above, ...lines.slice(0, start)]));
+  const guess = signatureOf(element, look.address) ?? bylineIn([...above, ...lines.slice(0, start)]);
+  const isOldHead = isHeadLeftBehind();
+  const author = isOldHead ? guess ?? { author: '', authorUrl: '' } : authorOfArticle(element, guess);
   const nameOfPage = metaOf('og:title');
   // A page that shows no title may be called "Ada on Mastodon".
   const isNamedAfterAuthor = author.author !== '' && nameOfPage.includes(author.author);
@@ -532,7 +539,7 @@ function readArticle(element) {
     ...author,
     text: shorten([headline, joined(lines.slice(start))].filter(Boolean).join('\n\n')),
     ad: false,
-    image: metaOf('og:image')
+    image: isOldHead ? pictureOf(element) : metaOf('og:image')
   };
 }
 
@@ -588,6 +595,11 @@ function addressOfPage() {
   const isOwn = given && canonical.seenAt === here && isOnThisSite(given);
   // Some sites give the address of their front page on every page.
   return isOwn && (new URL(given).pathname !== '/' || location.pathname === '/') ? given : here;
+}
+
+/** Whether the head of the page still speaks of the article that was here before. */
+function isHeadLeftBehind() {
+  return canonical.address !== '' && canonical.seenAt !== cleanUrl(location.href);
 }
 
 /** @param {string} address */

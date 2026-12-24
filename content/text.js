@@ -3,7 +3,7 @@ import { MAXIMUM_TEXT, shorten } from '../lib/text.js';
 import { isClosed, isEditable, isTyped, TYPED } from './closed.js';
 
 /** Parts of a page that are not words of an author. A link within a paragraph is, and a card with a headline, whatever the page calls it. */
-export const NOT_TEXT = `${TYPED}, form:not(:has(h1, main, article)), button, [role="button"]:not(p a[href]:not([href^="#"]), :has(h2, h3, h4)), [role="toolbar"], [role="menu"], [role="dialog"], script, style, noscript, template, svg, canvas, iframe, video, audio, object, [hidden], details:not([open]) > :not(summary)`;
+export const NOT_TEXT = `${TYPED}, form:not(:has(h1, main, article)), button, [role="button"]:not(p a[href]:not([href^="#"]), :has(h2, h3, h4)), [role="toolbar"], [role="menu"], [role="dialog"], script, style, noscript, template, svg, canvas, iframe, video, audio, object, rt, rp, [hidden], details:not([open]) > :not(summary)`;
 const SEE_MORE = /^\s*(?:(?:…|\.{3}|\()\s*(?:more|less)|(?:…|\.{3})?\s*(?:(?:see|show|read|view)\s+(?:more|less)|continue reading))\W*$/i;
 /** Sites show emoji as small pictures; the character is their alternative text. */
 const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3|\p{Emoji_Modifier}|\u200D|\uFE0F)+$/u;
@@ -71,7 +71,7 @@ export function textOf(root, { without = '' } = {}) {
       return;
     }
     const style = getComputedStyle(element);
-    if (isEditable(style) || isUnseen(style) || (!element.firstElementChild && SEE_MORE.test(element.textContent))) return;
+    if (isEditable(style) || isUnseen(element, style) || (!element.firstElementChild && SEE_MORE.test(element.textContent))) return;
     if (isInLine(element)) {
       // Between the entries of a list in one line stands a dot, or a comma, that only its style shows.
       if (parseFloat(style.marginLeft) > 1 || element.tagName === 'LI') write(' ');
@@ -94,7 +94,7 @@ export function textOf(root, { without = '' } = {}) {
 /** Whether an element shows what somebody has published: a person can see what it holds, and cannot write in it. @param {Element} element */
 export function isShown(element) {
   const style = getComputedStyle(element);
-  return element.checkVisibility({ visibilityProperty: true }) && !isUnseen(style) && !isEditable(style);
+  return element.checkVisibility({ visibilityProperty: true }) && !isUnseen(element, style) && !isEditable(style);
 }
 
 /** Whether an element stands in a line of text. @param {Element} element */
@@ -103,9 +103,12 @@ export function isInLine(element) {
   return display === '' || display === 'contents' || display.startsWith('inline') || display.startsWith('ruby');
 }
 
-/** Text for screen readers only: it repeats what stands beside it, or is a label. @param {CSSStyleDeclaration} style */
-function isUnseen(style) {
+/** Text for screen readers only: it repeats what stands beside it, or is a label. @param {Element} element @param {CSSStyleDeclaration} style */
+function isUnseen(element, style) {
   if (style.display === 'none' || style.visibility === 'hidden') return true;
   const isCut = style.overflow === 'hidden' || style.overflow === 'clip';
-  return (isCut && [style.width, style.height].some((size) => parseFloat(size) <= 1)) || [style.left, style.top].some((place) => parseFloat(place) < -900);
+  if (isCut && [style.width, style.height].some((size) => parseFloat(size) <= 1)) return true;
+  // The browser also works out the sides that a page says nothing about: a large box reaches far beyond a small one around it.
+  const isPlacedBy = (/** @type {string} */ side) => String(element.computedStyleMap?.().get(side)) !== 'auto';
+  return /** @type {const} */ (['left', 'right', 'top']).some((side) => parseFloat(style[side]) < -900 && isPlacedBy(side));
 }
