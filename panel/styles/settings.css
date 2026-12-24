@@ -1,1 +1,53 @@
 /* settings page */
+.settings { flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 0 16px 56px; }
+.settings-section { padding: 18px 0; border-top: 1px solid var(--line); }
+.settings > :first-child > :first-child { border-top: 0; }
+.settings h2 { font-size: 14px; }
+.settings dl, .settings dd { margin: 0; }
+.settings .quiet, .settings .is-caution { font-size: 12px; }
+.settings .is-caution { color: var(--caution); }
+.settings-section > h2 + .quiet { margin-bottom: 6px; }
+.settings .dialog p + p { margin-top: 8px; }
+
+/* a switch; the small button of an added site stands on the free part of its line */
+.setting { position: relative; padding: 3px 0; }
+.setting .switch, .topics .switch { align-items: flex-start; justify-content: space-between; width: 100%; padding: 3px 2px 3px 0; border-radius: 4px; text-align: start; }
+.setting .switch-label { min-width: 0; overflow-wrap: anywhere; }
+.setting > .icon-button { position: absolute; top: 1px; right: 40px; }
+.setting:has(> .icon-button) .switch-label { padding-inline-end: 34px; }
+.note { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 18px; }
+.note > p { flex: 1; min-width: 0; padding-inline-end: 32px; }
+.note > p:not(:last-child) { padding-inline-end: 0; }
+
+.text-form { padding: 8px 0; }
+.text-form label { display: block; margin-bottom: 3px; }
+.field-line { display: flex; gap: 8px; margin-bottom: 3px; }
+.field-line .field { flex: 1; min-width: 0; }
+.settings .good { color: var(--good); }
+.settings .problem { color: var(--danger); }
+
+.fold-button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0; border: 0; border-radius: 4px; background: none; text-align: start; }
+h2 > .fold-button { margin: -2px 0; padding: 2px 0; }
+.fold-title { flex: 1; }
+.fold-summary { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.fold-content { padding-bottom: 10px; }
+
+.entry { display: flex; align-items: center; gap: 8px; }
+.entry > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.entry > .icon-button { margin-inline-end: -6px; }
+
+.line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.download { display: flex; align-items: center; gap: 8px; }
+.download progress { width: 96px; accent-color: var(--accent); }
+
+.topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 20px; margin-top: 6px; }
+.shortcuts > div { display: flex; gap: 12px; padding: 3px 0; }
+.shortcuts dt { display: flex; flex: none; align-items: flex-start; gap: 4px; width: 92px; }
+.shortcuts kbd { padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 4px; font: inherit; font-size: 12px; }
+.never { margin: 6px 0; padding-inline-start: 18px; list-style: disc; }
+
+@media (min-width: 740px) {
+  .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; max-width: 1120px; }
+  .settings > * > :first-child { border-top: 0; }
+}

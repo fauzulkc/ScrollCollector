@@ -1,2 +1,31 @@
+/** The Settings page: short sections, the important first. On a wide panel they stand in two columns. */
+import { useRef } from 'preact/hooks';
+import { About, Keyboard } from '../settings/About.jsx';
+import { Collecting, Topics } from '../settings/Collecting.jsx';
+import { IgnoreLists } from '../settings/IgnoreLists.jsx';
+import { useFocusKeeper } from '../settings/parts.jsx';
+import { SecondOpinions } from '../settings/SecondOpinions.jsx';
+import { Sites } from '../settings/Sites.jsx';
+import { YourData } from '../settings/YourData.jsx';
+
 /** @param {import('../App.jsx').PageProps} props */
-export const SettingsPage = ({ store }) => <p class="empty">{store.view.all} posts</p>;
+export function SettingsPage({ store, isShown, show }) {
+  const page = useRef(/** @type {HTMLDivElement|null} */ (null));
+  useFocusKeeper(page);
+  return (
+    <div ref={page} class="settings">
+      <div>
+        <Sites store={store} />
+        <Collecting store={store} />
+        <IgnoreLists store={store} />
+        <Topics store={store} />
+      </div>
+      <div>
+        <SecondOpinions store={store} />
+        <YourData store={store} isShown={isShown} show={show} />
+        <Keyboard />
+        <About store={store} />
+      </div>
+    </div>
+  );
+}
