@@ -2,10 +2,14 @@
  * Checks a built extension before a release: `npm run release:check` looks at dist/ext, `npm run release:check --
  * <folder>` at another one. The folder must hold exactly what this checkout builds, and that must be fit for people
  * and for the store. Every problem is one sentence.
+ *
+ * `--undated` accepts a privacy policy without a date. GitHub checks every push that way, because the date is only
+ * written on the day of a release; the packager never accepts it.
  */
 import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { build } from 'esbuild';
 import { CLOUD_PROVIDERS, defaultSettings } from '../lib/settings/settings.js';
 import { DEFAULT_SITES, isWithin } from '../lib/sites.js';
@@ -48,10 +52,14 @@ const ADDRESS = /\b(?:https?|wss?|ftp):\/\/(?:\*\.)?(\*|\$\{[^}]*\}|[\w[][\w.@-]
 /** Every website, or one the person named: `https://*` and `https://${host}`. */
 const CHOSEN_BY_THE_PERSON = /^(\*|\$\{\w+\})$/;
 
-/** What this checkout builds, and which version its files name. */
+const POLICY = 'docs/PRIVACY.md';
+/** The day may be written in any way that names the year. */
+const POLICY_DATE = /^_Last updated: .*\d{4}.*_$/m;
+
+/** What this checkout builds, which version its files name, and its privacy policy. */
 export async function readCheckout() {
-  const [{ version }, lock] = await Promise.all([readJson('package.json'), readJson('package-lock.json')]);
-  return { ...(await makeExtension()), version, lockVersions: [lock.version, lock.packages[''].version] };
+  const [{ version }, lock, policy] = await Promise.all([readJson('package.json'), readJson('package-lock.json'), fs.readFile(path.join(ROOT, POLICY), 'utf8')]);
+  return { ...(await makeExtension()), version, lockVersions: [lock.version, lock.packages[''].version], policy };
 }
 
 /**
@@ -131,6 +139,11 @@ function noticeProblems({ files, parts }) {
     .map(({ name, version, licenceText }) => `THIRD_PARTY_NOTICES.md has no line with ${name}, ${version} and ${licenceText}.`);
 }
 
+/** The owner reads the privacy policy before a release and dates it then. @param {Checkout} checkout @returns {string[]} */
+export function dateProblems({ policy }) {
+  return POLICY_DATE.test(policy) ? [] : [`${POLICY} has no date. When its words are approved, write the day into its line “Last updated”, like 28 December 2026.`];
+}
+
 /** Asks npm for known weaknesses of the packages that are shipped. Needs the internet. */
 async function audit() {
   // npm ends with an error when it finds something; its answer is the same either way.
@@ -146,9 +159,10 @@ export function auditProblems({ metadata, message }) {
 }
 
 if (import.meta.main) {
-  const folder = process.argv[2] ?? 'dist/ext';
+  const { positionals: [folder = 'dist/ext'], values: { undated } } = parseArgs({ allowPositionals: true, options: { undated: { type: 'boolean' } } });
   const files = await readFolder(path.resolve(ROOT, folder));
-  const problems = [...(await problemsOf(files, await readCheckout())), ...auditProblems(await audit())];
+  const checkout = await readCheckout();
+  const problems = [...(await problemsOf(files, checkout)), ...(undated ? [] : dateProblems(checkout)), ...auditProblems(await audit())];
   for (const problem of problems) console.error(`- ${problem}`);
   console.log(problems.length ? `${folder} must not be released.` : `${folder} can be released: ${files.size} files, ${megabytes(sizeOf(files))}.`);
   if (problems.length) process.exitCode = 1;
