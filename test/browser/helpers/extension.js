@@ -7,14 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 
-const BUILT = path.resolve(import.meta.dirname, '../../../dist/ext');
+/** EXTENSION=dist/other tests another build. */
+const BUILT = path.resolve(import.meta.dirname, '../../..', process.env.EXTENSION ?? 'dist/ext');
 
 /**
  * @param {{ extension?: string, profile?: string, headless?: boolean, viewport?: { width: number, height: number } }} [options]
  *   `profile`: a folder kept from an earlier start, for tests that restart the browser
  */
 export async function startExtension({ extension = BUILT, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scrollcollector-')), headless = true, viewport = { width: 420, height: 800 } } = {}) {
-  if (!fs.existsSync(path.join(extension, 'manifest.json'))) throw new Error('dist/ext is missing: run `npm run build`.');
+  if (!fs.existsSync(path.join(extension, 'manifest.json'))) throw new Error(`${extension} is missing: run \`npm run build\`.`);
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless,

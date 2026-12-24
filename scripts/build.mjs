@@ -1,4 +1,7 @@
-/** Builds the extension into dist/ext: `npm run build`. Load that folder with "Load unpacked". */
+/**
+ * Builds the extension into dist/ext: `npm run build`. Load that folder with "Load unpacked".
+ * `npm run build -- dist/other` builds it somewhere else.
+ */
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,7 +11,8 @@ import { MODEL } from '../lib/engine/model.js';
 import { manifestOf } from './manifest.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'dist/ext');
+const OUT = path.resolve(ROOT, process.argv[2] ?? 'dist/ext');
+if (path.relative(path.join(ROOT, 'dist'), OUT).startsWith('..')) throw new Error('Build into a folder below dist/.');
 const at = (/** @type {string} */ file) => path.join(ROOT, file);
 
 const model = await fs.readFile(at(MODEL.file)).catch(() => {
@@ -32,4 +36,4 @@ await fs.writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifestOf
 
 let bytes = 0;
 for (const entry of await fs.readdir(OUT, { recursive: true, withFileTypes: true })) if (entry.isFile()) bytes += (await fs.stat(path.join(entry.parentPath, entry.name))).size;
-console.log(`dist/ext: ${(bytes / 1e6).toFixed(1)} MB`);
+console.log(`${path.relative(ROOT, OUT)}: ${(bytes / 1e6).toFixed(1)} MB`);
