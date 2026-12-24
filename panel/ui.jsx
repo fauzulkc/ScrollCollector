@@ -2,6 +2,7 @@
  * The controls every page of the panel is made of. Each one works with the keyboard, has a name for screen readers
  * and keeps the focus when the panel is drawn again.
  */
+import { Component } from 'preact';
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { count } from './format.js';
 
@@ -13,6 +14,34 @@ export function useStore(store) {
   const [, redraw] = useReducer((/** @type {number} */ times) => times + 1, 0);
   useLayoutEffect(() => store.subscribe(() => redraw(undefined)), [store]);
   return store;
+}
+
+/**
+ * Around a part of the panel that must not take the others with it when it cannot be drawn.
+ * @typedef {object} GuardProps
+ * @property {Children} children
+ * @property {Children} instead   stands there then
+ * @property {unknown} [again]    another value makes it try again, unless that is false
+ * @typedef {{ hasFailed: boolean }} GuardState
+ */
+/** @extends {Component<GuardProps, GuardState>} */
+export class Guard extends Component {
+  state = { hasFailed: false };
+
+  /** @param {GuardProps} next */
+  componentWillReceiveProps({ again }) {
+    if (this.state.hasFailed && again && again !== this.props.again) this.setState({ hasFailed: false });
+  }
+
+  /** @param {unknown} error */
+  componentDidCatch(error) {
+    console.error('[ScrollCollector]', error);
+    this.setState({ hasFailed: true });
+  }
+
+  render() {
+    return this.state.hasFailed ? this.props.instead : this.props.children;
+  }
 }
 
 const PATHS = {

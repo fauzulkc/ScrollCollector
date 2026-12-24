@@ -1,6 +1,7 @@
 /** The frame of the panel: header, one line about anything that needs attention, and four pages. */
 import { Component } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { isUpdateUnfinished, obstacleTo } from './collecting.js';
 import { count, counted, listed, siteName } from './format.js';
 import { ExportPage } from './pages/ExportPage.jsx';
 import { PostsPage } from './pages/PostsPage.jsx';
@@ -8,7 +9,7 @@ import { PromptsPage } from './pages/PromptsPage.jsx';
 import { SettingsPage } from './pages/SettingsPage.jsx';
 import { Welcome } from './pages/Welcome.jsx';
 import { theme } from './theme.js';
-import { Button, IconButton, Notices, stepInRow, useStore } from './ui.jsx';
+import { Button, Guard, IconButton, Notices, stepInRow, useStore } from './ui.jsx';
 import { WhatChanged } from './WhatChanged.jsx';
 
 /** @typedef {import('./store.js').Store} Store */
@@ -25,12 +26,21 @@ const PAGES = [
 
 /** Fewer stored posts than this are read in a second or two: a line about them would only flicker. */
 const MANY_UNREAD = 100;
+/** Ten thousand posts are opened within a second or two. After so many seconds something is wrong. */
+const UNUSUALLY_LONG = 8;
 
 /** @param {PageName} page */
 const focusTab = (page) => document.getElementById(`tab-${page}`)?.focus();
 
+/** Whatever happens, the panel is never empty. @param {{ store: Store }} props */
+export const App = ({ store }) => (
+  <Guard instead={<p class="empty" role="alert">The panel cannot be shown. Nothing was deleted. Close it and open it again. If that does not help, restart the browser.</p>}>
+    <Panel store={store} />
+  </Guard>
+);
+
 /** @param {{ store: Store }} props */
-export function App({ store }) {
+function Panel({ store }) {
   useStore(store);
   const [shown, setShown] = useState(/** @type {PageName} */ ('posts'));
   const [opened, setOpened] = useState(/** @type {PageName[]} */ (['posts']));
@@ -40,10 +50,12 @@ export function App({ store }) {
     setShown(page);
     if (!opened.includes(page)) setOpened([...opened, page]);
   };
-  // Whoever had the last version is not new, even while their settings have not arrived.
-  const isUpgrading = ['running', 'failed'].includes(store.status?.upgrade.state ?? '');
-  const isNew = store.state === 'open' && !store.settings.hasStarted && !isUpgrading;
-  const hasNews = store.state === 'open' && store.settings.hasNews;
+  const { state, status, settings } = store;
+  // Whoever has not begun, or has no posts, may have had the last version. Only the worker knows, and it is asked first.
+  const isOpen = state === 'open' && (status !== undefined || (settings.hasStarted && store.posts.length > 0));
+  const isBringing = isUpdateUnfinished(status);
+  const isNew = isOpen && !settings.hasStarted && !isBringing;
+  const hasNews = isOpen && settings.hasNews;
   // Both go away with the button that was pressed, and the focus with it.
   const asksFirst = isNew || hasNews;
   const asked = useRef(false);
@@ -58,9 +70,9 @@ export function App({ store }) {
       <Header store={store} />
       <Attention store={store} show={show} />
       {hasNews && <WhatChanged store={store} />}
-      <Tabs shown={shown} show={show} posts={store.state === 'open' ? store.view.list.length : undefined} />
-      {store.state === 'opening' && <p class="empty opening">Opening your collection…</p>}
-      {store.state === 'open' && PAGES.filter(({ name }) => opened.includes(name)).map(({ name, Page }) => (
+      <Tabs shown={shown} show={show} posts={isOpen && !isBringing ? numberListed(store) : undefined} />
+      {state !== 'failed' && !isOpen && !isBringing && <Opening />}
+      {isOpen && PAGES.filter(({ name }) => opened.includes(name)).map(({ name, Page }) => (
         <Frame key={name} name={name} isShown={shown === name}><Page store={store} isShown={shown === name} show={show} /></Frame>
       ))}
       <Notices store={store} />
@@ -68,38 +80,46 @@ export function App({ store }) {
   );
 }
 
+/** How many posts the Posts page lists. When that cannot be worked out, the page itself says so. @param {Store} store */
+function numberListed(store) {
+  try {
+    return store.view.list.length;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Stands where the pages will be, and does not promise them for ever. */
+function Opening() {
+  const [isLong, setIsLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLong(true), UNUSUALLY_LONG * 1000);
+    return () => clearTimeout(timer);
+  }, []);
+  return isLong
+    ? <p class="empty" role="alert">Opening your collection takes unusually long. Close this panel and open it again. If that does not help, restart the browser.</p>
+    : <p class="empty opening">Opening your collection…</p>;
+}
+
 /**
  * Keeps a page while another one is shown, so that its scroll position and half-written text stay. It is not drawn
- * again until somebody can see it. A page that cannot be drawn takes no other one with it.
+ * again until somebody can see it. A page that cannot be drawn takes no other one with it, and is tried again when
+ * somebody comes back to it.
  * @typedef {{ name: PageName, isShown: boolean, children: import('preact').ComponentChildren }} FrameProps
- * @typedef {{ hasFailed: boolean }} FrameState
  */
-/** @extends {Component<FrameProps, FrameState>} */
+/** @extends {Component<FrameProps>} */
 class Frame extends Component {
-  state = { hasFailed: false };
-
   /** @param {FrameProps} next */
   shouldComponentUpdate(next) {
     return next.isShown || this.props.isShown;
   }
 
-  /** @param {FrameProps} next */
-  componentWillReceiveProps(next) {
-    // Whoever comes back to it sees it if it works now.
-    if (next.isShown && !this.props.isShown && this.state.hasFailed) this.setState({ hasFailed: false });
-  }
-
-  /** @param {unknown} error */
-  componentDidCatch(error) {
-    console.error('[ScrollCollector]', error);
-    this.setState({ hasFailed: true });
-  }
-
-  render() {
-    const { name, isShown, children } = this.props;
+  /** @param {FrameProps} props */
+  render({ name, isShown, children }) {
+    const whatIsLeft = name === 'export' ? 'the other pages still work' : 'you can save your posts on the Export page';
     return (
       <div id={`page-${name}`} class={`page page-${name}`} role="tabpanel" aria-labelledby={`tab-${name}`} hidden={!isShown}>
-        {this.state.hasFailed ? <p class="empty" role="alert">This page cannot be shown. Nothing was deleted, and the other pages still work. Close this panel and open it again.</p> : children}
+        <Guard again={isShown} instead={<p class="empty" role="alert">This page cannot be shown. Nothing was deleted, and {whatIsLeft}. Close this panel and open it again.</p>}>{children}</Guard>
       </div>
     );
   }
@@ -108,14 +128,17 @@ class Frame extends Component {
 /** @param {{ store: Store }} props */
 function Header({ store }) {
   const { paused, hasStarted } = store.settings;
+  const obstacle = obstacleTo(store);
+  // Something else than the person's pause is in the way: the button cannot change that, and the line below says what.
+  const isStuck = obstacle !== '' && obstacle !== 'paused';
   const isDark = theme(store.settings.theme) === 'dark';
   return (
     <header class="header">
       <h1>ScrollCollector</h1>
-      {hasStarted && store.status?.upgrade.state !== 'failed' && (
-        <button type="button" id="reading-state" class="reading-state" title={paused ? 'Start reading pages again' : 'Stop reading pages for now'} onClick={() => store.change({ type: 'set', name: 'paused', value: !paused })}>
-          <span class={`dot ${paused ? 'is-paused' : 'is-on'}`} aria-hidden="true" />
-          {paused ? 'Paused' : 'Collecting'}
+      {hasStarted && (
+        <button type="button" id="reading-state" class="reading-state" aria-disabled={isStuck || undefined} tabIndex={isStuck ? -1 : undefined} title={isStuck ? undefined : paused ? 'Start reading pages again' : 'Stop reading pages for now'} onClick={() => isStuck || store.change({ type: 'set', name: 'paused', value: !paused })}>
+          <span class={`dot${obstacle ? '' : ' is-on'}`} aria-hidden="true" />
+          {isStuck ? 'Not collecting' : paused ? 'Paused' : 'Collecting'}
         </button>
       )}
       <IconButton icon={isDark ? 'sun' : 'moon'} label={isDark ? 'Use light colours' : 'Use dark colours'} onClick={() => store.change({ type: 'set', name: 'theme', value: isDark ? 'light' : 'dark' })} />
@@ -134,10 +157,11 @@ function Attention({ store, show }) {
   // First, because the collection cannot be opened either when there is no space for it.
   if (status?.upgrade.state === 'failed') return <p class="attention is-serious" role="alert">{status.upgrade.error} Nothing was deleted; it is tried again when the browser starts.</p>;
   if (store.state === 'failed') return <p class="attention is-serious" role="alert">Your collection could not be opened. Close this panel and open it again. If that does not help, see whether this computer has free space left, and restart the browser.</p>;
-  if (!status) return null;
-  if (status.upgrade.state === 'running') return <p class="attention" role="status">Bringing your posts over from the last version…</p>;
-  if (status.model.state === 'failed') return <p class="attention is-serious" role="alert">{status.model.error} New posts are not compared with your prompts until it works.</p>;
+  if (status?.upgrade.state === 'running') return <p class="attention opening" role="status">Bringing your posts over from the last version…</p>;
+  if (status?.model.state === 'failed') return <p class="attention is-serious" role="alert">{status.model.error} New posts are not compared with your prompts until it works.</p>;
+  if (obstacleTo(store) === 'no site') return <p class="attention" role="status">No site is switched on, so nothing is collected. <Button onClick={() => show('settings')}>Choose sites</Button></p>;
   if (settings.paused) return <p class="attention" role="status">Paused: nothing is read or collected. <Button onClick={goOn}>Continue</Button></p>;
+  if (!status) return null;
   if (status.unread >= MANY_UNREAD) return <p class="attention">Reading {counted(status.unread, 'stored post')}. You can use the panel meanwhile.</p>;
   if (status.troubledSites.length) return <p class="attention" role="status">Posts on {listed(status.troubledSites.map(siteName))} cannot be read at the moment. The site has probably changed its pages. <Button onClick={() => show('settings')}>Sites</Button></p>;
   return null;

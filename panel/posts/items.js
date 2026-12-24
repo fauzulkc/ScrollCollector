@@ -39,8 +39,9 @@ function addPosts(items, posts, positions, group, byDay) {
   let day = Infinity;
   positions.forEach((position, i) => {
     const post = posts[position];
-    if (byDay && post.at < day) {
-      day = startOfDay(post.at);
+    const start = byDay && post.at < day ? startOfDay(post.at) : NaN;
+    if (start < day) { // not for a time that is none
+      day = start;
       items.push({ kind: 'day', key: `day ${day}`, at: day });
     }
     items.push({ kind: 'post', key: post.row, post, position, room: roomOf(post), group, number: i + 1, of: positions.length });

@@ -110,7 +110,7 @@ describe('saving posts', () => {
     expect([...table.matchAll(/"(robots[^"]*)","/g)].map(([, text]) => text)).toEqual(store.view.list.map((i) => store.posts[i].text));
     expect(table).toMatch(/"Robots \d+"/);
     expect(saved[0].name).toMatch(/^scrollcollector-\d{4}-\d\d-\d\d-\d{4}-2-posts\.csv$/);
-    await vi.waitFor(() => expect(words()).toContain(`Saved 2 posts as ${saved[0].name}, in your browser's downloads.`));
+    await vi.waitFor(() => expect(words()).toContain(`2 posts went to your browser as ${saved[0].name}. Look into its downloads to see that the file is there.`));
 
     const file = await save('Save 2 posts as HTML');
     expect(file).toContain('Posts matching “Robots”, with the words “ada”, strongest match first.');

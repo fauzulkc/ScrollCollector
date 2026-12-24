@@ -111,7 +111,7 @@ describe('what the page says', () => {
   });
 
   /** What the panel knows. @param {object[]} posts newest last @param {object[]} prompts @param {object} [more] choices, status, settings */
-  async function panelOf(posts, prompts, { choices, status = { unread: 0, upgrade: { state: 'idle' } }, ignored = {}, ...more } = {}) {
+  async function panelOf(posts, prompts, { choices, status = {}, ignored = {}, ...more } = {}) {
     const table = await VectorTable.create(openFile);
     const settings = { ...defaultSettings(), prompts: prompts.map((prompt) => ({ id: prompt.text, name: '', enabled: true, collects: true, ...prompt })), ...more };
     Object.assign(settings.ignored, ignored);
@@ -122,7 +122,7 @@ describe('what the page says', () => {
     const read = settings.prompts.map((prompt) => ({ ...prompt, fingerprint: fingerprint(prompt.text), ...engine.readPrompt(prompt.text) }));
     const studied = study({ posts: stored, table, prompts: read, knowsPrompts: true, settings, rules: compileIgnoreRules(settings.ignored) });
     const chosen = { ...NO_CHOICES, ...choices };
-    return { posts: stored, study: studied, settings, choices: chosen, status, view: arrange(studied, chosen) };
+    return { posts: stored, study: studied, settings, choices: chosen, status: { unread: 0, upgrade: { state: 'none' }, model: { state: 'ready' }, ...status }, view: arrange(studied, chosen) };
   }
 
   /** The first post on its card. */
@@ -166,7 +166,12 @@ describe('what the page says', () => {
     expect(await why([], [robots])).toMatch(/^Nothing collected yet \| .*Posts that match your prompts appear here\.$/);
     expect(await why([], [], { sites: [] })).toBe('No site is switched on | Choose where posts are collected. | Choose sites');
     expect(await why([], [], { sites: [], everySite: true })).toMatch(/Open any website and scroll/);
-    expect(await why([], [], { status: { unread: 0, upgrade: { state: 'running' } } })).toMatch(/^Your posts are on their way/);
+    // Nobody is told to scroll while that collects nothing.
+    expect(await why([], [], { status: { upgrade: { state: 'running' } } })).toBe('Your posts are on their way | They are being brought over from the last version.');
+    expect(await why([], [], { status: { upgrade: { state: 'failed' } } })).toBe('Your posts are not here yet | They could not be brought over from the last version.');
+    expect(await why([], [robots], { paused: true })).toBe('Nothing collected yet | Nothing is read while it is paused.');
+    expect(await why([], [robots], { status: { model: { state: 'failed' } } })).toBe('Nothing collected yet | Your prompts need the model on this computer, and it could not be started.');
+    expect(await why([], [], { status: { model: { state: 'failed' } } })).toMatch(/Every post you see appears here/);
 
     const posts = [{ text: 'gardens' }, { text: 'nearly robots', collected: false }];
     expect(await why(posts, [robots])).toBe('No sure match yet | There are possible matches below.');
@@ -174,7 +179,9 @@ describe('what the page says', () => {
     expect(await why(posts, [robots], { choices: { prompt: 'robots' } })).toBe('No sure match for “robots” yet | There are possible matches below.');
     expect(await why(posts.slice(0, 1), [robots], { choices: { prompt: 'robots' } })).toBe('No match for “robots” yet | Posts that match appear here while you scroll.');
     expect(await why(posts.slice(0, 1), [{ ...robots, collects: false }], { choices: { prompt: 'robots' } })).toMatch(/only sorts/);
-    expect(await why(posts, [robots], { choices: { prompt: 'robots' }, status: { unread: 2, upgrade: { state: 'idle' } } })).toMatch(/^Still reading \| 2 posts have not been compared with “robots” yet/);
+    expect(await why(posts.slice(0, 1), [robots], { paused: true })).toBe('No match yet | Nothing is collected at the moment.');
+    expect(await why(posts.slice(0, 1), [robots], { paused: true, choices: { prompt: 'robots' } })).toBe('No match for “robots” yet | Nothing is collected at the moment.');
+    expect(await why(posts, [robots], { choices: { prompt: 'robots' }, status: { unread: 2 } })).toMatch(/^Still reading \| 2 posts have not been compared with “robots” yet/);
 
     expect(await why(posts, [], { choices: { words: ' submarine  ' } })).toBe('Nothing found for “submarine” | A post has to contain all of these words, in any order. | Clear filters');
     expect(await why(posts, [], { choices: { favourites: true } })).toBe('No post fits these filters |  | Clear filters');

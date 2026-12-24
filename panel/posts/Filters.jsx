@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { collectingPrompts } from '../../lib/matching/matching.js';
 import { topicName } from '../../lib/matching/topics.js';
 import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
+import { obstacleTo } from '../collecting.js';
 import { count, counted, listed, promptColour, promptName, siteName } from '../format.js';
 import { Icon, isTyping, Menu, stepInRow } from '../ui.jsx';
 import { arrange, NO_CHOICES, NO_TOPIC } from '../view.js';
@@ -69,7 +70,7 @@ function SearchBox({ store, isShown, onLeave }) {
 function Prompts({ store }) {
   const { settings, view, study, choices } = store;
   const prompts = settings.prompts.filter((prompt) => prompt.enabled);
-  const collecting = settings.paused ? '' : listed(collectingPrompts(settings).map(promptName));
+  const collecting = obstacleTo(store) ? '' : listed(collectingPrompts(settings).map(promptName));
   if (!prompts.length) return null;
   return (
     <>

@@ -11,7 +11,7 @@ import { MAXIMUM_RESTORED, MESSAGE } from '../../lib/messages.js';
 import { foldText, MAXIMUM_TEXT } from '../../lib/text.js';
 import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { count, counted, promptName, siteName } from '../format.js';
-import { Button } from '../ui.jsx';
+import { Button, Guard } from '../ui.jsx';
 import { IGNORED, matchesOf, NO_TOPIC } from '../view.js';
 
 /** @typedef {import('../store.js').Store} Store */
@@ -32,9 +32,9 @@ const FILES = [
 const LONGEST_TURN = 16;
 
 /** @param {import('../App.jsx').PageProps} props */
-export const ExportPage = ({ store }) => (
+export const ExportPage = ({ store, isShown }) => (
   <div class="export">
-    <SavePosts store={store} />
+    <Guard again={isShown} instead={<SaveEverything store={store} />}><SavePosts store={store} /></Guard>
     <RestorePosts store={store} />
   </div>
 );
@@ -52,7 +52,7 @@ function SavePosts({ store }) {
   const positions = scope === 'listed' ? view.list : whole;
 
   /** @param {typeof FILES[number]} file */
-  const save = async ({ extension, type, write }) => {
+  const save = async (file) => {
     if (isSaving) return;
     setIsSaving(true);
     setMessage(`Preparing ${counted(positions.length, 'post')}…`);
@@ -64,10 +64,9 @@ function SavePosts({ store }) {
       byDay: scope === 'whole' || !isStrongestFirst(choices),
       at: Date.now()
     };
-    const name = fileName(extension, entries.length, how.at);
-    download(new Blob(await inTurns(write(entries, how)), { type }), name);
-    const isPart = extension === 'json' && entries.length < whole.length;
-    setMessage(`Saved ${counted(entries.length, 'post')} as ${name}, in your browser's downloads.${isPart ? ` This is a part of your ${counted(whole.length, 'post')}: for a full backup choose the whole collection.` : ''}`);
+    const name = await saveFile(file, entries, how);
+    const isPart = file.extension === 'json' && entries.length < whole.length;
+    setMessage(`${handedOver(entries.length, name)}${isPart ? ` This is a part of your ${counted(whole.length, 'post')}: for a full backup choose the whole collection.` : ''}`);
     setIsSaving(false);
   };
 
@@ -88,6 +87,23 @@ function SavePosts({ store }) {
       </ul>
       <p class="export-message" role="status">{message}</p>
       <p class="quiet">Times say when a post was collected, not when it was published. A post longer than {count(MAXIMUM_TEXT)} characters is saved only up to there and ends with “…”. Pictures are not in the files.</p>
+    </section>
+  );
+}
+
+/** What is left when nothing can be worked out about the posts: all of them, as they are stored. @param {{ store: Store }} props */
+function SaveEverything({ store: { posts, settings } }) {
+  const [message, setMessage] = useState('');
+  const save = async () => {
+    const entries = posts.map((post) => ({ post, matches: [], topic: post.topic, place: PLACE.LIST }));
+    setMessage(handedOver(entries.length, await saveFile(FILES[0], entries, { prompts: settings.prompts, about: '', byDay: true, at: Date.now() })));
+  };
+  return (
+    <section aria-labelledby="save-title">
+      <h2 id="save-title">Save posts as a file</h2>
+      <p>Something is wrong: your posts cannot be compared with your prompts at the moment. You can still save all of them as a backup.</p>
+      <Button icon="download" onClick={save}>Save all {counted(posts.length, 'post')}</Button>
+      <p class="export-message" role="status">{message}</p>
     </section>
   );
 }
@@ -229,11 +245,19 @@ async function inTurns(pieces) {
   return collected;
 }
 
-/** Hands a file to the browser, which saves it like any download. @param {Blob} blob @param {string} name */
-function download(blob, name) {
+/**
+ * Writes a file and hands it to the browser, which saves it like any download.
+ * @param {typeof FILES[number]} file @param {import('../../lib/export/entry.js').Entry[]} entries @param {How} how
+ * @returns {Promise<string>} its name
+ */
+async function saveFile({ extension, type, write }, entries, how) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
+  link.href = URL.createObjectURL(new Blob(await inTurns(write(entries, how)), { type }));
+  link.download = fileName(extension, entries.length, how.at);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return link.download;
 }
+
+/** The browser does not tell a page whether a download was cancelled or found no space. @param {number} posts @param {string} name */
+const handedOver = (posts, name) => `${counted(posts, 'post')} went to your browser as ${name}. Look into its downloads to see that the file is there.`;
