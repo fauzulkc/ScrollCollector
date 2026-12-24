@@ -105,6 +105,25 @@ describe('a start', () => {
     expect(await offer(next.app, post('robots'))).toEqual([POST_STATUS.COLLECTED]);
   });
 
+  it('that cannot open the collection says so, and is tried again when somebody needs it a little later', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const opening = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new DOMException('Internal error opening backing store.', 'UnknownError');
+    });
+    const { browser } = createFakeBrowser({ stored: { settings: { hasStarted: true } } });
+    const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+    await expect(app.start()).rejects.toThrow('Internal error');
+    const upgrade = async () => (await send(app, { type: MESSAGE.GET_STATUS })).status.upgrade;
+    expect(await upgrade()).toEqual({ state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' });
+
+    opening.mockRestore();
+    expect(await offer(app, post('robots')), 'at once').toBe(undefined);
+    vi.advanceTimersByTime(5000);
+    expect(await Promise.all([offer(app, post('robots')), offer(app, post('gardens'))])).toEqual([[POST_STATUS.COLLECTED], [POST_STATUS.COLLECTED]]);
+    expect(await upgrade()).toEqual({ state: 'none', error: '' });
+  });
+
   it('that is still bringing over older posts can be told to erase everything: nothing is left, and nothing comes back', async () => {
     const older = { textSnippet: 'robots at work', sourcePlatform: 'LinkedIn', postKey: 'li:urn:li:activity:7001', sourceUrl: 'https://www.linkedin.com/feed/update/urn:li:activity:7001/', timestamp: 5 };
     const fake = createFakeBrowser({ stored: { stack: [older] } });

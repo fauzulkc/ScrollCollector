@@ -354,6 +354,14 @@ describe('when something does not work', () => {
     await store.last;
     store.database?.close();
     await offer('robots');
+    expect(drawn.at(-1)?.state, 'it can be opened again').toBe('open');
+    expect(store.posts).toHaveLength(1);
+
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('The disk is gone.');
+    });
+    store.database?.close();
+    await offer('robots in the garden');
     expect(drawn.at(-1)?.state).toBe('failed');
   });
 

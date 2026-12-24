@@ -360,6 +360,14 @@ describe('when something goes wrong', () => {
     await expect(transact(database, ['posts'], 'readwrite', (transaction) => work(transaction.objectStore('posts')))).rejects.toThrow();
   });
 
+  it('a database that Chrome has closed, as it does when the disk fails, is opened again by the next one who needs it', async () => {
+    await collection.save([post()]);
+    database.close();
+    expect(await all()).toHaveLength(1);
+    database.close();
+    expect(await Promise.all([collection.save([post({ key: 'x:2' })]), collection.save([post({ key: 'x:3' })]), collection.count()])).toEqual([[2], [3], 3]);
+  });
+
   it('a change that fails half way changes nothing', async () => {
     await collection.save([post(), post({ key: 'x:2' })]);
     await expect(collection.change([1, 2], ({ row }) => {

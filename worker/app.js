@@ -35,12 +35,12 @@ import { createTidy } from './tidy.js';
 /**
  * @typedef {object} App
  * @property {Environment} environment
- * @property {IDBDatabase} database            from `ready` on
+ * @property {import('../lib/collection/database.js').Database} database   from `ready` on
  * @property {Collection} collection           from `ready` on
  * @property {import('../lib/settings/settings.js').Settings} settings   the current ones, replaced as a whole
  * @property {import('../lib/matching/ignore.js').IgnoreRules} rules     settings.ignored, compiled
  * @property {Promise<void>} isUpgradeKnown     the status says whether posts of an older version are being brought over
- * @property {Promise<void>} ready             settings and collection can be used
+ * @property {Promise<void>} ready             settings and collection can be used; when they could not be opened, whoever asks a little later has it tried again
  * @property {ReturnType<typeof createStatus>} status
  * @property {ReturnType<typeof createModel>} model
  * @property {ReturnType<typeof createPrompts>} prompts
@@ -60,6 +60,8 @@ import { createTidy } from './tidy.js';
 
 /** Chrome stops a worker after 30 seconds without an event or an extension call, even while it computes. */
 const STILL_AWAKE_EVERY = 20_000;
+/** Milliseconds. Open pages keep the worker awake, so it cannot wait for Chrome to start a new one. */
+const TRIED_AGAIN_AFTER = 5000;
 
 /** @param {Partial<Environment>} [environment] @returns {App} */
 export function createApp(environment = {}) {
@@ -107,17 +109,30 @@ export function createApp(environment = {}) {
   app.onMessage = createRouter(app, { ...app.collector.handlers, ...app.pages.handlers, ...app.opinions.handlers, ...createPostCommands(app), ...createSettingsCommands(app), ...app.status.handlers });
 
   const { promise: isUpgradeKnown, resolve: noteUpgrade } = Promise.withResolvers();
-  const { promise: ready, resolve, reject } = Promise.withResolvers();
-  Object.assign(app, { isUpgradeKnown, ready });
-  ready.catch(() => {});
+  app.isUpgradeKnown = isUpgradeKnown;
+  /** @type {PromiseWithResolvers<void>} */
+  let opening = Promise.withResolvers();
+  let failedAt = Infinity;
+  Object.defineProperty(app, 'ready', {
+    get() {
+      if (Date.now() - failedAt >= TRIED_AGAIN_AFTER) {
+        failedAt = Infinity;
+        opening = Promise.withResolvers();
+        app.inBackground(app.start());
+      }
+      return opening.promise;
+    }
+  });
 
   app.start = async () => {
     let hasUnread;
     try {
       hasUnread = await open(app, () => noteUpgrade(undefined));
-      resolve(undefined);
+      opening.resolve();
     } catch (error) {
-      reject(error);
+      opening.promise.catch(() => {});
+      opening.reject(error);
+      failedAt = Date.now();
       app.status.set({ upgrade: { state: 'failed', error: 'Your collection could not be opened, perhaps because this computer has no free space left.' } });
       noteUpgrade(undefined);
       throw error;
@@ -145,6 +160,7 @@ async function open(app, noteUpgrade) {
   await app.status.recall();
   const isUpgrade = !(await readNote(app.database, NOTE.IMPORTED));
   if (isUpgrade) app.status.set({ upgrade: { state: 'running', error: '' } });
+  else if (app.status.current.upgrade.state === 'failed') app.status.set({ upgrade: { state: 'none', error: '' } }); // the last try could not open anything
   noteUpgrade();
   if (isUpgrade) {
     try {
