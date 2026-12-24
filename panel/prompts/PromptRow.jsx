@@ -1,10 +1,12 @@
 /** One prompt of the list: what it is called, what it finds, and everything that can be done with it. */
+import { fingerprint } from '../../lib/matching/matching.js';
 import { MESSAGE } from '../../lib/messages.js';
 import { promptColour } from '../format.js';
 import { IconButton, Switch } from '../ui.jsx';
 import { NO_CHOICES } from '../view.js';
 import { NEW } from './drafts.js';
 import { editButtonId, fieldId } from './focus.js';
+import { useIsForeign } from './language.js';
 import { removePrompt, switchPrompt } from './undoable.js';
 import { calledPrompt, foundText } from './words.js';
 
@@ -23,6 +25,8 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
   const { id, name, text, enabled, collects, colour } = prompt;
   const { prompts } = store.settings;
   const called = calledPrompt(prompt);
+  const reading = store.readings[fingerprint(text)];
+  const isForeign = useIsForeign(store, reading && { text, familiar: reading.familiar });
   const focusRow = () => focusLater(editButtonId(id));
 
   /** @param {number} to @param {string} button */
@@ -54,6 +58,7 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
       <h3 class="prompt-title" title={name ? undefined : text}><span class="prompt-dot" style={{ '--colour': promptColour(colour) }} />{name || text}</h3>
       {name && <p class="prompt-text quiet" title={text}>{text}</p>}
       <Finds store={store} called={called} isOn={enabled} finds={finds} open={open} readNow={readNow} />
+      {finds && isForeign && <p class="quiet">The model reads English best. In other languages it finds few matches.</p>}
       <div class="prompt-controls">
         <label class="prompt-switch">On <Switch label={`On: ${called}`} checked={enabled} onChange={(checked) => switchPrompt(store, prompt, { enabled: checked })} /></label>
         <label class="prompt-switch">Collects <Switch label={`Collects: ${called}`} checked={collects} disabled={!enabled} onChange={(checked) => switchPrompt(store, prompt, { collects: checked })} /></label>

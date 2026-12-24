@@ -8,6 +8,7 @@ import { Button } from '../ui.jsx';
 import { EMPTY } from './drafts.js';
 import { findsOf } from './finds.js';
 import { fieldId } from './focus.js';
+import { useIsForeign } from './language.js';
 import { useReading } from './reading.js';
 import { calledPrompt, foundText } from './words.js';
 
@@ -108,9 +109,11 @@ export function PromptEditor({ store, id, prompt, draft, keep, close, reopen }) 
 /** What the words would find, said while they are written. @param {{ store: Store, id: string|undefined, text: string }} props */
 function Preview({ store, id, text }) {
   const { posts, study } = store;
-  const reading = useReading(store, text);
+  const answer = useReading(store, text);
+  const reading = answer === 'failed' ? undefined : answer;
+  const isForeign = useIsForeign(store, reading);
   const finds = useMemo(() => {
-    if (!reading || reading === 'failed') return;
+    if (!reading) return;
     try {
       return findsOf(store, id, reading);
     } catch (error) {
@@ -122,18 +125,19 @@ function Preview({ store, id, text }) {
   let found = '';
   /** @type {number[]} */
   let strongest = [];
-  if (reading === 'failed') found = 'The model on your computer does not answer, so nothing can be counted now. You can save the prompt all the same.';
+  if (answer === 'failed') found = 'The model on your computer does not answer, so nothing can be counted now. You can save the prompt all the same.';
   else if (typeof finds === 'string') found = finds;
   else if (posts.length && finds) {
     found = foundText(finds.list.length, finds.possible.length, posts.length);
     strongest = [...finds.list, ...finds.possible].slice(0, EXAMPLES);
   } else if (posts.length && text.trim()) found = 'Looking through your posts…';
 
+  // Only what changes is read aloud, so that a new number does not repeat the hints.
   return (
     <div class="prompt-preview">
-      <div role="status">
+      <div role="status" aria-atomic="false">
         <p class="prompt-found">{found}</p>
-        {reading && reading !== 'failed' && !reading.familiar && <p>The model on your computer reads English best. In this language it can only suggest possible matches.</p>}
+        {isForeign && <p>The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.</p>}
       </div>
       <ol class="prompt-examples" aria-label="The strongest of them">
         {strongest.map((position) => <li key={posts[position].row}>{posts[position].text}</li>)}

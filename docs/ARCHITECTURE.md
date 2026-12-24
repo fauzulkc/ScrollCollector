@@ -94,7 +94,9 @@ this. It runs inside the service worker; the model file is streamed into its mem
 worker the memory is gone; starting again takes a fraction of a second. No offscreen document, no threads.
 
 The model reads English. `Reading.familiar` says whether it knows enough of a text's words. For other languages
-"alike" often only means "the same language", so such a post is never more than a possible match.
+"alike" often only means "the same language", so such a post is never more than a possible match. Most prompts in
+another language stand above that line and still find little. The Prompts page says so by a rule of its own, which asks
+Chrome for the language and decides nothing (`panel/prompts/language.js`).
 
 ## 6. Matching: `lib/matching/matching.js`
 

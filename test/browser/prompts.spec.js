@@ -194,6 +194,24 @@ test('half-written words are there again after another page and after the panel 
   await expect(titles(again)).toHaveText(['trains, but not model trains']);
 });
 
+// A tester wrote prompts in German, French and Hindi, found next to nothing, and was not told why.
+test('a prompt in another language says that the model reads English best, an English one with a foreign name does not', async ({ extension, open }) => {
+  const foreign = ['einfache Rezepte für die ganze Familie', 'offres d’emploi pour les ingénieurs logiciels', 'घर से काम', 'remote работа'];
+  const english = ['restaurants in München', 'Bundesliga results', 'jobs at Deutsche Bahn', 'remote jobs', 'news about Ursula von der Leyen', 'pierogi recipes', 'Champions League final'];
+  const panel = await open({ prompts: [...english, ...foreign].map((text) => ({ id: text, text })), posts: manyPosts(12) });
+  const noted = panel.locator('.prompts-list > li').filter({ hasText: 'The model reads English best. In other languages it finds few matches.' }).locator('h3');
+  await expect(noted).toHaveText(foreign);
+  await panel.waitForTimeout(300); // time in which another one would get it
+  await expect(noted).toHaveText(foreign);
+
+  const note = panel.getByText('The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.');
+  await newPrompt(panel).fill('Tipps für den Garten');
+  await expect(note).toBeVisible();
+  await newPrompt(panel).fill('gardens in München');
+  await expect(note).toHaveCount(0);
+  await expect(panel.getByText(/of your 12 posts match/)).toBeVisible();
+});
+
 test('with 10,000 posts the numbers are there within 150 ms after the answer of the model', async ({ open }) => {
   const panel = await open({ prompts: ['gardening', 'open source databases', 'climate policy', 'marathon training', 'jazz concerts'].map((text) => ({ id: text, text })), posts: [...manyPosts(9_950), ...matches(DESIGN, 50)] });
   const times = [];
