@@ -11,6 +11,7 @@ describe('what a prompt is about', () => {
     ['I’m really interested in urban gardening!', 'urban gardening'],
     ['I want to see more knitting patterns', 'knitting patterns'],
     ['I love long train rides', 'long train rides'],
+    ['collect AI tools that help with coding', 'AI tools that help with coding'],
     ['Cooking posts', 'Cooking'],
     ['recipes, baking, etc.', 'recipes, baking'],
     ['🔥 hot takes 🔥', 'hot takes'],
@@ -27,7 +28,7 @@ describe('what a prompt is about', () => {
   });
 
   it.each([
-    'show jumping', 'Get rich slowly', 'content marketing', 'AI generated content', 'things to do in London', 'news on mortgage rates in Canada', 'posts where people share their salary',
+    'show jumping', 'Get rich slowly', 'collecting stamps', 'content marketing', 'AI generated content', 'things to do in London', 'news on mortgage rates in Canada', 'posts where people share their salary',
     'I, Robot', 'i am legend', 'U.S. politics', 'Dr. Who fans', '.NET', 'C++', 'C#', 'Node.js', '#buildinpublic', '100% remote', 'posts', 'বাগানে সবজি চাষের খবর'
   ])('%j is a subject as it stands', (prompt) => {
     expect(subjectOf(prompt)).toBe(prompt);

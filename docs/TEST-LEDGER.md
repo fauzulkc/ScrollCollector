@@ -10,19 +10,20 @@ none gets lost without anybody noticing.
 
 | | tests | kept | gone |
 |---|--:|--:|--:|
-| unit tests | 842 | 451 | 391 |
+| unit tests | 842 | 460 | 382 |
 | browser tests | 42 | 39 | 3 |
 | `test.mjs` | 18 | 6 | 12 |
 
 One thing 0.11.0 did without a test: it recognised a post by the first part of its words. Facebook shows long posts
 without a picture cut and without their address, and in full when somebody opens them. 0.12.0 recognises such a post when
-at least its first 400 characters were shown; one that was cut earlier is stored twice, unless it was unfolded first.
+at least its first 400 characters were shown; one that was cut earlier is stored twice, unless it was unfolded first, and
+comes back once in full after the person removed the beginning.
 
 ## What is gone, and why
 
 | | tests | |
 |---|--:|---|
-| Several models | 133 | Loading, choosing, unloading and combining models in a hidden page. There is one model now. It is in the package, and the worker runs it. |
+| Several models | 124 | Loading, choosing, unloading and combining models in a hidden page. There is one model now. It is in the package, and the worker runs it. |
 | Stored decisions | 70 | Decisions that were stored, and what kept them up to date: jobs, caches, counters. What matches is now worked out when somebody looks (`ARCHITECTURE.md`, section 1). |
 | The old panel | 56 | Parts of the old panel and of the old page reader that have no successor. |
 | Word rules | 52 | Lists of words that stood in when the model did not work. Without the model nothing is guessed now. |
@@ -64,7 +65,7 @@ at least its first 400 characters were shown; one that was cut earlier is stored
 | `provider-jev` | 18 | 16 | 2 | `opinions`: what Jev is sent, where, and what its answers and refusals mean; no error contains the key<br>`opinions-worker`: nothing without a key; pauses and what ends them; trying it out; only possible matches are sent | Long questions: choosing one of many labels |
 | `provider-nano` | 27 | 20 | 7 | `opinions`: whether Chrome's model can be used, and in which language and form it is asked; every post is forgotten before the next one; shorter posts when one is too long; time limits; an end when nobody wants the answer any more<br>`panel-settings`: the download is shown and followed; what a test found out<br>`opinions-worker`: trying it out with an invented post<br>`opinions`: a browser that never says whether its own model is there counts as one without | Several models: names older versions of Chrome used; remembering for ten seconds what Chrome said; two sessions at a time<br>Labels as prompts: texts a model wrote for prompts and labels |
 | `provider-openai` | 18 | 13 | 5 | `opinions`: what OpenAI is sent, where, and what its answers mean; models that cannot choose how long they think; no error contains the key<br>`opinions-worker`: nothing without a key; pauses; trying it out; only possible matches are sent | Long questions: costs; a second way to ask for services that cannot answer in a fixed form |
-| `questions` | 22 | 3 | 19 | `matching`: a prompt is compared as it was written<br>`opinions`: a post cannot break out of its quotation marks<br>`changes`: a prompt without words is refused | Several models: "show me posts about …" taken off a prompt. Measured with the new model it is no help: prompts that people wrote as requests find a little less without it<br>Long questions: questions about labels, and rules for their wording |
+| `questions` | 22 | 12 | 10 | `subject`: "show me posts about …" is taken off a prompt before the model reads it, and a prompt that only looks like a request stays as it is<br>`opinions`: a post cannot break out of its quotation marks<br>`changes`: a prompt without words is refused | Long questions: questions about labels, and rules for their wording |
 | `redecide` | 28 | 12 | 16 | `view`: what matches no more leaves the list and comes back; favourites and kept posts stay; a prompt that is switched off hides nothing<br>`worker`: pages hear of a change when it is made; the choice of the person stays; removed posts stay away; a text that has grown is not judged by its beginning; without a prompt everything is collected<br>`store`: a prompt counts at once<br>`tidy`: when the model fails, nothing changes<br>`panel-posts`: favourites stay when a list is removed | Stored decisions: the job that decided all stored posts again: its queue, its scopes, its progress |
 | `refine` | 19 | 2 | 17 | `view`: favourites and kept posts stay<br>`worker`: a removed post does not come back | Several models: a second model that read everything again while the computer was idle |
 | `rules-normalize` | 44 | 6 | 38 | `text`: words are found in fancy letters, with invisible characters, and only as whole words | Word rules: scores from lists of words, lists a model wrote for a prompt, the filter for noise. How well the new model keeps such posts apart is measured with the judged posts in `eval/`<br>Labels as prompts: labels from single words, and invented ones |
