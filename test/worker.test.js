@@ -454,6 +454,14 @@ describe('posts from a file the person exported', () => {
     expect(await posts()).toHaveLength(1);
   });
 
+  it('bring the second opinions about them along, as far as they can be some', async () => {
+    const { app, posts } = await start();
+    const opinion = { probability: 0.9, by: 'openai', at: 4 };
+    const wrong = { 'Not a name': opinion, c: { ...opinion, probability: 1.1 }, d: { ...opinion, probability: '0.9' }, e: { ...opinion, by: 'me' }, f: null };
+    await restore(app, { ...saved, answers: { abc123: opinion, b: { probability: 1, by: 'browser' }, ...wrong } });
+    expect((await posts())[0].answers).toEqual({ abc123: opinion, b: { probability: 1, by: 'browser', at: 0 } });
+  });
+
   it('are checked: a file can hold anything', async () => {
     const { app, posts } = await start();
     const tomorrow = Date.now() + 86_400_000;

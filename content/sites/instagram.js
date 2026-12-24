@@ -1,7 +1,7 @@
 /** Instagram. The author of a post is an account; what they wrote stands after the name of that account, below the picture. */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
-import { countPosts, pictureAt } from './x.js';
+import { countPosts, pictureAt } from './parts.js';
 
 /** Pictures of accounts are in folders of their own, which end in -19. */
 const PICTURE = 'img[src*="/v/t"]:not([src*="-19/"]), video[poster]';
@@ -24,7 +24,7 @@ export const instagram = {
     if (!text) return null;
     const author = textOf(names[0]);
     return {
-      ...links.map((link) => identityOfUrl(link.href)).find(Boolean) ?? identityOfText(text),
+      ...links.map((link) => identityOfUrl(link.href)).find(Boolean) ?? identityOfText(text, author),
       author,
       authorUrl: author && `https://www.instagram.com/${author}/`,
       text,

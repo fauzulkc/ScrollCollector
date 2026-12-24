@@ -3,6 +3,7 @@
  * seen earlier.
  */
 import { NOTE, readAllPosts, readNote } from '../lib/collection/database.js';
+import { MAXIMUM_COLLECTED, MAXIMUM_UNCOLLECTED, UNCOLLECTED_DAYS } from '../lib/collection/limits.js';
 import { bestBand, PLACE, placeOf } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 
@@ -10,16 +11,12 @@ import { MESSAGE } from '../lib/messages.js';
 /** @typedef {import('../lib/matching/matching.js').ReadPrompt} ReadPrompt */
 /** @typedef {import('../lib/settings/settings.js').Settings} Settings */
 
-/** Most posts in the collection. When it is full, the oldest ones that no prompt matches any more go first, then the oldest. */
-export const MAXIMUM_COLLECTED = 10_000;
-/** Possible matches, and posts remembered for a new prompt: the newest of them, for a while. */
-export const MAXIMUM_UNCOLLECTED = 2_000;
-export const UNCOLLECTED_DAYS = 14;
-
 const DAY = 24 * 60 * 60 * 1000;
 const EVERY = DAY / 2;
 /** Tidying reads the whole collection, so a full one is tidied once for this many new posts. */
 const MANY = 200;
+/** Milliseconds between a change of settings and tidying: the panel shows the change first and would have to wait for it. */
+const AFTER_A_CHANGE = 1000;
 
 /** @param {Post} post @param {ReadPrompt[]} collecting @param {Settings} settings */
 const placeIn = (post, collecting, settings) => placeOf(post, post.vector !== null, bestBand(post, collecting, settings.strictness), collecting.length > 0);
@@ -58,6 +55,8 @@ export function createTidy(app) {
   let last = Promise.resolve();
   /** The run that has not started yet. @type {Promise<void>|undefined} */
   let next;
+  /** The run after a change, before its time. @type {Promise<void>|undefined} */
+  let soon;
   let stored = 0;
 
   /** Everything a decision needs, or nothing without the model: then nobody can say what matches. */
@@ -90,6 +89,14 @@ export function createTidy(app) {
 
   return {
     run,
+    /** One run for everything that changes within a moment. */
+    afterChange() {
+      soon ??= app.environment.pause(AFTER_A_CHANGE).then(() => {
+        soon = undefined;
+        return run();
+      });
+      return soon;
+    },
     /** At a start, twice a day at most. */
     async whenDue() {
       if (Date.now() - ((await readNote(app.database, NOTE.TIDIED)) ?? 0) > EVERY) await run();

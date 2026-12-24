@@ -9,7 +9,7 @@ import { PLACE } from '../../lib/matching/matching.js';
 import { topicName } from '../../lib/matching/topics.js';
 import { MAXIMUM_RESTORED, MESSAGE } from '../../lib/messages.js';
 import { foldText, MAXIMUM_TEXT } from '../../lib/text.js';
-import { MAXIMUM_COLLECTED } from '../../worker/tidy.js';
+import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { count, counted, promptName, siteName } from '../format.js';
 import { Button } from '../ui.jsx';
 import { IGNORED, matchesOf, NO_TOPIC } from '../view.js';

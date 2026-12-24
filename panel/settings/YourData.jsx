@@ -1,7 +1,7 @@
 /** What is stored on this computer, how much of it, and how to get rid of it. */
 import { useEffect, useState } from 'preact/hooks';
 import { MESSAGE } from '../../lib/messages.js';
-import { MAXIMUM_COLLECTED, UNCOLLECTED_DAYS } from '../../worker/tidy.js';
+import { MAXIMUM_COLLECTED, UNCOLLECTED_DAYS } from '../../lib/collection/limits.js';
 import { count, counted } from '../format.js';
 import { Button, Dialog } from '../ui.jsx';
 import { Section } from './parts.jsx';

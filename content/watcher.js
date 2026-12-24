@@ -5,7 +5,7 @@
  * What is known about a page is kept here, in memory. Nothing is written into the page.
  */
 import { hasGrown } from '../lib/collection/collection.js';
-import { isWeakKey } from '../lib/identity.js';
+import { isSameText, isWeakKey } from '../lib/identity.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
 
 /** @typedef {import('./site.js').PageSite} PageSite */
@@ -342,9 +342,7 @@ function addsSomething(before, now) {
  */
 function isSamePost(before, now) {
   if (before.key === now.key || (before.text === now.text && before.author === now.author)) return true;
-  if (!isWeakKey(before.key) && !isWeakKey(now.key)) return false;
-  const [short, long] = before.text.length < now.text.length ? [before.text, now.text] : [now.text, before.text];
-  return long.startsWith(short.replace(/\s*(?:…|\.{3})$/, ''));
+  return (isWeakKey(before.key) || isWeakKey(now.key)) && isSameText(before.text, now.text);
 }
 
 /** The post as it is shown now, under the best name it had. @param {PostParts} before @param {PostParts} now @returns {PostParts} */

@@ -149,13 +149,13 @@ test('everything from 0.11.0 is there once', async () => {
   expect(prompts).toEqual([
     { id: 'main', name: '', text: 'harbours and ferries', enabled: true, collects: true },
     { id: own.id, name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true },
-    { id: bread.id, name: 'Bread', text: 'Find posts related to Bread.', enabled: true, collects: false },
+    { id: bread.id, name: 'Bread', text: 'Bread', enabled: true, collects: false },
     { id: 't1', name: 'Health', text: 'sleep, and food for runners', enabled: true, collects: false }
   ]);
   expect(sites).toHaveLength(9);
   expect(sites.filter(({ host, enabled }) => !enabled || host === 'harbour-news.example')).toEqual([{ host: 'instagram.com', enabled: false }, { host: 'harbour-news.example', enabled: true }]);
   expect(settings).toMatchObject({
-    hasStarted: true, strictness: 'more', hiddenTopics: ['t17'], ignored: { words: ['raffle'], topics: ['t9'], sites: ['spam.example'], links: ['https://x.com/somebody'] },
+    hasStarted: true, hasNews: true, strictness: 'more', hiddenTopics: ['t17'], ignored: { words: ['raffle'], topics: ['t9'], sites: ['spam.example'], links: ['https://x.com/somebody'] },
     secondOpinion: { cloud: 'openai', perDay: 40, openai: { address: 'http://127.0.0.1:9/v1', model: 'small-model' } }
   });
   // The site the person added is read without another question.

@@ -1,5 +1,7 @@
 /** What a person has right after installing the extension. What each page of the panel does is tested beside it. */
+import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { loadEngine } from '../../lib/engine/engine.js';
 import { startExtension } from './helpers/extension.js';
 
 const PROMPT = 'restaurants and good food';
@@ -38,8 +40,8 @@ test('the model in the package reads a prompt, and does so again after Chrome ha
   const panel = await extension.openPanel();
   const read = () => panel.evaluate((text) => chrome.runtime.sendMessage({ type: 'READ_PROMPT', text }), PROMPT);
   const first = await read();
-  expect(first).toMatchObject({ ok: true, familiar: true });
-  expect(first.vector).toHaveLength(384);
+  const engine = await loadEngine(async (file) => new Response(fs.readFileSync(file)));
+  expect(first, 'the same as in Node, where all other tests of the model run').toMatchObject({ ok: true, familiar: true, vector: [...engine.readPrompt(PROMPT).vector] });
 
   const session = await extension.context.newCDPSession(panel);
   await session.send('ServiceWorker.enable');
@@ -49,4 +51,24 @@ test('the model in the package reads a prompt, and does so again after Chrome ha
   await session.send('ServiceWorker.stopAllWorkers');
   await isStopped;
   expect(await read()).toEqual(first);
+});
+
+test('a script in a web page cannot read settings and keys', async () => {
+  const { context, root } = extension;
+  await context.route('https://www.linkedin.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>A page</h1>' }));
+  const page = await context.newPage();
+  const session = await context.newCDPSession(page);
+  /** Where the page reader runs: beside the page, with the rights of a script in it. */
+  const reader = new Promise((resolve) => session.on('Runtime.executionContextCreated', ({ context: { id, origin } }) => {
+    if (origin !== '' && root.startsWith(origin)) resolve(id);
+  }));
+  await session.send('Runtime.enable');
+  await page.goto('https://www.linkedin.com/feed/');
+  const { result } = await session.send('Runtime.evaluate', {
+    contextId: await reader,
+    expression: `Promise.all(['local', 'session'].map((area) => chrome.storage[area].get().then(() => 'could read it', (error) => error.message)))`,
+    awaitPromise: true,
+    returnByValue: true
+  });
+  expect(result.value).toEqual([expect.stringContaining('not allowed'), expect.stringContaining('not allowed')]);
 });

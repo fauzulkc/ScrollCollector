@@ -27,7 +27,7 @@ export function createSettingsCommands(app) {
     const matchesOthers = differs(({ prompts, strictness, rememberSkipped }) => [prompts.map(({ text, enabled, collects }) => [text, enabled, collects]), strictness, rememberSkipped]);
     const offerAgain = matchesOthers || differs(({ ignored, collectAds }) => [ignored, collectAds]);
     if (offerAgain || differs(({ hasStarted, paused, sites, everySite }) => [hasStarted, paused, sites, everySite])) app.inBackground(app.pages.settingsChanged({ offerAgain }));
-    if (matchesOthers) app.inBackground(app.tidy.run().then(() => app.opinions.resume()));
+    if (matchesOthers) app.inBackground(app.tidy.afterChange().then(() => app.opinions.resume()));
     if (before.rememberSkipped && !settings.rememberSkipped) app.inBackground(app.tidy.forgetSkipped());
     if (differs(({ secondOpinion }) => secondOpinion)) app.inBackground(app.opinions.settingsChanged());
     return { settings };

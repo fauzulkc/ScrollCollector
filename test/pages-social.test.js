@@ -153,7 +153,7 @@ describe('Facebook', () => {
     key: `fb:${/(pfbid\w+|\d+)\/?$/.exec(address)?.[1]}`, url: `https://www.facebook.com/${address}`, author, authorUrl: `https://www.facebook.com/${profile}`, text, ad: false, image: '', ...more
   });
   /** A post without an address of its own. */
-  const unaddressed = (profile, author, text, more) => by('', profile, author, text, { key: identityOfText(`${author}\n${text}`).key, url: '', ...more });
+  const unaddressed = (profile, author, text, more) => by('', profile, author, text, { key: identityOfText(text, author).key, url: '', ...more });
   const picture = (name) => ({ image: `https://scontent-lhr.xx.fbcdn.net/v/${name}` });
 
   test('the feed of 2026: words that are names of buttons, longer comments, shares, a group, an ad', () => {
@@ -202,7 +202,7 @@ describe('Instagram', () => {
     expect(postsOf('instagram.html')).toEqual([
       by('p/DAbC123xyz', 'lena.bakes', 'A crust like this needs steam, not magic 🍞\n\nShare your own tricks below. Thanks @mill.north for the flour.\n#sourdough #baking', 't51.82787-15/400_crust.jpg?stp=dst-jpg_e35'),
       by('p/DAbC456uvw', 'lena.bakes', 'The oven is older than I am.', 't51.71878-15/401_oven.jpg'),
-      by('', 'slowtravel.rail', train, 't45.1600-4/404_train.jpg', { ...identityOfText(train), ad: true }),
+      by('', 'slowtravel.rail', train, 't45.1600-4/404_train.jpg', { ...identityOfText(train, 'slowtravel.rail'), ad: true }),
       by('reel/DAbC800lmn', 'anna.on.ice', 'First jump after the plaster came off. Following doctor\'s orders, mostly.', 't51.71878-15/405_rink.jpg')
     ]);
   });

@@ -29,6 +29,7 @@ import { createTidy } from './tidy.js';
  * @property {typeof loadEngine} loadEngine
  * @property {typeof fetch} fetch
  * @property {any} LanguageModel    the browser's own model, undefined when it has none
+ * @property {(milliseconds: number) => Promise<void>} pause
  */
 
 /**
@@ -68,7 +69,8 @@ export function createApp(environment = {}) {
       openFile: environment.openFile ?? ((path) => fetch(browser.runtime.getURL(path))),
       loadEngine: environment.loadEngine ?? loadEngine,
       fetch: environment.fetch ?? ((...request) => fetch(...request)),
-      LanguageModel: 'LanguageModel' in environment ? environment.LanguageModel : /** @type {any} */ (globalThis).LanguageModel
+      LanguageModel: 'LanguageModel' in environment ? environment.LanguageModel : /** @type {any} */ (globalThis).LanguageModel,
+      pause: environment.pause ?? ((milliseconds) => new Promise((resolve) => { setTimeout(resolve, milliseconds); }))
     }
   });
 

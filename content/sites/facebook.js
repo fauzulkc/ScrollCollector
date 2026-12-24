@@ -1,7 +1,7 @@
 /** Facebook. Its class names change every week; what is used here are the names it gives to the parts of a post. */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
-import { partsOf, pictureAt, sectionsOf, withQuote } from './x.js';
+import { partsOf, pictureAt, sectionsOf, withQuote } from './parts.js';
 
 const POST = '[aria-posinset]:not([role]), [role="article"]';
 const NAME = '[data-ad-rendering-role="profile_name"], :is(h2, h3, h4):has(a[href])';
@@ -31,7 +31,7 @@ export const facebook = {
     const author = textOf(person);
     return {
       // Two people can pass on the same post without a word of their own: the name keeps them apart.
-      ...addressOf(post, shared) ?? identityOfText(`${author}\n${text}`),
+      ...addressOf(post, shared) ?? identityOfText(text, author),
       author,
       authorUrl: addressOfPerson(person),
       text,

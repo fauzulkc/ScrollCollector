@@ -4,7 +4,7 @@
  */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
-import { partsOf, pictureAt, sectionsOf, withQuote } from './x.js';
+import { partsOf, pictureAt, sectionsOf, withQuote } from './parts.js';
 
 /** The names are the bridge's. Importing them would run it here, too, so only the type check compares them. */
 /** @type {typeof import('../linkedin-bridge.js').WHICH_POST} */
@@ -34,9 +34,10 @@ export const linkedin = {
     const [own, shared] = sectionsOf(partsOf(post, `${AUTHOR}, ${WORDS}`, COMMENTS), AUTHOR);
     const text = withQuote(textOf(own?.words), textOf(shared?.words), nameIn(shared?.name));
     if (!text) return null;
+    const author = nameIn(own.name);
     return {
-      ...addressOf(post, page) ?? identityOfText(text),
-      author: nameIn(own.name),
+      ...addressOf(post, page) ?? identityOfText(text, author),
+      author,
       authorUrl: addressOfPerson(own.name),
       text,
       ad: Boolean(post.closest(AD) ?? post.querySelector(AD)) || AD_LINE.test(textOf(own.name)),

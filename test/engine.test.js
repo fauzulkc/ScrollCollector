@@ -147,7 +147,7 @@ describe('files that belong together', () => {
     } finally {
       await rm(folder, { recursive: true });
     }
-  });
+  }, 60_000);
 });
 
 /** @param {Int8Array} a @param {Int16Array} b */

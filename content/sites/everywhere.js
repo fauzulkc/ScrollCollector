@@ -416,9 +416,10 @@ function readReply(card) {
   const isFirst = own === look.address || own === `${look.address}/1`;
   const url = isFirst ? look.address : own;
   const title = isFirst ? titleOfPage(document.body) : null;
+  const by = authorOf([card], url);
   return {
-    ...(url ? { key: `u:${url}`, url } : { ...identityOfText(text), url: cleanUrl(location.href) }),
-    ...authorOf([card], url),
+    ...(url ? { key: `u:${url}`, url } : { ...identityOfText(text, by.author), url: cleanUrl(location.href) }),
+    ...by,
     text: title ? shorten(`${textOf(title)}\n\n${text}`) : text,
     ad: false,
     image: pictureOf(card)

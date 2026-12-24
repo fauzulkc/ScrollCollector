@@ -20,7 +20,7 @@ export async function servePages(context, pages) {
 
 /**
  * The extension as it is after the first start, with these sites switched on.
- * @param {Awaited<ReturnType<import('./extension.js').startExtension>>} extension
+ * @param {Awaited<ReturnType<typeof import('./extension.js').startExtension>>} extension
  * @param {string[]} [hosts]   added sites; startExtension() must allow their pages
  * @returns {Promise<import('@playwright/test').Page>} the panel, for changes of settings
  */

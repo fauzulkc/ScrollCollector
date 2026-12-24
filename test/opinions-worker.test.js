@@ -51,7 +51,7 @@ const post = (text, more = {}) => ({ key: `li:urn:li:activity:${7000 + ++number}
  * does that Chrome has stopped and started again.
  */
 async function startWorker({ model, fake = createFakeBrowser({ allowed: [LOCAL] }) } = /** @type {{ model?: ReturnType<typeof createMockLanguageModel>, fake?: ReturnType<typeof createFakeBrowser> }} */ ({})) {
-  const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, fetch: /** @type {any} */ (fetchLocally), LanguageModel: model?.LanguageModel });
+  const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, fetch: /** @type {any} */ (fetchLocally), LanguageModel: model?.LanguageModel, pause: async () => {} });
   const works = new Set();
   const { inBackground } = app;
   app.inBackground = (work) => {
@@ -243,6 +243,16 @@ describe("Chrome's built-in model", () => {
     for (let i = 0; i < 26; i++) await worker.show(...Array.from({ length: 8 }, (_, j) => post(`nearly robots ${i} and ${j}`)));
     await aMoment();
     expect(worker.status.waiting).toBe(200);
+  });
+
+  it('is asked about posts that come back from a file, unless the file has the answer', async () => {
+    const model = createMockLanguageModel();
+    const worker = await collecting({ model });
+    const saved = { site: 'x.com', at: 1 };
+    const answers = { [fingerprint('robots')]: { probability: 0.1, by: 'browser', at: 1 } };
+    await worker.ask(MESSAGE.RESTORE_POSTS, { posts: [{ ...saved, key: 'x:1', text: 'nearly robots 1' }, { ...saved, key: 'x:2', text: 'nearly robots 2', answers }] });
+    await worker.idle();
+    expect(askedAbout(model)).toEqual(['nearly robots 1']);
   });
 
   it('gets the text as it is, because nothing leaves the computer', async () => {

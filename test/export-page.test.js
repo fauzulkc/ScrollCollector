@@ -14,7 +14,7 @@ import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
 /** A collection that holds only 400 posts: a test can go beyond that. */
-vi.mock('../worker/tidy.js', async (importOriginal) => ({ ...(await importOriginal()), MAXIMUM_COLLECTED: 400 }));
+vi.mock('../lib/collection/limits.js', async (importOriginal) => ({ ...(await importOriginal()), MAXIMUM_COLLECTED: 400 }));
 
 /** Files the page has saved. @type {{ name: string, blob: Blob }[]} */
 let saved;

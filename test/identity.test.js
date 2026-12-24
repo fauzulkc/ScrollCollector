@@ -1,6 +1,6 @@
 /** Which addresses are which post. A post must be found again under every address it has, and no other post under it. */
 import { describe, expect, it } from 'vitest';
-import { cleanUrl, contentKeyOf, identityOfPage, identityOfText, identityOfUrl, isSamePost, isWeakKey, typedAddress } from '../lib/identity.js';
+import { cleanUrl, contentKeyOf, identityOfPage, identityOfText, identityOfUrl, isSamePost, isSameText, isWeakKey, typedAddress } from '../lib/identity.js';
 
 /** Every form of an address leads to one key and one address to open. @type {Record<string, { key: string, url: string, forms: string[] }[]>} */
 const POSTS = {
@@ -158,13 +158,15 @@ describe('typedAddress', () => {
 });
 
 describe('a post without an address', () => {
-  it('is named by the beginning of its words, not by capitals and spaces', () => {
-    expect(identityOfText('  We are HIRING two bakers ')).toEqual({ key: 't:5ixa1s2yfr', url: '' });
-    expect(identityOfText('we are hiring two bakers').key).toBe('t:5ixa1s2yfr');
-    expect(identityOfText('we are hiring three bakers').key).not.toBe('t:5ixa1s2yfr');
+  it('is named by its author and the beginning of its words, not by capitals and spaces', () => {
+    expect(identityOfText('  We are HIRING two bakers ', 'Ada Example')).toEqual({ key: 't:1v53k0kllrq', url: '' });
+    expect(identityOfText('we are hiring two bakers', 'ada example').key).toBe('t:1v53k0kllrq');
+    expect(identityOfText('we are hiring three bakers', 'Ada Example').key).not.toBe('t:1v53k0kllrq');
+    // The same wish from two people.
+    expect(identityOfText('We are hiring two bakers', 'Bob').key).not.toBe('t:1v53k0kllrq');
     const beginning = 'x'.repeat(399);
-    expect(identityOfText(`${beginning}yes`).key).toBe(identityOfText(`${beginning}y, and the rest of it`).key);
-    expect(identityOfText(`${beginning}yes`).key).not.toBe(identityOfText(`${beginning}no`).key);
+    expect(identityOfText(`${beginning}yes`, '').key).toBe(identityOfText(`${beginning}y, and the rest of it`, '').key);
+    expect(identityOfText(`${beginning}yes`, '').key).not.toBe(identityOfText(`${beginning}no`, '').key);
   });
 });
 
@@ -196,5 +198,17 @@ describe('contentKeyOf', () => {
     expect(contentKeyOf('WE ARE  hiring two bakers', 'ada example')).toBe('1v53k0kllrq');
     expect(contentKeyOf('We are hiring two bakers', 'Bob')).not.toBe('1v53k0kllrq');
     expect(contentKeyOf('Ada', 'hiring')).not.toBe(contentKeyOf('hiring', 'Ada'));
+  });
+});
+
+describe('two texts', () => {
+  const whole = 'We are hiring two bakers for our new shop.';
+  it.each(['We are hiring two…', 'We are hiring two …', 'we are HIRING two ba...', 'We are hiring two bakers', whole])('are one when a page shows its beginning: %s', (shown) => {
+    expect([isSameText(shown, whole), isSameText(whole, shown)]).toEqual([true, true]);
+  });
+
+  it('are two when they go on differently', () => {
+    expect(isSameText('We are hiring three…', whole)).toBe(false);
+    expect(isSameText('We are hiring two bakers for our old shop.', whole)).toBe(false);
   });
 });

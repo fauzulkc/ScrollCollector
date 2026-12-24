@@ -39,7 +39,7 @@ export function createCollector(app) {
     const posts = seen.map((post) => newPost(post, siteOf(host)));
     /** @type {string[]} */
     const results = seen.map(() => POST_STATUS.IGNORED);
-    const known = await app.collection.look(posts.map((post) => post ?? { key: '', contentKey: '' }));
+    const known = await app.collection.look(posts.map((post) => post ?? { key: '', contentKey: '', text: '' }));
 
     /** @type {{ position: number, post: NewPost, isStored: boolean }[]} */
     const wanted = [];

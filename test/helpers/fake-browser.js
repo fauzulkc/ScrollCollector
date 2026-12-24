@@ -33,7 +33,11 @@ export function createFakeBrowser({ stored = {}, allowed = [], tabs = [] } = {})
     permissions: { contains: async ({ origins = [] }) => origins.every((origin) => allowed.includes(origin)) },
     scripting: {
       getRegisteredContentScripts: async () => structuredClone(scripts),
-      registerContentScripts: async (added) => { scripts.push(...added); },
+      registerContentScripts: async (added) => {
+        const double = added.find(({ id }) => scripts.some((script) => script.id === id));
+        if (double) throw new Error(`Duplicate script ID '${double.id}'`);
+        scripts.push(...added);
+      },
       updateContentScripts: async (changed) => { scripts = scripts.map((script) => changed.find((other) => other.id === script.id) ?? script); },
       unregisterContentScripts: async ({ ids }) => { scripts = scripts.filter((script) => !ids.includes(script.id)); },
       executeScript: async ({ target }) => { started.push(target.tabId); }

@@ -1,6 +1,6 @@
 /** Which posts are taken from a page that is read, and the topics that are put on them. */
 import { TOPICS } from '../../lib/matching/topics.js';
-import { MAXIMUM_UNCOLLECTED, UNCOLLECTED_DAYS } from '../../worker/tidy.js';
+import { MAXIMUM_UNCOLLECTED, UNCOLLECTED_DAYS } from '../../lib/collection/limits.js';
 import { count } from '../format.js';
 import { Switch } from '../ui.jsx';
 import { Fold, Section, Setting } from './parts.jsx';

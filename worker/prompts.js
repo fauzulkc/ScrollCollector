@@ -45,10 +45,6 @@ export function createPrompts(app) {
         const name = fingerprint(prompt.text);
         return { ...prompt, fingerprint: name, .../** @type {any} */ (readings)[name] };
       });
-    },
-    /** After the database was emptied or belongs to another model. */
-    forget() {
-      readings = undefined;
     }
   };
 }

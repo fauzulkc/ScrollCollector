@@ -6,6 +6,8 @@ import { createApp } from './app.js';
 
 const app = createApp();
 
+// After an update, Chrome lets the old worker go on until it has nothing to do. This one takes over at once.
+self.addEventListener('install', () => /** @type {any} */ (self).skipWaiting());
 chrome.runtime.onMessage.addListener(app.onMessage);
 chrome.runtime.onInstalled.addListener(() => app.pages.reachOpenTabs());
 for (const event of [chrome.permissions.onAdded, chrome.permissions.onRemoved]) {

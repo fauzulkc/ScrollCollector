@@ -61,6 +61,25 @@ describe('saving', () => {
     expect(await all()).toMatchObject([{ text: LONG, author: 'Ada' }, { key: 'x:2' }]);
   });
 
+  it('stores a batch as if its posts had come one after the other', async () => {
+    const names = ['t:abc', 't:abd', 'li:urn:li:activity:7', 'li:urn:li:share:8', 'li:urn:li:activity:9', 'x:1', 'x:2'];
+    let seed = 7;
+    const one = (/** @type {any[]} */ list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
+    for (let round = 0; round < 60; round++) {
+      const batches = Array.from({ length: 3 }, () => Array.from({ length: 5 }, () => post({ key: one(names), text: one(['robots', 'gardens']), author: one(['Ada', 'Bob']), url: one(['', 'https://example.com/1']), at: 1 + (seed % 9) })));
+      const results = [];
+      for (const inOne of [true, false]) {
+        await collection.erase();
+        const before = (await collection.save([post({ key: 'x:0', text: 'first' })]))[0];
+        await collection.remove([Number(before)]);
+        const rows = [];
+        for (const batch of batches) rows.push(...(inOne ? await collection.save(batch) : (await batch.reduce(async (saved, single) => [...await saved, ...await collection.save([single])], Promise.resolve(/** @type {any[]} */ ([]))))));
+        results.push([rows.map((row) => Number(row) - Number(before)), (await all()).map(({ row, ...stored }) => stored)]);
+      }
+      expect(results[0], `round ${round}`).toEqual(results[1]);
+    }
+  });
+
   it('completes a stored post and keeps what the person chose', async () => {
     const answers = { abc: { probability: 0.9, by: 'browser', at: 1 } };
     await collection.save([post({ author: '', collected: false, favourite: true, kept: true, topic: 't2', answers })]);
@@ -120,6 +139,21 @@ describe('a post under two keys', () => {
     await collection.save([post({ key: 't:abc' })]);
     await collection.save([post({ key: 'x:7' })]);
     expect(await all()).toMatchObject([{ key: 'x:7', author: 'Ada' }]);
+  });
+
+  it('is recognised when one page showed only its beginning', async () => {
+    const whole = `${'Our harbour has a long story. '.repeat(20)}And this is how it ends.`;
+    const beginning = post({ key: 't:abc', site: 'facebook.com', text: `${whole.slice(0, 480)}…` });
+    const opened = post({ key: 'fb:7', site: 'facebook.com', text: whole });
+    for (const [first, second] of [[beginning, opened], [opened, beginning]]) {
+      await collection.save([first]);
+      await collection.save([second]);
+      expect(await all()).toMatchObject([{ key: 'fb:7', text: whole }]);
+      await collection.erase();
+    }
+    // Another one that only begins like it.
+    await collection.save([beginning, post({ key: 'fb:8', site: 'facebook.com', text: `${whole.slice(0, 450)} But nobody knows it.` })]);
+    expect(await keys()).toEqual(['t:abc', 'fb:8']);
   });
 
   it('is never another post with the same words: a person may write them again', async () => {

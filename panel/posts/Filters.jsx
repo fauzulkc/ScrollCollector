@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { collectingPrompts } from '../../lib/matching/matching.js';
 import { topicName } from '../../lib/matching/topics.js';
-import { MAXIMUM_COLLECTED } from '../../worker/tidy.js';
+import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { count, counted, listed, promptColour, promptName, siteName } from '../format.js';
 import { Icon, isTyping, Menu, stepInRow } from '../ui.jsx';
 import { arrange, NO_CHOICES, NO_TOPIC } from '../view.js';

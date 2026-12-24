@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { TOPICS } from '../lib/matching/topics.js';
 import { DEFAULT_SITES, normalizeHost } from '../lib/sites.js';
-import { asText, choicesIn, defaultSettings, IGNORE_LISTS, MAXIMUM_IGNORED, MAXIMUM_NAME_LENGTH, MAXIMUM_PROMPTS, MAXIMUM_PROMPT_LENGTH, readSettings, serviceAddress, STRICTNESS, THEMES } from '../lib/settings/settings.js';
+import { choicesIn, defaultSettings, IGNORE_LISTS, MAXIMUM_IGNORED, MAXIMUM_NAME_LENGTH, MAXIMUM_PROMPTS, MAXIMUM_PROMPT_LENGTH, readSettings, serviceAddress, STRICTNESS, THEMES } from '../lib/settings/settings.js';
+import { asText } from '../lib/text.js';
 
 const prompt = { id: 'p1', name: 'Robots', text: 'Posts about robots', enabled: false, collects: false };
 /** What a person who has used everything has stored. */

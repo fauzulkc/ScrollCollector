@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE, openDatabase, readAllPosts, readNote, readPreview } from '../lib/collection/database.js';
 import { eraseOlderData, importOlderData, postsFromV3, settingsFromV3, withoutDoubles } from '../lib/collection/import-v3.js';
 import { MESSAGE } from '../lib/messages.js';
-import { defaultSettings } from '../lib/settings/settings.js';
+import { choicesIn, defaultSettings } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
 import { byHand, configurationV3, itemV2, itemV3, siteV3, storedV3, tagV3 } from './fixtures/stored-v3.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
@@ -24,7 +24,7 @@ describe('settings', () => {
   const without = (name) => ({ trackedTags: configurationV3().trackedTags.filter(({ label }) => label !== name) });
 
   it('are the new defaults when nothing was changed, and reading goes on', () => {
-    expect(from()).toEqual({ ...defaultSettings(), hasStarted: true });
+    expect(from()).toEqual({ ...defaultSettings(), hasStarted: true, hasNews: true });
   });
 
   it('keep the prompt, switched on or off', () => {
@@ -42,7 +42,7 @@ describe('settings', () => {
     expect(from({ matchPrompt: 'harbours', isMatchPromptEnabled: true, ...withTags(...tags) }).prompts).toEqual([
       { id: 'main', name: '', text: 'harbours', enabled: true, collects: true },
       { id: 't_1', name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true },
-      { id: 't_2', name: 'Bread', text: 'Find posts related to Bread.', enabled: true, collects: false },
+      { id: 't_2', name: 'Bread', text: 'Bread', enabled: true, collects: false },
       { id: 't_3', name: 'Trams', text: 'Find posts related to Trams.', enabled: false, collects: true }
     ]);
   });
@@ -75,7 +75,7 @@ describe('settings', () => {
     const first = ['Tech', 'Finance', 'AI & Machine Learning'].map((label, i) => ({ id: `t${i + 1}`, label, isEnabled: true, isLens: true, collects: false }));
     const { hiddenTopics, prompts } = from({ trackedTags: [...first, { id: 't_ads', label: 'Ads', isEnabled: true, isPseudo: true }] });
     expect(hiddenTopics).toEqual([]);
-    expect(prompts.map(({ name, text, collects }) => [name, text, collects])[0]).toEqual(['Tech', 'Find posts related to Tech.', false]);
+    expect(prompts.map(({ name, text, collects }) => [name, text, collects])[0]).toEqual(['Tech', 'Tech', false]);
     expect(prompts).toHaveLength(3);
   });
 
@@ -151,12 +151,12 @@ describe('settings', () => {
       matchPrompt: null, isMatchPromptEnabled: 'yes', isTrackingPaused: null, intelligence: { gate: null, escalation: 'nano', providers: [] }
     });
     expect(damaged).toEqual({
-      ...defaultSettings(), hasStarted: true,
+      ...defaultSettings(), hasStarted: true, hasNews: true,
       prompts: [{ id: 't_2', name: 'Sailing', text: 'Find posts related to Sailing.', enabled: true, collects: true }],
       sites: [...defaultSettings().sites, { host: 'harbour-news.example', enabled: true }],
       ignored: { authors: [], sites: [], topics: ['t17'], words: ['Raffle'], links: [] }
     });
-    for (const configuration of [undefined, null, 'none', [], { trackedTags: {}, sites: 'all' }]) expect(settingsFromV3(configuration)).toEqual({ ...defaultSettings(), hasStarted: true });
+    for (const configuration of [undefined, null, 'none', [], { trackedTags: {}, sites: 'all' }]) expect(settingsFromV3(configuration)).toEqual({ ...defaultSettings(), hasStarted: true, hasNews: true });
   });
 });
 
@@ -288,6 +288,9 @@ describe('a post that is in the old list twice', () => {
     expect(once(item, other)).toHaveLength(2);
     // The same wish from two people, both without an address.
     expect(once(itemV3({ postKey: '', sourceUrl: '', textSnippet: 'Happy new year!' }), itemV3({ postKey: '', sourceUrl: '', textSnippet: 'Happy new year!', authorName: 'Omar Diaz' }))).toHaveLength(2);
+    // Two reports of one person that only begin alike.
+    const report = `${'The tide tables of this harbour, as every week. '.repeat(10)}High water on Monday`;
+    expect(once(itemV3({ postKey: '', sourceUrl: '', textSnippet: `${report} at six.` }), itemV3({ postKey: '', sourceUrl: '', textSnippet: `${report} at nine.` }))).toHaveLength(2);
   });
 
   it('is not mixed up with the post that had got its address before 0.10', () => {
@@ -369,6 +372,7 @@ describe('the update', () => {
     const { stack, ...others } = stored;
     const { settings, ...left } = Object.fromEntries(fake.local);
     expect(left).toEqual({ ...others, stackBackupV3: stack });
+    expect(settings, 'what nobody has touched follows the defaults of a later version').toEqual(choicesIn(app.settings));
   });
 
   it('happens once: what the person does afterwards stays', async () => {
@@ -420,7 +424,7 @@ describe('the update', () => {
   it('needs no settings to bring posts over', async () => {
     const app = await start(createFakeBrowser({ stored: { stack: [itemV3()] } }));
     expect(await readAllPosts(app.database)).toHaveLength(1);
-    expect(app.settings).toEqual({ ...defaultSettings(), hasStarted: true });
+    expect(app.settings).toEqual({ ...defaultSettings(), hasStarted: true, hasNews: true });
   });
 
   it('finds the posts again when the database was lost, and leaves the settings as they are now', async () => {

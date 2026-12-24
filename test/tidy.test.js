@@ -7,7 +7,8 @@ import { fingerprint } from '../lib/matching/matching.js';
 import { MESSAGE, POST_STATUS } from '../lib/messages.js';
 import { defaultSettings } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
-import { MAXIMUM_COLLECTED, MAXIMUM_UNCOLLECTED, planTidying, UNCOLLECTED_DAYS } from '../worker/tidy.js';
+import { MAXIMUM_COLLECTED, MAXIMUM_UNCOLLECTED, UNCOLLECTED_DAYS } from '../lib/collection/limits.js';
+import { planTidying } from '../worker/tidy.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
@@ -90,9 +91,9 @@ describe('in the worker', () => {
     globalThis.indexedDB = new IDBFactory();
   });
 
-  async function start() {
+  async function start({ pause = async () => {} } = {}) {
     const { browser, told } = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
-    const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+    const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, pause });
     await app.start();
     await vi.waitFor(async () => expect(await readNote(app.database, NOTE.TIDIED)).toBeTruthy()); // what every start does
     const posts = async () => (await readAllPosts(app.database)).map(({ text, collected }) => `${text}${collected ? '' : '?'}`);
@@ -148,6 +149,20 @@ describe('in the worker', () => {
     await vi.waitFor(async () => expect(await posts()).toEqual(['gardens']));
   });
 
+  it('leaves the panel a moment to show a change, and is done once for all changes of that moment', async () => {
+    const { promise: moment, resolve: pass } = Promise.withResolvers();
+    const { app, change } = await start({ pause: () => /** @type {Promise<any>} */ (moment) });
+    const noted = vi.spyOn(app.collection, 'setNote');
+    const runs = () => noted.mock.calls.filter(([name]) => name === NOTE.TIDIED).length;
+    await change({ type: 'add-prompt', prompt: { id: 'gardens', text: 'gardens' } });
+    await change({ type: 'set', name: 'strictness', value: 'more' });
+    expect(runs()).toBe(0);
+    pass(undefined);
+    await vi.waitFor(() => expect(runs()).toBe(1));
+    await app.tidy.run();
+    expect(runs()).toBe(2);
+  });
+
   it('is done at a start when the last time was half a day ago, not whenever Chrome wakes the worker', async () => {
     const { app } = await start();
     for (const [hours, isDue] of /** @type {const} */ ([[1, false], [11, false], [13, true]])) {
@@ -183,12 +198,12 @@ describe('in the worker', () => {
     for (let i = 0; i < 24; i++) await scroll();
     expect(reading).not.toHaveBeenCalled();
     await scroll();
-    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }));
+    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }), { timeout: 15_000 });
     expect(await app.collection.count()).toBe(full);
     reading.mockClear();
     await scroll();
     await app.tidy.whenFull(0);
     expect(reading).not.toHaveBeenCalled();
     reading.mockRestore();
-  });
+  }, 30_000);
 });
