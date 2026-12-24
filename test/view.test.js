@@ -175,7 +175,8 @@ describe('filters', () => {
     expect(await byAddress(...unnamed, known, other)).toEqual(['one', 'three', 'two']);
     expect(await byAddress(...unnamed)).toEqual(['one', 'two']);
     expect(await byAddress(other)).toEqual([]);
-    expect(await byAddress(...unnamed, other)).toEqual(['one', 'two']);
+    // Whoever is the only one of that name now has the posts without an address, and the number beside them says so.
+    expect(await byAddress(...unnamed, other)).toEqual([]);
 
     // One of two people from the beginning: the posts that can be by either are not in the list, as the number beside it said.
     const one = await choose([...unnamed, known, other], 'https://x.com/ada');

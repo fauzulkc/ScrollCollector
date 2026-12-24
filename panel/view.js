@@ -34,8 +34,6 @@ import { foldForSearch, foldText } from '../lib/text.js';
  * @property {(string|null)[]} topics    topic ids: the person's, else the computed one
  * @property {string[]} places           PLACE, or 'ignored'
  * @property {string[]} authors          keys, '' = unknown
- * @property {string[]} names            site and name of the author, the key when no address tells more
- * @property {Map<string, string>} keyOfName   the key a post without a profile address has, by name, when an address is known
  * @property {number[]} newestFirst      positions
  */
 
@@ -64,23 +62,33 @@ export function study({ posts, table, prompts, knowsPrompts, settings, rules, kn
     return rules.reasonOf(post) || (band < BAND.MATCH && rules.isIgnoredTopic(topics[i])) ? IGNORED : place;
   });
   const newestFirst = once('newest first', () => posts.map((_, i) => i).sort((a, b) => posts[b].at - posts[a].at || posts[b].row - posts[a].row));
-  return { posts, prompts, judged, topics, places, ...once('authors', () => authorKeys(posts)), newestFirst };
+  return { posts, prompts, judged, topics, places, authors: once('authors', () => authorKeys(posts)), newestFirst };
 }
+
+/** One name on one site, however it is written; '' = unknown. @param {PanelPost} post */
+const nameOf = (post) => (post.author ? `${post.site} ${foldText(post.author)}` : '');
 
 /**
  * Tells people apart. Two people can have one name, so an author is their profile address; a post without one goes to
  * the only person of that name on its site, if there is exactly one.
  * @param {PanelPost[]} posts
- * @returns {Pick<Study, 'authors'|'names'|'keyOfName'>}
+ * @returns {string[]}
  */
 function authorKeys(posts) {
-  /** @type {Study['keyOfName']} */
-  const keyOfName = new Map();
-  const names = posts.map((post) => (post.author ? `${post.site} ${foldText(post.author)}` : ''));
-  posts.forEach(({ authorUrl }, i) => {
-    if (names[i] && authorUrl) keyOfName.set(names[i], (keyOfName.get(names[i]) ?? authorUrl) === authorUrl ? authorUrl : names[i]);
+  /** @type {Map<string, Set<string>>} */
+  const addresses = new Map();
+  const names = posts.map(nameOf);
+  posts.forEach((post, i) => {
+    if (!names[i] || !post.authorUrl) return;
+    const known = addresses.get(names[i]);
+    if (known) known.add(post.authorUrl);
+    else addresses.set(names[i], new Set([post.authorUrl]));
   });
-  return { authors: posts.map(({ authorUrl }, i) => names[i] && (authorUrl || (keyOfName.get(names[i]) ?? names[i]))), names, keyOfName };
+  return posts.map((post, i) => {
+    if (!names[i] || post.authorUrl) return names[i] && post.authorUrl;
+    const known = addresses.get(names[i]);
+    return known?.size === 1 ? [...known][0] : names[i];
+  });
 }
 
 /**
@@ -91,13 +99,19 @@ function authorKeys(posts) {
  */
 
 /** @param {Study} study @param {string} key   as in Study.authors and View.authors @returns {ChosenAuthor} */
-export function authorToChoose({ posts, authors, keyOfName, newestFirst }, key) {
-  const names = [...keyOfName].filter(([name, other]) => other === key && name !== key).map(([name]) => name);
-  return { name: posts[newestFirst.find((position) => authors[position] === key) ?? -1]?.author ?? '', keys: [key, ...names] };
+export function authorToChoose({ posts, authors, newestFirst }, key) {
+  const names = new Set(posts.filter((_, i) => authors[i] === key).map(nameOf));
+  // A name that somebody else has too does not say who wrote a post.
+  for (const post of posts) if (post.authorUrl && post.authorUrl !== key) names.delete(nameOf(post));
+  return { name: posts[newestFirst.find((position) => authors[position] === key) ?? -1]?.author ?? '', keys: [...new Set([key, ...names])] };
 }
 
-/** The keys of a chosen author now: an address may have become known since. @param {Study} study @param {ChosenAuthor} author */
-export const keysNow = ({ keyOfName }, { keys }) => new Set(keys.length > 1 ? keys : [keys[0], keyOfName.get(keys[0]) ?? keys[0]]);
+/** The keys of a chosen author now: an address may have become known for the name since. @param {Study} study @param {ChosenAuthor} author */
+export function keysNow({ posts, authors }, { keys }) {
+  const [key] = keys;
+  const position = keys.length > 1 ? -1 : posts.findIndex((post) => !post.authorUrl && key.startsWith(post.site) && nameOf(post) === key);
+  return new Set([...keys, authors[position] ?? key]);
+}
 
 /**
  * What the person is looking at. null = no such filter.
@@ -145,9 +159,9 @@ const WORDS = 16;
  * @returns {View}
  */
 export function arrange(study, choices) {
-  const { posts, prompts, judged, topics, places, authors, names, newestFirst } = study;
+  const { posts, prompts, judged, topics, places, authors, newestFirst } = study;
   const words = foldForSearch(choices.words).split(' ').filter(Boolean);
-  const authorKeys = choices.author && keysNow(study, choices.author);
+  const chosenAuthor = choices.author && keysNow(study, choices.author);
   const chosen = choices.prompt === null ? undefined : judged.get(choices.prompt);
   /** @type {View} */
   const view = { list: [], possible: [], earlier: [], all: 0, prompts: new Map(prompts.map(({ id }) => [id, 0])), favourites: 0, topics: [], sites: [], authors: [], ignored: 0 };
@@ -164,7 +178,7 @@ export function arrange(study, choices) {
     const topic = topics[i] ?? NO_TOPIC;
     const failed = (choices.topic !== null && choices.topic !== topic ? TOPIC : 0)
       | (choices.site !== null && choices.site !== post.site ? SITE : 0)
-      | (authorKeys && !authorKeys.has(authors[i]) && (post.authorUrl || !authorKeys.has(names[i])) ? AUTHOR : 0)
+      | (chosenAuthor && !chosenAuthor.has(authors[i]) ? AUTHOR : 0)
       | (choices.favourites && !post.favourite ? FAVOURITES : 0)
       | (words.length && !hasWords(post, words) ? WORDS : 0);
     if (place === IGNORED) {
