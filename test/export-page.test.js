@@ -238,6 +238,6 @@ describe('restoring posts', () => {
     expect(words()).not.toContain('will be deleted');
     expect(await restore(JSON.stringify(file))).toBe('Added 250 posts, 200 were already there.');
     expect(store.posts).toHaveLength(450);
-    expect(words()).toContain('You now have 450 posts, and the collection holds 400. The others will be deleted within a day');
+    expect(words()).toContain('You now have 450 posts, and there is room for 400. The others will be deleted within a day. The collection is full: posts that no prompt matches any more go first');
   });
 });

@@ -1,10 +1,10 @@
 /** What stands above the list of posts: search, prompts and filters (docs/DESIGN.md D-10). */
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { collectingPrompts } from '../../lib/matching/matching.js';
 import { topicName } from '../../lib/matching/topics.js';
-import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { obstacleTo } from '../collecting.js';
 import { count, counted, listed, promptColour, promptName, siteName } from '../format.js';
+import { littleRoom } from '../limits.js';
 import { Icon, isTyping, Menu, stepInRow } from '../ui.jsx';
 import { arrange, NO_CHOICES, NO_TOPIC } from '../view.js';
 import { AuthorMenu } from './AuthorMenu.jsx';
@@ -12,19 +12,34 @@ import { hasFilters, NO_FILTERS } from './choices.js';
 
 /** @typedef {import('../store.js').Store} Store */
 
-/** @param {{ store: Store, isShown: boolean, onLeave: () => void }} props   `onLeave`: the person goes on to the list */
-export function Filters({ store, isShown, onLeave }) {
+/**
+ * @param {{ store: Store, isShown: boolean, onLeave: () => void, onGoBelow: (group: 'possible'|'earlier') => void }} props
+ *   `onLeave`: the person goes on to the list; `onGoBelow`: to one of the lists under it
+ */
+export function Filters({ store, isShown, onLeave, onGoBelow }) {
   const { view, choices, posts } = store;
   // Read out after a choice, not whenever a post arrives.
   const found = useMemo(() => counted(view.list.length, 'post'), [choices]);
-  const collected = posts.filter((post) => post.collected).length;
+  const room = littleRoom(posts.filter((post) => post.collected).length);
   return (
     <div class="filters" onKeyDown={({ key }) => { if (key === 'Escape') onLeave(); }}>
       {posts.length > 0 && <SearchBox store={store} isShown={isShown} onLeave={onLeave} />}
       <Prompts store={store} />
       {posts.length > 0 && <FilterLine store={store} />}
-      {collected > 0.9 * MAXIMUM_COLLECTED && <p>{count(collected)} of {count(MAXIMUM_COLLECTED)} posts are stored. The oldest make room for new ones, favourites stay.</p>}
+      {room !== '' && <p>{room}</p>}
+      <ListsBelow view={view} onGo={onGoBelow} />
       <p class="visually-hidden" role="status">{found}</p>
+    </div>
+  );
+}
+
+/** Says that there is more under the list, and leads there. @param {{ view: import('../view.js').View, onGo: (group: 'possible'|'earlier') => void }} props */
+function ListsBelow({ view: { possible, earlier }, onGo }) {
+  if (!possible.length && !earlier.length) return null;
+  return (
+    <div class="lists-below" role="group" aria-label="Below the list">
+      {possible.length > 0 && <button type="button" title="Go to them, below the list" onClick={() => onGo('possible')}>{counted(possible.length, 'possible match', 'possible matches')}</button>}
+      {earlier.length > 0 && <button type="button" title="Go to them, below the list" onClick={() => onGo('earlier')}>{count(earlier.length)} collected earlier</button>}
     </div>
   );
 }
@@ -66,15 +81,48 @@ function SearchBox({ store, isShown, onLeave }) {
   );
 }
 
+/** So much of the pills beside the chosen one can be seen as well, in pixels. */
+const BESIDE = 24;
+
+/** Moves the row of pills until the chosen one is in view: its beginning, when it is wider than the row. @param {HTMLElement} row */
+function showChosen(row) {
+  const chosen = row.querySelector('[aria-pressed="true"]');
+  if (!chosen) return;
+  const [frame, box] = [row, chosen].map((element) => element.getBoundingClientRect());
+  const air = Math.max(0, Math.min(BESIDE, (frame.width - box.width) / 2));
+  const before = box.left - air - frame.left;
+  const beyond = box.right + air - frame.right;
+  if (before < 0 || beyond > 0) row.scrollLeft += before < 0 ? before : Math.min(before, beyond);
+}
+
 /** One pill for every prompt that is switched on, and which of them collect. @param {{ store: Store }} props */
 function Prompts({ store }) {
   const { settings, view, study, choices } = store;
   const prompts = settings.prompts.filter((prompt) => prompt.enabled);
   const collecting = obstacleTo(store) ? '' : listed(collectingPrompts(settings).map(promptName));
+  const row = useRef(/** @type {HTMLDivElement|null} */ (null));
+
+  // Not whenever something is drawn: a person may be looking through the row while posts arrive.
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return undefined;
+    // It is called when the row is there, when its page is shown again, and when the panel changes its width.
+    const observer = new ResizeObserver(() => showChosen(element));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [choices.prompt, settings.prompts]);
+
+  // Another window can take away the pill that has the focus, or change its prompt, which the model reads first.
+  const hadFocus = row.current?.contains(document.activeElement);
+  useLayoutEffect(() => {
+    const pill = /** @type {HTMLButtonElement|null} */ (document.activeElement);
+    if (hadFocus && row.current && (!row.current.contains(pill) || pill?.disabled)) row.current.querySelector('button')?.focus();
+  });
+
   if (!prompts.length) return null;
   return (
     <>
-      <div class="pills" role="toolbar" aria-label="Prompts" onKeyDown={stepInRow}>
+      <div ref={row} class="pills" role="toolbar" aria-label="Prompts" onKeyDown={stepInRow}>
         <button type="button" class="pill" aria-pressed={choices.prompt === null} tabIndex={choices.prompt === null ? 0 : -1} onClick={() => store.choose({ prompt: null })}>All <b>{count(view.all)}</b></button>
         {prompts.map((prompt) => {
           const { id, collects } = prompt;
@@ -125,7 +173,7 @@ function FilterLine({ store }) {
       <FilterMenu name="Site" chosen={choices.site} options={view.sites} nameOf={siteName} onChoose={(site) => store.choose({ site })} />
       <AuthorMenu store={store} />
       {choices.prompt !== null && (
-        <Menu class="filter" label="Order" items={[{ id: 'strongest', label: 'Strongest match first', checked: choices.order === 'strongest' }, { id: 'newest', label: 'Newest first', checked: choices.order === 'newest' }]} onPick={(order) => store.choose({ order: /** @type {'strongest'|'newest'} */ (order) })}>
+        <Menu class="filter" label={`Order: ${choices.order === 'strongest' ? 'strongest match first' : 'newest first'}`} items={[{ id: 'strongest', label: 'Strongest match first', checked: choices.order === 'strongest' }, { id: 'newest', label: 'Newest first', checked: choices.order === 'newest' }]} onPick={(order) => store.choose({ order: /** @type {'strongest'|'newest'} */ (order) })}>
           <span>{choices.order === 'strongest' ? 'Strongest' : 'Newest'}</span><Icon name="down" size={12} />
         </Menu>
       )}

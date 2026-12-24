@@ -56,7 +56,7 @@ test.describe('a collection of 10,000 posts', () => {
 
   test('keeps only the cards near the window in the page, in one to four columns', async () => {
     await expect(panel.getByRole('tab', { name: 'Posts' })).toHaveText('Posts10,000');
-    await expect(panel.getByText('10,000 of 10,000 posts are stored. The oldest make room for new ones, favourites stay.')).toBeVisible();
+    await expect(panel.getByText('10,000 posts of at most 10,000 are stored. The collection is full: posts that no prompt matches any more go first, then the oldest.')).toBeVisible();
     for (const [width, columns] of [[420, 1], [640, 2], [960, 3], [1400, 4], [2200, 4]]) {
       await panel.setViewportSize({ width, height: 1000 });
       await scrollTo(200_000);

@@ -1,8 +1,9 @@
 /** What is stored on this computer, how much of it, and how to get rid of it. */
 import { useEffect, useState } from 'preact/hooks';
 import { MESSAGE } from '../../lib/messages.js';
-import { MAXIMUM_COLLECTED, UNCOLLECTED_DAYS } from '../../lib/collection/limits.js';
-import { count, counted } from '../format.js';
+import { UNCOLLECTED_DAYS } from '../../lib/collection/limits.js';
+import { counted } from '../format.js';
+import { postsStored, whatGoesFirst } from '../limits.js';
 import { Button, Dialog } from '../ui.jsx';
 import { Section } from './parts.jsx';
 
@@ -24,8 +25,8 @@ export function YourData({ store, isShown, show }) {
 
   return (
     <Section title="Your data">
-      <p>{counted(collected, 'post')} of at most {count(MAXIMUM_COLLECTED)}{bytes !== undefined && `, about ${NUMBER.format(bytes / 1_000_000)} MB on this computer`}.</p>
-      <p class="quiet">When it is full, posts that no prompt matches any more go first, then the oldest. Favourites and posts you kept always stay.</p>
+      <p>{postsStored(collected)}{bytes !== undefined && `, about ${NUMBER.format(bytes / 1_000_000)} MB on this computer`}.</p>
+      <p class="quiet">{whatGoesFirst(collected)}</p>
       {others > 0 && <p class="quiet">{counted(others, 'possible match or remembered post is', 'possible matches and remembered posts are')} stored besides, for {UNCOLLECTED_DAYS} days.</p>}
       <div class="actions">
         <Button icon="download" onClick={() => show('export')}>Export a copy</Button>

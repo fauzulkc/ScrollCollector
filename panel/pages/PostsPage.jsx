@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BAND } from '../../lib/matching/matching.js';
 import { UNDO_SECONDS } from '../../lib/messages.js';
 import { count, counted, dayOf, timeAgo } from '../format.js';
+import { whatPasses } from '../limits.js';
 import { removePost, removePosts } from '../posts/actions.js';
 import { Card } from '../posts/Card.jsx';
 import { Empty } from '../posts/Empty.jsx';
@@ -43,6 +44,17 @@ export function PostsPage({ store, isShown, show }) {
     return after;
   });
 
+  /** Opens one of the lists under the main one and goes there. @param {import('../posts/items.js').Group} group */
+  const goBelow = (group) => {
+    setOpened((before) => new Set(before).add(group));
+    list.current?.begin(group);
+  };
+  const closeQuestion = () => {
+    setToRemove(undefined);
+    // The browser has given the focus back to the button, unless another window has removed the posts in the meantime.
+    if (!list.current?.hasFocus) list.current?.enter();
+  };
+
   /** @param {Item} item @param {boolean} isStop */
   const draw = (item, isStop) => {
     switch (item.kind) {
@@ -60,10 +72,10 @@ export function PostsPage({ store, isShown, show }) {
 
   return (
     <>
-      <List handle={list} items={items} subject={choices} draw={draw} above={(enter) => <Filters store={store} isShown={isShown} onLeave={enter} />} />
+      <List handle={list} items={items} subject={choices} draw={draw} above={(enter) => <Filters store={store} isShown={isShown} onLeave={enter} onGoBelow={goBelow} />} />
       <p class="visually-hidden" role="status">{said}</p>
       {toRemove && (
-        <Dialog title={`${removeTitle(toRemove)}?`} confirm="Remove" danger onConfirm={() => removePosts(store, page, toRemove.rows)} onClose={() => setToRemove(undefined)}>
+        <Dialog title={`${removeTitle(toRemove)}?`} confirm="Remove" danger onConfirm={() => removePosts(store, page, toRemove.rows)} onClose={closeQuestion}>
           <p>{[whatStays(toRemove), whatElseGoes(store, toRemove)].filter(Boolean).join(' ') || 'Only the posts listed here are removed.'} You can undo it for {UNDO_SECONDS} seconds.</p>
         </Dialog>
       )}
@@ -98,14 +110,14 @@ function useNow(isShown) {
 }
 
 /** Opens and closes one of the lists under the main one. @param {{ item: import('../posts/items.js').GroupItem, isOpen: boolean, onToggle: () => void }} props */
-const GroupButton = ({ item: { group, size }, isOpen, onToggle }) => (
+const GroupButton = ({ item: { group, size, passing }, isOpen, onToggle }) => (
   <div class="group">
     <button type="button" aria-expanded={isOpen} onClick={onToggle}>
       <Icon name={isOpen ? 'up' : 'down'} size={14} />
       <span>{group === 'possible' ? `Possible matches (${count(size)})` : `${count(size)} collected earlier no longer ${size === 1 ? 'matches' : 'match'} your prompts`}</span>
       <span class="group-action">{isOpen ? 'Hide' : 'Show'}</span>
     </button>
-    {group === 'possible' && <p>These may match. The model is not sure about them.</p>}
+    {group === 'possible' && <p>The model is not sure about {size === 1 ? 'this one' : 'these'}. {whatPasses(size, passing)}</p>}
   </div>
 );
 

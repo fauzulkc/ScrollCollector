@@ -5,6 +5,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNCOLLECTED_DAYS } from '../lib/collection/limits.js';
 import { VectorTable } from '../lib/engine/vectors.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { fingerprint } from '../lib/matching/matching.js';
@@ -558,6 +559,57 @@ describe('the page', () => {
     await click('Topic: ', card('robots'));
     await click('Culture');
     await until(() => expect(spoken()).toBe('The post by Mei Tanaka has the topic Culture now.'));
+  });
+
+  it('says that there is more under the list, opens it, and says how long it stays', async () => {
+    const { store, offer } = await open();
+    const below = () => [...document.querySelectorAll('.filters [aria-label="Below the list"] button')].map(({ textContent }) => textContent);
+    await offer({ text: 'gardens' });
+    expect(below()).toEqual([]);
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'robots' }, { text: 'nearly robots' });
+    await until(() => expect(below()).toEqual(['1 possible match', '1 collected earlier']));
+    expect(listed()).toEqual(['robots']);
+    await click('1 possible match');
+    expect(listed()).toEqual(['robots', 'nearly robots']);
+    expect(button('Possible matches (1)').getAttribute('aria-expanded')).toBe('true');
+    expect(button('Possible matches (1)').parentElement.textContent).toContain(`It is kept for ${UNCOLLECTED_DAYS} days at most. To hold on to it, mark it as a favourite or keep it.`);
+    await click('1 possible match');
+    expect(listed()).toEqual(['robots', 'nearly robots']);
+  });
+
+  it('names the order on its button', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'robots' });
+    await until(() => expect(button('robots').disabled).toBe(false));
+    await click('robots');
+    expect(nameOf(button('Order'))).toBe('Order: strongest match first');
+    await click('Order');
+    await click('Newest first');
+    expect(nameOf(button('Order'))).toBe('Order: newest first');
+  });
+
+  it('gives the focus to "All" when another window takes away the prompt that had it', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'first', text: 'robots' } }));
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'second', text: 'music' } }));
+    await offer({ text: 'robots' });
+    await until(() => expect(button('music').disabled).toBe(false));
+    button('music').focus();
+    await act(() => store.change({ type: 'edit-prompt', id: 'second', enabled: false }));
+    await until(() => expect(button('music')).toBe(undefined));
+    expect(nameOf(document.activeElement)).toMatch(/^All/);
+
+    // It is still there, but nobody can press it: the model has not read what it says now.
+    button('robots').focus();
+    await act(() => {
+      store.readings = {};
+      store.studied = undefined;
+      store.changed();
+    });
+    expect(button('robots').disabled).toBe(true);
+    expect(nameOf(document.activeElement)).toMatch(/^All/);
   });
 
   it('shows a text as it was written, and copies its address', async () => {

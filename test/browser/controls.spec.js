@@ -229,8 +229,8 @@ test.describe('a collection of 60 posts', () => {
       names.push(name);
     }
     console.log(names.join(' | '));
-    expect(names.slice(0, 9)).toEqual(['Collecting', 'Use dark colours', 'Posts54', 'Search posts, authors and sites', 'All 54', 'Only favourites: 1', 'Topic', 'Site', 'Author']);
-    expect(names[9]).toMatch(/^Post by /);
+    expect(names.slice(0, 10)).toEqual(['Collecting', 'Use dark colours', 'Posts54', 'Search posts, authors and sites', 'All 54', 'Only favourites: 1', 'Topic', 'Site', 'Author', '6 possible matches']);
+    expect(names[10]).toMatch(/^Post by /);
     expect(names.filter((name) => name.startsWith('Post by '))).toHaveLength(1);
     expect(names.slice(-1)[0]).toMatch(/^Topic: /);
   });

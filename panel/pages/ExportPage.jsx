@@ -11,6 +11,7 @@ import { MAXIMUM_RESTORED, MESSAGE } from '../../lib/messages.js';
 import { foldText, MAXIMUM_TEXT } from '../../lib/text.js';
 import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { count, counted, promptName, siteName } from '../format.js';
+import { whatGoesFirst } from '../limits.js';
 import { insideSentence } from '../posts/people.js';
 import { Button, Guard } from '../ui.jsx';
 import { IGNORED, matchesOf, NO_TOPIC } from '../view.js';
@@ -160,7 +161,7 @@ function RestorePosts({ store }) {
         ? <p class="export-progress"><progress aria-label="Restoring posts" max={progress.total} value={progress.done} /> {count(progress.done)} of {counted(progress.total, 'post')}. Keep the panel open.</p>
         : <p>Reading the file…</p>)}
       <p class="export-message" role="status">{message}</p>
-      {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and the collection holds {count(MAXIMUM_COLLECTED)}. The others will be deleted within a day: first those that no prompt matches any more, then the oldest. Favourites and kept posts stay. To have a copy of all, save the whole collection as JSON now.</p>}
+      {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and there is room for {count(MAXIMUM_COLLECTED)}. The others will be deleted within a day. {whatGoesFirst(collected)} To have a copy of all, save the whole collection as JSON now.</p>}
       {offered.length > 0 && (
         <>
           <p>The file also has {counted(offered.length, 'prompt')} that you do not have here:</p>
