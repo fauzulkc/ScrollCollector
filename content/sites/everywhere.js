@@ -88,6 +88,7 @@ const PREVIEW = /preview/i;
 /** Parts of a post that say something about it or its author. */
 const ABOUT = nameTest('byline|avatar|badges?|signature|poster|postleft|message-user|(?:author|user|post|member)[-_]?(?:bio|box|card|info|information|details|extras|pane|profile|stats)');
 const COMMENT_BOX = nameTest('comments?|replies');
+const CAPTION = nameTest('\\w*caption');
 const ADVERTISEMENT = /^(?:ads?|advertisement|advertorial|(?:our )?sponsor(?:s|ed)?(?: (?:by|posts?|content)\b.*)?|promoted|paid (?:post|content|partnership)|partner content)$/i;
 const IN_LINE = 'b, em, i, small, span, strong';
 /** What often names a person, a date or another page only. */
@@ -689,7 +690,9 @@ function readArticle(element) {
   if (!article || !identity) return null;
   const { title, body, isCertain } = article;
   const address = cleanUrl(location.href);
-  const lines = linesOf(body, address, (part) => part === title || isBesideArticle(part, isCertain));
+  const isLeftOut = (/** @type {Element} */ part) => part === title || isBesideArticle(part, isCertain);
+  const first = firstSentenceOf(body, isLeftOut);
+  const lines = linesOf(body, address, (part) => isLeftOut(part) || (first !== null && isBesideText(part) && isBefore(part, first)));
   // Above its first sentence stand the author, the date and buttons.
   const start = Math.max(0, lines.findIndex(isSentence));
   const above = linesOf(element, address, (part) => part === title || !isBefore(part, body) || isNotOwn(part));
@@ -705,6 +708,27 @@ function readArticle(element) {
     ad: false,
     image: metaOf('og:image')
   };
+}
+
+/** Whether a part only has facts in rows, or says what a picture shows. @param {Element} part */
+function isBesideText(part) {
+  return part.matches('table, figcaption') || CAPTION(part);
+}
+
+/**
+ * Where the paragraphs of an article begin, or null if it has little else than rows and pictures.
+ * @param {Element} body
+ * @param {(part: Element) => boolean} isLeftOut
+ */
+function firstSentenceOf(body, isLeftOut) {
+  /** @type {Text[]} */
+  const texts = [];
+  for (const text of textsIn(body, LABEL, (part) => isLeftOut(part) || isBesideText(part))) {
+    texts.push(text);
+    const first = texts.find(({ data }) => isSentence(data));
+    if (first && lengthOf(texts) >= SHORT_ARTICLE) return first;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- what a page says about itself

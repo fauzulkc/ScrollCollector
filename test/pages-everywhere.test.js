@@ -577,6 +577,47 @@ describe('the author of an article', () => {
   });
 });
 
+describe('the beginning of an article', () => {
+  const ROWS = '<tr><th>Motto</th><td>The gate that opens first closes last of all</td></tr><tr><th>Area</th><td>105.4 square kilometres in the old town and 2,853 with all the villages around it</td></tr>';
+  const CAPTION = 'The gate in the morning light, seen from the bakery on the other side.';
+  const article = (/** @type {string} */ html) => {
+    open('https://wiki.example/wiki/Gate', `<head>${PUBLISHED}</head><main><h1>Gate</h1><div class="text">${html}</div></main>`);
+    return postsIn().map(({ text }) => text);
+  };
+
+  test.each([
+    ['rows of facts', `<table class="summary">${ROWS}</table>`],
+    ['rows of facts with paragraphs in them', `<table class="summary">${ROWS}<tr><td><p>It was painted green in the spring of last year.</p></td></tr></table>`],
+    ['what a picture shows', `<figure><img src="/gate.jpg"><figcaption>${CAPTION}</figcaption></figure>`],
+    ['what a picture shows, in a paragraph', `<div class="image"><img src="/gate.jpg"><div class="caption"><p>${CAPTION}</p></div></div>`],
+    ['a line about the page, rows of facts and what a picture shows', `<p>8 minutes to read</p><table>${ROWS}</table><figure><img src="/gate.jpg"><figcaption>${CAPTION}</figcaption></figure>`]
+  ])('is its first paragraph, and not %s', (_, above) => {
+    expect(article(`${above}${TEXT}`)).toEqual([`Gate\n\n${PARAGRAPH}\n\n${PARAGRAPH}`]);
+    expect(article(`${above}${PARAGRAPH}<br><br>${PARAGRAPH}`)).toEqual([`Gate\n\n${PARAGRAPH}\n\n${PARAGRAPH}`]);
+  });
+
+  test('what stands below the first paragraph stays', () => {
+    const [text] = article(`<p>${PARAGRAPH}</p><table>${ROWS}</table><p>${PARAGRAPH}</p><figure><img src="/gate.jpg"><figcaption>${CAPTION}</figcaption></figure>`);
+    expect(text.split('\n').filter(Boolean)).toEqual(['Gate', PARAGRAPH, expect.stringMatching(/^Motto ?The gate that opens first/), expect.stringMatching(/^Area ?105\.4 square kilometres/), PARAGRAPH, CAPTION]);
+  });
+
+  test.each([
+    ['rows', `<table>${ROWS}</table><p>The old town and its gate are open to everybody.</p>`, /^Gate\n\nMotto ?The gate that opens first/],
+    ['pictures', `<figure><img src="/gate.jpg"><figcaption>${CAPTION}</figcaption></figure>`.repeat(2) + '<p>More of them will follow in the next days.</p>', /^Gate\n\nThe gate in the morning light/]
+  ])('a page that has little else than %s keeps them', (_, html, beginning) => {
+    expect(article(html)).toEqual([expect.stringMatching(beginning)]);
+  });
+
+  test('a page may stand in a table as a whole', () => {
+    open('https://wiki.example/wiki/Gate', `<head>${PUBLISHED}</head><table><tr><td><a href="/">Home</a></td><td><h1>Gate</h1><table>${ROWS}</table>${TEXT}</td></tr></table>`);
+    expect(postsIn()).toMatchObject([{ text: `Gate\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+  });
+
+  test('its first letter may be a large one beside the first lines', () => {
+    expect(article(`<p><span style="float: left; display: block">N</span>${PARAGRAPH.slice(1)}</p><p>${PARAGRAPH}</p>`)).toEqual([`Gate\n\n${PARAGRAPH}\n\n${PARAGRAPH}`]);
+  });
+});
+
 describe('the address of a post', () => {
   const article = `<main><article><h1>The gate opens again</h1>${TEXT}</article></main>`;
   const canonical = (/** @type {string} */ address) => `<head><link rel="canonical" href="${address}"></head>${article}`;

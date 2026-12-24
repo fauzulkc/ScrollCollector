@@ -9,6 +9,8 @@ const SEE_MORE = /^\s*(?:(?:…|\.{3}|\()\s*(?:more|less)|(?:…|\.{3})?\s*(?:(?
 const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3|\p{Emoji_Modifier}|\u200D|\uFE0F)+$/u;
 /** Characters without a shape, and those of fonts that draw icons. */
 const INVISIBLE = /[\u200B\u2060\uFEFF\u00AD\p{Private_Use}]/gu;
+/** What some pages show large at the side of the first lines. */
+const FIRST_LETTER = /^\s*["“„«‘]?\p{Lu}\s*$/u;
 /** A blank line separates these from what stands around them; other blocks begin a new line. */
 const PARAGRAPHS = new Set(['BLOCKQUOTE', 'FIGURE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'OL', 'P', 'PRE', 'TABLE', 'UL']);
 /** Longer texts are cut, so what follows this many characters is not read. */
@@ -72,6 +74,10 @@ export function textOf(root, { without = '' } = {}) {
     }
     const style = getComputedStyle(element);
     if (isEditable(style) || isUnseen(style) || (!element.firstElementChild && SEE_MORE.test(element.textContent))) return;
+    if (style.getPropertyValue('float') === 'left' && FIRST_LETTER.test(element.textContent)) {
+      write(element.textContent.trim());
+      return;
+    }
     if (isInLine(element)) {
       // Between the entries of a list in one line stands a dot, or a comma, that only its style shows.
       if (parseFloat(style.marginLeft) > 1 || element.tagName === 'LI') write(' ');
