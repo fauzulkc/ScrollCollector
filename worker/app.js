@@ -18,7 +18,7 @@ import { createPreviews } from './previews.js';
 import { createPrompts } from './prompts.js';
 import { createRouter } from './router.js';
 import { createSettingsCommands } from './settings.js';
-import { createStatus } from './status.js';
+import { createStatus, reasonOf } from './status.js';
 import { createTidy } from './tidy.js';
 
 /**
@@ -169,7 +169,7 @@ async function open(app, noteUpgrade) {
       app.status.set({ upgrade: { state: posts ? 'done' : 'none', error: '' } });
     } catch (error) {
       // The old data is untouched and the next start tries again. Until then nothing is collected.
-      app.status.set({ upgrade: { state: 'failed', error: `Your posts from the last version could not be brought over: ${error instanceof Error ? error.message : error}` } });
+      app.status.set({ upgrade: { state: 'failed', error: `Your posts from the last version could not be brought over: ${reasonOf(error)}` } });
       console.error('[ScrollCollector]', error);
       return false;
     }

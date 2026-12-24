@@ -300,7 +300,7 @@ describe('collecting', () => {
     const seen = [post('robots 1'), post('robots 2'), post('robots 3')];
     expect(await offer(app, ...seen)).toEqual(seen.map(() => POST_STATUS.RETRY));
     expect(await posts()).toEqual([]);
-    expect(app.status.current.model).toEqual({ state: 'failed', error: 'The model could not be started: no model' });
+    expect(app.status.current.model).toEqual({ state: 'failed', error: 'The model could not be started: no model.' });
     expect(load, 'for a prompt and three posts').toHaveBeenCalledOnce();
     engine.fails = false;
     expect(await offer(app, ...seen)).toEqual(seen.map(() => POST_STATUS.RETRY));

@@ -9,6 +9,9 @@ const TOGETHER = 100;
 /** In chrome.storage.session: a page says only once that it is in trouble, and Chrome may stop the worker right after. */
 const TROUBLED_KEY = 'troubledSites';
 
+/** What went wrong, as the end of a sentence: the panel says more behind it. @param {unknown} error */
+export const reasonOf = (error) => `${(error instanceof Error ? error.message : String(error)).replace(/[\s.]+$/, '')}.`;
+
 /** @param {import('./app.js').App} app */
 export function createStatus(app) {
   const { local, session } = app.environment.browser.storage;

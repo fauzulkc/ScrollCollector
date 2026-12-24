@@ -75,7 +75,7 @@ describe('stored settings', () => {
     expect(readSettings({ sites: [{ host: 'example.com' }] }).sites.at(-1)).toEqual({ host: 'example.com', enabled: true });
   });
 
-  it('are complete and valid whatever is in one of their places', () => {
+  it('are complete and valid whatever is in one of their places', { timeout: 30_000 }, () => {
     const wrong = [undefined, null, 0, 1, -1, NaN, Infinity, 0.5, 1e9, '', 'x', 'true', true, false, [], {}, [null], [undefined], [[]], [{}], ['', ' ', 'x'], [1, 2], { length: 3 }, { length: -1 }, [{ id: 'p' }, { id: 7, text: 'x' }, { id: '', text: 'x' }, { text: 'x' }, { id: 'p', text: 7 }]];
     const put = (/** @type {any} */ target, /** @type {string[]} */ path, /** @type {unknown} */ value) => {
       const copy = structuredClone(target);

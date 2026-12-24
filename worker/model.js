@@ -1,4 +1,6 @@
 /** The bundled model in the worker: loaded when the first text needs it, gone from memory when Chrome stops the worker. */
+import { reasonOf } from './status.js';
+
 /** @typedef {import('../lib/engine/engine.js').Reading} Reading */
 
 /** Milliseconds for which posts wait at most until a command of the panel is done: a test of a cloud service takes much longer. */
@@ -36,7 +38,7 @@ export function createModel(app) {
           app.environment.pause(TRIED_AGAIN_AFTER).then(() => {
             if (loading === failed) loading = undefined;
           });
-          app.status.set({ model: { state: 'failed', error: `The model could not be started: ${error instanceof Error ? error.message : error}` } });
+          app.status.set({ model: { state: 'failed', error: `The model could not be started: ${reasonOf(error)}` } });
           throw error;
         }
       );

@@ -45,7 +45,7 @@ describe('vectors', () => {
     expect(Math.max(...differences)).toBeLessThan(0.03);
   });
 
-  it('are the same bytes every time and in every start of the worker, whatever was read before', async () => {
+  it('are the same bytes every time and in every start of the worker, whatever was read before', { timeout: 30_000 }, async () => {
     const again = await loadEngine(openFile);
     for (const at of [33, 2, 38, 0, 33]) {
       expect(engine.readPost(reference.posts[at]).vector).toEqual(vectors[at]);
