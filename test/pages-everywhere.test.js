@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { abridged, EVERYWHERE } from './fixtures/pages/expected.js';
+import { abridged, EVERYWHERE, FLARUM } from './fixtures/pages/expected.js';
 
 /** Fields as sites and their editors build them. */
 const FIELDS = [
@@ -31,11 +31,16 @@ function open(address, html) {
   document.documentElement.innerHTML = html;
 }
 
-/** @param {string} name */
-function openFixture(name) {
-  const { file, address, posts } = EVERYWHERE.find((page) => page.file === `${name}.html`);
-  open(address, fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8'));
-  return posts;
+/**
+ * @param {string} name
+ * @param {(html: string) => string} [change]
+ * @param {string} [address]
+ * @returns the posts a person finds on the page if nothing is changed
+ */
+function openFixture(name, change = (html) => html, address) {
+  const page = [...EVERYWHERE, FLARUM].find(({ file }) => file === `${name}.html`);
+  open(address ?? page.address, change(fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${page.file}`, 'utf8')));
+  return page.posts;
 }
 
 /** @param {Iterable<Element>} elements @returns {Element[]} from top to bottom */
@@ -60,8 +65,10 @@ describe('the posts of a page, each with its own address and author, and nothing
 
   test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s: a half-written comment changes nothing', (name) => {
     const posts = openFixture(name);
+    // Where all posts stand in one form, none is read as long as somebody can write in it.
+    const isForm = document.querySelector('form h5') !== null;
     document.querySelectorAll('h1, h2, h3, p, li, time').forEach((part, i) => (part.closest('a') ?? part).insertAdjacentHTML('afterend', FIELDS[i % FIELDS.length]));
-    expect(shown(postsIn())).toEqual(posts);
+    expect(shown(postsIn())).toEqual(isForm ? [] : posts);
   });
 
   test.each(EVERYWHERE.map(({ file }) => file.replace('.html', '')))('%s: also when they come one after the other', async (name) => {
@@ -128,9 +135,10 @@ describe('a page that changes', () => {
   test('comments that come later do not change an article', () => {
     open('https://gates.example/stories/1', `<head>${PUBLISHED}</head><main><h1>The gate opens again</h1><div><a rel="author" href="/u/noor">Noor</a> <time>2 Nov</time>${TEXT}</div><div id="below"></div></main>`);
     const found = everywhere.find(document.documentElement);
-    expect(readAll(found)).toMatchObject([{ author: 'Noor' }]);
+    const article = readAll(found);
+    expect(article).toMatchObject([{ author: 'Noor' }]);
     expect(add('#below', replyOf({ author: 'ada', text: PARAGRAPH }) + replyOf({ author: 'ben', text: PARAGRAPH }))).toEqual([]);
-    expect(readAll(found)).toMatchObject([{ author: 'Noor' }]);
+    expect(readAll(found)).toEqual(article);
   });
 
   test('an article is read again when its page has drawn it anew', () => {
@@ -239,15 +247,6 @@ describe('the headline and the author of a story', () => {
 });
 
 describe('a post has the words of one person', () => {
-  /** A fixture with something changed in it. @param {string} name @param {(html: string) => string} change @param {string} [address] */
-  function openChanged(name, change, address) {
-    const page = EVERYWHERE.find(({ file }) => file === `${name}.html`);
-    const html = fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${page.file}`, 'utf8');
-    const changed = change(html);
-    open(address ?? page.address, changed);
-    return page.posts;
-  }
-
   test.each([
     ['the title of a group', '<span class="user-title user-title--team"><a class="user-group trigger-group-card" data-group-card="team" href="/g/team">team</a></span>'],
     ['the title of a group with an address of its own', '<span class="user-title"><a href="/about/the-people-who-help">The people who help here</a></span>'],
@@ -257,7 +256,7 @@ describe('a post has the words of one person', () => {
     ['a group', '<div class="member-title"><a href="/groups/keepers-of-the-gate">Keepers of the gate</a></div>'],
     ['a heading that leads to a group', '<h4><a href="/groups/keepers-of-the-gate">Keepers of the gate</a></h4>']
   ])('%s beside the name of an author is no headline, and not the address of a post', (_, title) => {
-    const posts = openChanged('forum-topic', (html) => html.replaceAll(/<span class="first username">.*?<\/span>/g, `$&${title}`));
+    const posts = openFixture('forum-topic', (html) => html.replaceAll(/<span class="first username">.*?<\/span>/g, `$&${title}`));
     expect(shown(postsIn())).toEqual(posts);
   });
 
@@ -273,9 +272,18 @@ describe('a post has the words of one person', () => {
       <div class="postarea"><a href="/topic/7#msg${number}" title="Reply #${number} - November 2, 2026, 10:12">#${number}</a><div class="inner">${text}</div></div></div>`;
     open('https://board.example/topic/7', `<main><h1>Gates</h1><div id="forumposts">${answer(1, 'ada-quill', PARAGRAPH)}${answer(2, 'ben-thistle', 'I have the key.')}${answer(3, 'cleo-marsh', `${PARAGRAPH} ${PARAGRAPH}`)}</div></main>`);
     expect(postsIn()).toMatchObject([
-      { author: 'ada-quill', url: 'https://board.example/topic/7#msg1', text: PARAGRAPH },
+      { author: 'ada-quill', url: 'https://board.example/topic/7', text: `Gates\n\n${PARAGRAPH}` },
       { author: 'ben-thistle', url: 'https://board.example/topic/7#msg2', text: 'I have the key.' },
       { author: 'cleo-marsh', url: 'https://board.example/topic/7#msg3', text: `${PARAGRAPH} ${PARAGRAPH}` }
+    ]);
+  });
+
+  test('the number of another post in the words of an answer is not its address', () => {
+    const answer = (/** @type {number} */ number, /** @type {string} */ name, /** @type {string} */ text) => `<div class="post"><a href="/user/${name}">${name}</a> <time>3 Nov</time> <a href="/post/${number}">#${number}</a><p>${text}</p></div>`;
+    open('https://board.example/topic/7', `<main><h1>Gates</h1><div>${answer(4, 'ada-quill', 'As <a href="/post/1">#1</a> says, the key hangs in the shed.')}${answer(5, 'ben-thistle', '<a href="/post/1">#1</a> has it.')}</div></main>`);
+    expect(postsIn()).toMatchObject([
+      { author: 'ada-quill', url: 'https://board.example/post/4', text: 'As #1 says, the key hangs in the shed.' },
+      { author: 'ben-thistle', url: 'https://board.example/post/5', text: '#1 has it.' }
     ]);
   });
 
@@ -290,14 +298,14 @@ describe('a post has the words of one person', () => {
   const OPENED = ['', '/1', '/3', '/41', '?page=3'].flatMap((place) => ['', TOPIC, `${TOPIC}?page=3`].flatMap((canonical) => Object.keys(MAIN).map((main) => ({ place, canonical, main }))));
 
   test.each(OPENED)('a discussion that is opened at "$place", with the canonical address "$canonical" and a main part $main', ({ place, canonical, main }) => {
-    const posts = openChanged('forum-topic', (html) => html
+    const posts = openFixture('forum-topic', (html) => html
       .replace('</title>', `$&${canonical && `<link rel="canonical" href="${canonical}">`}`)
       .replace(MAIN[main] || 'nothing', `${MAIN[main]} role="main"`), `${TOPIC}${place}`);
     expect(shown(postsIn())).toEqual(posts);
   });
 
   test.each(OPENED)('later answers only, opened at "$place", with the canonical address "$canonical" and a main part $main', ({ place, canonical, main }) => {
-    const posts = openChanged('forum-topic', (html) => html
+    const posts = openFixture('forum-topic', (html) => html
       .replaceAll(/yours\/7\/(\d)"/g, (_, number) => `yours/7/${Number(number) + 38}"`)
       .replace('</title>', `$&${canonical && `<link rel="canonical" href="${canonical}">`}`)
       .replace(MAIN[main] || 'nothing', `${MAIN[main]} role="main"`), `${TOPIC}${place}`);
@@ -306,9 +314,36 @@ describe('a post has the words of one person', () => {
   });
 
   test('a topic whose title leads to an address of another kind', () => {
-    const [first, second] = openChanged('forum-classic', (html) => html, 'https://board.oldradios.example/viewtopic.php?p=5002');
+    const [first, second] = openFixture('forum-classic', (html) => html, 'https://board.oldradios.example/viewtopic.php?p=5002');
     // The headline of the answer leads to the page itself. It repeats that of the topic.
     expect(shown(postsIn())).toEqual([first, { ...second, text: second.text.replace('Re: Which valve is this?\n\n', '') }]);
+  });
+
+  /** What people say below a story. @param {string} tag @param {string} name */
+  const answersIn = (tag, name) => `<div class="${name}">${['ben', 'cleo'].map((author) => `<${tag} class="answer"><a href="/u/${author}">${author}</a> <time>3 Nov</time><p>${author} has never been behind that gate, and says so to everybody.</p></${tag}>`).join('')}</div>`;
+  const storyOf = (/** @type {number} */ number) => `<h2><a href="/stories/${number}">The gate of house ${number}</a></h2>`;
+
+  test.each([
+    ['in a card', (/** @type {number} */ number, /** @type {string} */ answers) => `<article class="card"><div class="head">${storyOf(number)}<p><a href="/u/ada">ada</a> <time>2 Nov</time></p></div><p>${PARAGRAPH}</p>${answers}</article>`],
+    ['in a card without boxes', (/** @type {number} */ number, /** @type {string} */ answers) => `<article class="card">${storyOf(number)}<p><a href="/u/ada">ada</a> <time>2 Nov</time></p><p>${PARAGRAPH}</p>${answers}</article>`],
+    ['without a card', (/** @type {number} */ number, /** @type {string} */ answers) => `${storyOf(number)}<p><a href="/u/ada">ada</a> <time>2 Nov</time></p><p>${PARAGRAPH}</p>${answers}`]
+  ])('what others say below the story of a feed is not part of it: %s', (_, card) => {
+    for (const answers of [answersIn('div', 'answers'), answersIn('section', 'below')]) {
+      open('https://gates.example/', `<main><div class="feed">${card(1, answers)}${card(2, '')}${card(3, answers)}</div></main>`);
+      const read = postsIn();
+      expect(read.filter(({ author }) => author === 'ada')).toMatchObject([1, 2, 3].map((number) => ({ url: `https://gates.example/stories/${number}`, text: `The gate of house ${number}\n\n${PARAGRAPH}` })));
+      expect(read.filter(({ text, author }) => text.includes('has never been') && !text.startsWith(author))).toEqual([]);
+    }
+  });
+
+  test.each([
+    ['as an article', '<meta property="og:type" content="article">'],
+    ['as a discussion', '<script type="application/ld+json">{ "@type": "DiscussionForumPosting", "headline": "Gates", "author": { "@type": "Person", "name": "ada" } }</script>'],
+    ['as nothing at all', '']
+  ])('a discussion that writes its dates in plain words, and calls itself %s, is no article', (_, head) => {
+    const answer = (/** @type {string} */ author, /** @type {number} */ day) => `<table class="post"><tr><td class="info"><a class="bigusername" href="member.php?u=${day}">${author}</a><div>Joined: May 2019</div></td><td class="words"><div>${day} November, 10:12</div><p>${PARAGRAPH} ${author} said so.</p><p>${PARAGRAPH}</p></td></tr></table>`;
+    open('https://board.example/showthread.php?t=7', `<head><title>Gates</title>${head}</head><body><h1>Gates</h1><div id="posts">${['ada', 'ben', 'cleo', 'ada', 'dora', 'ben', 'cleo', 'ada'].map((author, i) => answer(author, i + 1)).join('')}</div></body>`);
+    expect(postsIn().filter(({ text }) => new Set(text.match(/\w+(?= said so)/g)).size > 1)).toEqual([]);
   });
 
   test.each([
@@ -316,11 +351,101 @@ describe('a post has the words of one person', () => {
     ['on another site', '<h1><a class="fancy-title" href="https://gates.example/stories/which-gate">Which gate is yours?</a></h1>'],
     ['that is no main one', '<h2 class="title"><a href="/topics/which-gate">Which gate is yours?</a></h2><h3><a href="/t/rust-on-hinges/9">Rust on hinges</a></h3>']
   ])('a title %s never brings several people into one post', (_, title) => {
-    const posts = openChanged('forum-topic', (html) => html.replace(/<h1>.*?<\/h1>/, title).replace(/<title>.*?<\/title>/, '<title>Gate Talk</title>'), `${TOPIC}/41`);
+    const posts = openFixture('forum-topic', (html) => html.replace(/<h1>.*?<\/h1>/, title).replace(/<title>.*?<\/title>/, '<title>Gate Talk</title>'), `${TOPIC}/41`);
     const read = postsIn();
     for (const { author, text } of posts.slice(1)) expect(read.filter((post) => post.text.includes(text))).toMatchObject([{ author }]);
     expect(read.filter((post) => post.text.includes('Mine is behind the bakery'))).toMatchObject([{ author: 'ben' }]);
     expect(read.filter((post) => /bakery/.test(post.text) && /Green/.test(post.text))).toEqual([]);
+  });
+});
+
+describe('a discussion, whatever it calls itself', () => {
+  const isDiscussion = ' itemscope itemtype="https://schema.org/DiscussionForumPosting"';
+
+  test('NodeBB: a topic that says nothing but that it is an article', () => {
+    const posts = openFixture('forum-nodebb', (html) => html.replace(isDiscussion, ''));
+    expect(shown(postsIn())).toEqual(posts);
+  });
+
+  test('NodeBB: a post that is repeated above its answer stays one post', () => {
+    const posts = openFixture('forum-nodebb', (html) => html.replace('id="2"></a>', `$&
+      <div component="post/parent" data-parent-pid="401" class="btn btn-ghost btn-sm"><div class="d-flex gap-2"><div class="d-flex"><a href="/user/noor-hale"><img class="avatar" title="Noor Hale" src="/avatars/noor.png" alt="Noor Hale"></a> <a class="fw-semibold" href="/user/noor-hale">Noor Hale</a></div>
+      <a href="/post/401" class="text-muted timeago hidden" title="2 Nov 2026, 10:00">2 Nov 2026, 10:00</a></div><div component="post/parent/content" class="text-muted line-clamp-1"><p>Mine are from 1920 and sound like a goose. Which oil do you use, and how often?</p></div></div>`));
+    expect(shown(postsIn())).toEqual([posts[0], posts[0], ...posts.slice(1)]);
+  });
+
+  test.each(['d-flex', 'last'])('NodeBB: the last answer in a list of topics is not from the author of the topic (a box named %s)', (box) => {
+    const topic = (/** @type {number} */ number, /** @type {string} */ author, /** @type {string} */ last, /** @type {string} */ words) => `<li component="category/topic" class="category-item">
+      <div class="d-flex"><a class="avatar-tooltip" href="/user/${author}" title="${author}"><img class="avatar" alt="${author}" src="/avatars/${author}.png"></a><div><h3 component="topic/header" class="title"><a href="/topic/${number}/gate">The gate of house ${number}</a></h3><a class="timeago" href="/topic/${number}/gate" title="2 Nov 2026, 10:00">2 Nov 2026, 10:00</a></div></div>
+      <div class="${box}"><div class="meta teaser"><div class="lastpost"><div><a class="avatar-tooltip" href="/user/${last}" title="${last}"><img class="avatar" alt="${last}" src="/avatars/${last}.png"></a> <a class="permalink timeago" href="/topic/${number}/gate/9" title="3 Nov 2026, 10:00">3 Nov 2026, 10:00</a></div><div class="post-content">${words}</div></div></div></div></li>`;
+    open('https://talk.hinges.example/category/4/workshop', `<main><ul component="category">${topic(1, 'ada', 'ben', `${PARAGRAPH} So says ben.`)}${topic(2, 'cleo', 'ada', 'Yes.')}${topic(3, 'ben', 'ben', `${PARAGRAPH} So says ben.`)}</ul></main>`);
+    const read = postsIn();
+    expect(read.filter(({ text }) => text.includes('The gate of house'))).toMatchObject([
+      { author: 'ada', url: 'https://talk.hinges.example/topic/1/gate', text: 'The gate of house 1' },
+      { author: 'cleo', url: 'https://talk.hinges.example/topic/2/gate', text: 'The gate of house 2' },
+      { author: 'ben', url: 'https://talk.hinges.example/topic/3/gate' }
+    ]);
+    expect(read.filter(({ text, author }) => text.includes('So says ben') && author !== 'ben')).toEqual([]);
+  });
+
+  /** @param {string} name @param {number} [length] */
+  const answersOf = (name, length = 3) => `<div class="${name}">${['ada', 'ben', 'cleo'].map((author) => replyOf({ author, text: Array(length).fill(PARAGRAPH).join(' '), id: `answer-${author}` })).join('')}</div>`;
+  const signed = '<p class="meta">By <a href="/u/dora">dora</a></p>';
+
+  test.each([
+    ['answers below a note', `<h1>Gates</h1><p>${PARAGRAPH}</p>${answersOf('stream')}`],
+    ['answers above a note', `<h1>Gates</h1>${answersOf('stream', 1)}<div class="note">${TEXT}${TEXT}</div>`],
+    ['answers below the rules of the forum, which stand above the title', `<div class="rules"><p><a href="/u/dora">dora</a></p>${TEXT}${TEXT}</div><h1>Gates</h1>${answersOf('stream', 1)}`]
+  ])('%s are read, although the page calls itself an article', (_, main) => {
+    open('https://board.example/t/7', `<head>${PUBLISHED}</head><main>${main}</main>`);
+    expect(postsIn()).toMatchObject(['ada', 'ben', 'cleo'].map((author) => ({ author, url: `https://board.example/t/7#answer-${author}` })));
+  });
+
+  test.each([
+    ['signed', `<h1>Gates</h1>${signed}${TEXT}${answersOf('stream')}`, PUBLISHED],
+    ['signed, and says nothing about itself', `<h1>Gates</h1><article>${signed}${TEXT}</article>${answersOf('stream')}`, ''],
+    ['long', `<h1>Gates</h1>${TEXT.repeat(9)}${answersOf('stream', 20)}`, PUBLISHED],
+    ['longer than what others say about it', `<h1>Gates</h1>${TEXT.repeat(2)}${answersOf('stream', 1)}`, PUBLISHED],
+    ['short, with a box for comments', `<h1>Gates</h1>${TEXT}${answersOf('comments')}`, PUBLISHED]
+  ])('an article stays one, when it is %s', (_, main, head) => {
+    open('https://gates.example/stories/7', `<head>${head}</head><main>${main}</main>`);
+    const read = postsIn();
+    expect(read).toHaveLength(1);
+    expect(read[0].text).toMatch(/^Gates\n\nNobody had opened the gate/);
+    expect(read[0].url).toBe('https://gates.example/stories/7');
+  });
+});
+
+describe('Flarum, where the author and the date of a post stand in a list', () => {
+  test('every answer is read, however short', () => {
+    const posts = openFixture('forum-flarum');
+    const read = postsIn();
+    expect(shown(read)).toEqual(posts);
+    expect(new Set(read.map(({ key }) => key)).size).toBe(posts.length);
+  });
+
+  test('also when the answers come later', () => {
+    const posts = openFixture('forum-flarum');
+    const stream = document.querySelector('.PostStream');
+    const items = Array.from(stream.children);
+    items.forEach((item) => item.remove());
+    expect(postsIn()).toEqual([]);
+    const found = items.flatMap((item) => {
+      stream.append(item);
+      return Array.from(everywhere.find(item));
+    });
+    expect(shown(readAll(found))).toEqual(posts);
+  });
+
+  test('a post that its author is changing is not read, and the others are', () => {
+    const posts = openFixture('forum-flarum', (html) => html.replace('<p>With nail polish.</p>', '<p>DRAFT of a better answer, which nobody else can see.</p>').replaceAll('class="CommentPost Post"', '$& aria-busy="true"'));
+    expect(shown(postsIn())).toEqual(posts.slice(0, 1));
+  });
+
+  test('an answer that somebody is writing is not read', () => {
+    const posts = openFixture('forum-flarum', (html) => html.replace(/<article class="Post ReplyPlaceholder".*?<\/article>/, `<article class="Post CommentPost editing" aria-busy="true"><div class="Post-container"><div class="Post-side"><a href="/u/me"><img class="Avatar Post-avatar" alt=""></a></div><div class="Post-main">
+      <header class="Post-header"><div class="PostUser"><h2 class="PostUser-name"><a href="/u/me"><span class="username">me</span></a></h2></div> <time datetime="2026-11-22T10:00:00+00:00">now</time></header><div class="Post-body"><p>DRAFT of an answer, which nobody else can see.</p></div></div></div></article>`));
+    expect(shown(postsIn())).toEqual(posts);
   });
 });
 
@@ -339,6 +464,36 @@ describe('the author of an article', () => {
     expect(postsIn()).toMatchObject([{ author: 'Ada Quill', authorUrl: 'https://gates.example/u/ada' }]);
   });
 
+  /** What pages write where a list of objects should be. */
+  const ADA = { '@type': 'Person', name: 'Ada Quill', url: 'https://gates.example/u/ada' };
+  const ARTICLE = { '@type': 'NewsArticle', author: ADA };
+  test.each([
+    ['null', null, ''],
+    ['a number, a word and null in a list', [7, 'NewsArticle', null, ARTICLE], 'Ada Quill'],
+    ['lists of lists', [[[null, [ARTICLE]]]], 'Ada Quill'],
+    ['a graph that is null', { '@graph': null }, ''],
+    ['nulls and lists in a graph', { '@graph': [null, 3, 'WebSite', [ARTICLE]] }, 'Ada Quill'],
+    ['a graph in a graph', { '@graph': [{ '@graph': [ARTICLE] }] }, 'Ada Quill'],
+    ['a page about an article', { '@type': 'WebPage', mainEntity: ARTICLE }, 'Ada Quill'],
+    ['a type that is null', { '@type': null, author: ADA }, ''],
+    ['a type that is a number', { '@type': 7, author: ADA }, ''],
+    ['types in a list of lists', { '@type': [null, ['NewsArticle']], author: ADA }, 'Ada Quill'],
+    ['an author that is null', { ...ARTICLE, author: null }, ''],
+    ['an author that is a number', { ...ARTICLE, author: 7 }, ''],
+    ['an author that is only a name', { ...ARTICLE, author: 'Ada Quill' }, 'Ada Quill'],
+    ['an author that is a list of lists', { ...ARTICLE, author: [null, [[null, ADA]]] }, 'Ada Quill'],
+    ['a name that is null', { ...ARTICLE, author: { ...ADA, name: null } }, ''],
+    ['a name that is a number', { ...ARTICLE, author: { ...ADA, name: 7 } }, ''],
+    ['a name that is an object', { ...ARTICLE, author: { ...ADA, name: { '@value': 'Ada' } } }, ''],
+    ['a name that is a list', { ...ARTICLE, author: { ...ADA, name: [null, 'Ada Quill'] } }, 'Ada Quill'],
+    ['a name that is an address', { ...ARTICLE, author: [{ '@type': 'Person', name: 'https://pond.example/ada' }, ADA] }, 'Ada Quill'],
+    ['an address that is a number', { ...ARTICLE, author: { ...ADA, url: 7 } }, 'Ada Quill'],
+    ['an address that is an object', { ...ARTICLE, author: { ...ADA, url: { '@id': 'https://gates.example/u/ada' } } }, 'Ada Quill']
+  ])('an article is read, although it tells search engines %s', (_, told, author) => {
+    open('https://gates.example/stories/1', `<head><script type="application/ld+json">${JSON.stringify(told)}</script></head><main><article><h1>The gate opens again</h1>${TEXT}</article></main>`);
+    expect(postsIn()).toMatchObject([{ author, text: `The gate opens again\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+  });
+
   test('the one a page gives itself, if this name is above the text and the one for search engines is nowhere', () => {
     const told = (/** @type {string} */ name) => `<head><meta name="author" content="Ada Quill"><script type="application/ld+json">${facts({ '@type': 'Person', name })}</script></head>`;
     const page = (/** @type {string} */ name, /** @type {string} */ above) => `${told(name)}<main><article><h1>The gate opens again</h1>${above}${TEXT}</article></main>`;
@@ -348,10 +503,25 @@ describe('the author of an article', () => {
     expect(postsIn()).toMatchObject([{ author: 'Ben Thistle' }]);
   });
 
-  test('not what the box of facts beside an article calls its subject', () => {
-    const facts = '<table class="infobox vcard"><caption class="infobox-title fn">Garden gate</caption><tr><th>Made of</th><td>wood, iron, patience and a great deal of paint</td></tr></table>';
+  test.each([
+    ['its name in a box of facts', '<table class="infobox vcard"><caption class="infobox-title fn">Garden gate</caption><tr><th>Made of</th><td>wood, iron, patience and a great deal of paint</td></tr></table>'],
+    ['its name in a box without a table', '<div class="facts vcard"><div class="fn org">Garden gate</div></div>'],
+    ['its name with a link', '<div class="facts vcard"><a class="fn org" href="/wiki/Garden">Garden gate</a></div>'],
+    ['its place', '<span id="coordinates">Coordinates: <span class="vcard"><a class="external fn" href="https://maps.example/?at=40N100W">40°N 100°W</a></span></span>']
+  ])('not what an article is about: %s', (_, facts) => {
     open('https://wiki.example/wiki/Gate', `<head>${PUBLISHED}</head><main><h1>Gate</h1><div>${facts}${TEXT}</div></main>`);
-    expect(postsIn()).toMatchObject([{ author: '', text: `Gate\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+    const [read, ...others] = postsIn();
+    expect(others).toEqual([]);
+    expect(read).toMatchObject({ author: '', authorUrl: '' });
+    expect(read.text).toMatch(/^Gate\n\nNobody had opened/);
+  });
+
+  test.each([
+    ['beside the text', `<article class="hentry"><h1>The gate opens again</h1><address class="vcard"><a class="fn" href="/u/ada">Ada Quill</a></address>${TEXT}</article>`],
+    ['in a box for the author', `<article><h1>The gate opens again</h1><p class="author"><a class="fn" href="/u/ada">Ada Quill</a></p>${TEXT}</article>`]
+  ])('the one with a card of their own %s', (_, article) => {
+    open('https://gates.example/stories/1', `<main>${article}</main>`);
+    expect(postsIn()).toMatchObject([{ author: 'Ada Quill', authorUrl: 'https://gates.example/u/ada' }]);
   });
 
   test('not the first words of a text that begins with "By"', () => {

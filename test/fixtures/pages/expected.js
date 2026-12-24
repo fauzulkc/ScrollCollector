@@ -146,6 +146,32 @@ export const EVERYWHERE = [
     ]
   },
   {
+    file: 'forum-nodebb.html',
+    address: 'https://talk.hinges.example/topic/31/which-oil-for-old-hinges',
+    posts: [
+      post('https://talk.hinges.example/topic/31/which-oil-for-old-hinges', 'Noor Hale', 'https://talk.hinges.example/user/noor-hale', 'Which oil for old hinges?\n\nMine are from 1920 and sound like a goose. Which oil do you use, and how often?'),
+      post('https://talk.hinges.example/post/402', 'Tomas Reed', 'https://talk.hinges.example/user/tomas-reed', 'Graphite.'),
+      post('https://talk.hinges.example/post/403', 'Ilse Brandt', 'https://talk.hinges.example/user/ilse-brandt', 'A drop of sewing machine oil every spring, and never on the paint.')
+    ]
+  },
+  {
+    file: 'forum-xenforo.html',
+    address: 'https://club.latches.example/threads/latch-that-opens-by-itself.77/',
+    posts: [
+      post('https://club.latches.example/threads/latch-that-opens-by-itself.77', 'Ada Quill', 'https://club.latches.example/members/ada-quill.12/', 'Latch that opens by itself\n\nThe latch on my garden gate opens by itself whenever the wind comes from the north.\n\nWhat would you try first?'),
+      post('https://club.latches.example/threads/latch-that-opens-by-itself.77#post-902', 'Tomas Reed', 'https://club.latches.example/members/tomas-reed.31/', 'A spring.'),
+      post('https://club.latches.example/threads/latch-that-opens-by-itself.77#post-903', 'Ilse Brandt', 'https://club.latches.example/members/ilse-brandt.8/', 'Tomas Reed said:\nA spring.\n\nI would look at the post first. Mine leaned to the north by two fingers, and no spring has ever held that.')
+    ]
+  },
+  {
+    file: 'forum-smf.html',
+    address: 'https://www.fencework.example/forum/beginners/gate-post-in-clay/25/',
+    posts: [
+      post('https://www.fencework.example/forum/beginners/gate-post-in-clay/msg5120', 'Hollis Grove', 'https://www.fencework.example/forum/profile/?u=417', 'Re: Gate post in clay\n\nBefore you pour anything, let the hole stand open for a night.\n\nIf there is water in it in the morning, concrete will only hold the water.'),
+      post('https://www.fencework.example/forum/beginners/gate-post-in-clay/msg5123', 'marsh_wren', 'https://www.fencework.example/forum/profile/?u=95', 'Re: Gate post in clay\n\nGravel.')
+    ]
+  },
+  {
     file: 'microblog.html',
     address: 'https://pond.example/profile/ada.example',
     posts: [
@@ -282,6 +308,17 @@ export const EVERYWHERE = [
   { file: 'account.html', address: 'https://millpond.example/overview', posts: [] },
   { file: 'compose.html', address: 'https://pigeonmail.example/', posts: [] }
 ];
+
+/** A discussion on Flarum. Its page gives no address of a post, so they are told apart by their words. */
+export const FLARUM = {
+  file: 'forum-flarum.html',
+  address: 'https://gardengates.example/d/52-a-key-for-every-gate',
+  posts: [
+    post('https://gardengates.example/d/52-a-key-for-every-gate', 'noor', 'https://gardengates.example/u/noor', 'We have forty gates and one box of keys, and no key says where it belongs.\n\nHow do you mark yours?'),
+    post('https://gardengates.example/d/52-a-key-for-every-gate', 'tomas', 'https://gardengates.example/u/tomas', 'With nail polish.'),
+    post('https://gardengates.example/d/52-a-key-for-every-gate', 'ilse', 'https://gardengates.example/u/ilse', 'noor A number on the key and the same number on the post of the gate. The book that says which is which hangs in the shed.')
+  ]
+};
 
 /** @param {number} item @param {string} author @param {string} text */
 const onHackerNews = (item, author, text) => post(`https://news.ycombinator.com/item?id=${item}`, author, author && `https://news.ycombinator.com/user?id=${author}`, text);
