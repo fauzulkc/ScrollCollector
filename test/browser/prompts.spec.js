@@ -4,6 +4,8 @@ import { startExtension } from './helpers/extension.js';
 import { manyPosts, seed } from './helpers/seed.js';
 
 const DESIGN = 'remote jobs for designers';
+/** A name of one word, as long as a name can be. */
+const LONG_WORD = 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60);
 const VISAS = 'news about visas and immigration rules for skilled workers, students and their families who want to move to Europe or Canada in the next two years, but not adverts of visa agencies';
 /** Posts that match a prompt, the strongest first. */
 const matches = (prompt, count) => Array.from({ length: count }, (_, i) => ({ text: `Match ${i} of “${prompt}”`, like: { prompt, cosine: 0.76 - i * 0.002 } }));
@@ -225,6 +227,28 @@ test('words such as “but not” get a hint that leads to the ignore lists, and
   await expect(newPrompt(panel)).toHaveValue('remote jobs but not in sales');
 });
 
+test('the dot of a prompt stands beside the first line of its name, also when that is one long word', async ({ open }) => {
+  const panel = await open({ prompts: [{ id: 'name', name: LONG_WORD, text: 'lungs' }, { id: 'words', text: LONG_WORD.toLowerCase() }], posts: matches('lungs', 1) });
+  /** Dots that do not stand to the left of the first line of the words beside them, at its height. @param {string} place */
+  const apart = (place) => panel.locator(`${place}:has(.prompt-dot)`).evaluateAll((all) => all.map((element) => {
+    const dot = element.querySelector('.prompt-dot').getBoundingClientRect();
+    const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const [line] = range.getClientRects();
+    const middle = (dot.top + dot.bottom) / 2;
+    return dot.width === 6 && dot.right <= line.left && line.left - dot.right < 10 && middle > line.top && middle < line.bottom ? '' : `${words.textContent}: ${JSON.stringify([dot, line])}`;
+  }));
+  for (const width of [320, 360, 420, 900]) {
+    await panel.setViewportSize({ width, height: 700 });
+    for (const [page, place, count] of [['Prompts', '.prompt-title', 2], ['Posts', '.pill', 2], ['Posts', '.chip', 1]]) {
+      await panel.getByRole('tab', { name: page }).click();
+      await expect(panel.locator(`${place}:has(.prompt-dot)`)).toHaveCount(count);
+      expect(await apart(place), `${place}, ${width} px`).toEqual(Array(count).fill(''));
+    }
+  }
+});
+
 test('with 10,000 posts the numbers are there within 150 ms after the answer of the model', async ({ open }) => {
   const panel = await open({ prompts: ['gardening', 'open source databases', 'climate policy', 'marathon training', 'jazz concerts'].map((text) => ({ id: text, text })), posts: [...manyPosts(9_950), ...matches(DESIGN, 50)] });
   const times = [];
@@ -249,7 +273,7 @@ test('the first start and the Prompts page fit and can be read from 320 to 1400 
   await checkLooks(panel, 15);
 
   await extension.change(panel, { type: 'set', name: 'hasStarted', value: true },
-    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60), text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }, { id: 'foreign', text: 'einfache Rezepte für die ganze Familie' }, { id: 'garden', text: 'Tipps für den Garten' }].map((prompt) => ({ type: 'add-prompt', prompt })),
+    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: LONG_WORD, text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }, { id: 'foreign', text: 'einfache Rezepte für die ganze Familie' }, { id: 'garden', text: 'Tipps für den Garten' }].map((prompt) => ({ type: 'add-prompt', prompt })),
     { type: 'edit-prompt', id: 'edited', enabled: false });
   await seed(panel, [...manyPosts(20), ...matches(DESIGN, 14), ...possible(DESIGN, 9)]);
   await panel.getByRole('tab', { name: 'Prompts' }).click();

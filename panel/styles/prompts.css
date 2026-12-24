@@ -32,7 +32,9 @@
 .prompts-list > li + li { border-top: 1px solid var(--line); }
 .prompt { display: grid; gap: 4px; justify-items: start; }
 .prompt-title, .prompt-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.prompt-title .prompt-dot { display: inline-block; margin-inline-end: 6px; vertical-align: 2px; }
+.prompt-title { position: relative; padding-left: 12px; }
+/* Not in the line itself: one long word would go to the next line and leave the dot alone. */
+.prompt-title .prompt-dot { position: absolute; top: calc(0.5lh - 3px); left: 0; }
 .prompt-link { padding: 2px 0; border: 0; background: none; color: var(--accent-text); font-variant-numeric: tabular-nums; text-align: start; }
 .prompt-link:hover, p > .prompt-link { text-decoration: underline; }
 .prompt-unread { color: var(--caution); }
