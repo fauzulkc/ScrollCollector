@@ -21,12 +21,12 @@ const A_MOMENT = 400;
 
 /**
  * Asks the worker for something, and says what is going on if that takes long, until the panel shows the result.
- * @param {Store} store @param {string} meanwhile @param {string} type @param {object} fields
+ * @param {Store} store @param {string} meanwhile @param {string} type @param {object} fields @param {import('../store.js').Notice['action']} [again]
  */
-async function ask(store, meanwhile, type, fields) {
+async function ask(store, meanwhile, type, fields, again) {
   let notice = /** @type {number|void} */ (undefined);
   const timer = setTimeout(() => { notice = store.notify(meanwhile, undefined, Infinity); }, A_MOMENT);
-  const answer = await store.command(type, fields);
+  const answer = await store.command(type, fields, again);
   await store.last;
   clearTimeout(timer);
   if (typeof notice === 'number') store.dismiss(notice);
@@ -34,15 +34,18 @@ async function ask(store, meanwhile, type, fields) {
 }
 
 /**
- * The offer to take something back.
+ * The offer to take something back. The message with it goes away when it is pressed, so it is made again if that fails.
  * @param {Store} store @param {number} undo   the number the worker gave it @param {string} meanwhile @param {() => void} andThen
  */
-const undoing = (store, undo, meanwhile, andThen) => ({
-  label: 'Undo',
-  run: async () => {
-    if ((await ask(store, meanwhile, MESSAGE.UNDO, { undo })).ok) andThen();
-  }
-});
+function undoing(store, undo, meanwhile, andThen) {
+  const offer = {
+    label: 'Undo',
+    run: async () => {
+      if ((await ask(store, meanwhile, MESSAGE.UNDO, { undo }, offer)).ok) andThen();
+    }
+  };
+  return offer;
+}
 
 /**
  * @param {Store} store @param {ListPage} page

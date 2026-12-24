@@ -9,12 +9,13 @@ export const isUpdateUnfinished = (status) => status?.upgrade.state === 'running
 /**
  * What keeps posts from being collected; '' = nothing.
  * @param {{ settings: import('../lib/settings/settings.js').Settings, status: Status|undefined }} facts
- * @returns {'no site'|'paused'|'update'|'model'|''}
+ * @returns {'no site'|'paused'|'update'|'disk'|'model'|''}
  */
 export function obstacleTo({ settings, status }) {
   if (!settings.everySite && !settings.sites.some(({ enabled }) => enabled)) return 'no site';
   if (settings.paused) return 'paused';
   if (isUpdateUnfinished(status)) return 'update';
+  if (status?.storeError) return 'disk';
   // Without a prompt that collects, every post is collected, and that needs no model.
   if (status?.model.state === 'failed' && collectingPrompts(settings).length) return 'model';
   return '';

@@ -2,11 +2,11 @@ import 'fake-indexeddb/auto';
 import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE, openDatabase, readAllPosts, readNote, readPreview } from '../lib/collection/database.js';
-import { postsFromV3, settingsFromV3, withoutDoubles } from '../lib/collection/import-v3.js';
+import { leftOutFromV3, postsFromV3, settingsFromV3, withoutDoubles } from '../lib/collection/import-v3.js';
 import { eraseOlderData, importOlderData } from '../lib/collection/older-data.js';
 import { MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
 import { applyChange } from '../lib/settings/changes.js';
-import { choicesIn, defaultSettings, MAXIMUM_IGNORED, MAXIMUM_PROMPT_LENGTH } from '../lib/settings/settings.js';
+import { choicesIn, defaultSettings, MAXIMUM_IGNORED, MAXIMUM_PROMPT_LENGTH, MAXIMUM_PROMPTS } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
 import { byHand, configurationV3, itemV2, itemV3, siteV3, storedV3, tagV3 } from './fixtures/stored-v3.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
@@ -140,6 +140,15 @@ describe('settings', () => {
     const { words, links } = from({ ignoredKeywords: many((i) => `word ${i}`), ignoredLinks: many((i) => `https://x.com/person${i}`) }).ignored;
     expect([words.length, words[0], words.at(-1)]).toEqual([MAXIMUM_IGNORED, 'word 2', `word ${MAXIMUM_IGNORED + 1}`]);
     expect([links.length, links[0], links.at(-1)]).toEqual([MAXIMUM_IGNORED, 'https://x.com/person2', `https://x.com/person${MAXIMUM_IGNORED + 1}`]);
+  });
+
+  it('name what there was no room for, and nothing else', () => {
+    const words = Array.from({ length: MAXIMUM_IGNORED + 2 }, (_, i) => `word ${i}`);
+    const own = Array.from({ length: MAXIMUM_PROMPTS + 1 }, (_, i) => tagV3(`Tag ${i}`, { id: `t_${i}`, isLens: true, prompt: i ? `harbours ${i}` : 'harbours '.repeat(200) }));
+    const leftOut = leftOutFromV3(configurationV3({ matchPrompt: 'boats', ...withTags(...own), ignoredKeywords: [...words, words.at(-1), ' '], ignoredLinks: ['https://www.linkedin.com/feed/', 'https://x.com/ada'] }));
+    expect([leftOut.prompts, leftOut.cut].map((some) => some.map(({ name }) => name))).toEqual([['Tag 49', 'Tag 50'], ['Tag 0']]);
+    expect(leftOut.ignored).toBe(2);
+    for (const configuration of [undefined, configurationV3()]) expect(leftOutFromV3(configuration)).toEqual({ prompts: [], cut: [], ignored: 0 });
   });
 
   it('do not ignore a whole site because of one post that had the address of the feed', () => {

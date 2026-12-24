@@ -263,16 +263,20 @@ export class Store {
    */
   async ask(type, fields = {}) {
     try {
-      return (await this.browser.runtime.sendMessage({ type, ...fields })) ?? { ok: false, error: 'The extension did not answer. Please try again.' };
+      return (await this.browser.runtime.sendMessage({ type, ...fields })) ?? { ok: false, error: 'The extension did not answer. Please try again.', mayWorkNow: true };
     } catch {
       return { ok: false, error: 'The extension was updated or restarted. Close this panel and open it again.' };
     }
   }
 
-  /** Like ask(), and tells the person when it did not work. @param {string} type @param {object} [fields] */
-  async command(type, fields) {
+  /**
+   * Like ask(), and tells the person when it did not work.
+   * @param {string} type @param {object} [fields]
+   * @param {Notice['action']} [again]   what a person can press to try it again, where nothing else is left to press
+   */
+  async command(type, fields, again) {
     const answer = await this.ask(type, fields);
-    if (!answer.ok) this.notify(answer.error);
+    if (!answer.ok) this.notify(answer.error, answer.mayWorkNow ? again : undefined);
     return answer;
   }
 

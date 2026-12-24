@@ -61,6 +61,7 @@ function nothingYet(settings, status) {
     case 'update': return status?.upgrade.state === 'running'
       ? { title: 'Your posts are on their way', text: 'They are being brought over from the last version.' }
       : { title: 'Your posts are not here yet', text: 'They could not be brought over from the last version.' };
+    case 'disk': return { title, text: 'New posts cannot be stored at the moment.' };
     case 'model': return { title, text: 'Your prompts need the model on this computer, and it could not be started.' };
   }
   const sites = settings.sites.filter(({ enabled }) => enabled).map(({ host }) => siteName(host));

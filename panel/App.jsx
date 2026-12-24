@@ -155,9 +155,10 @@ function Attention({ store, show }) {
     store.change({ type: 'set', name: 'paused', value: false });
   };
   // First, because the collection cannot be opened either when there is no space for it.
-  if (status?.upgrade.state === 'failed') return <p class="attention is-serious" role="alert">{status.upgrade.error} Nothing was deleted; it is tried again when the browser starts.</p>;
+  if (status?.upgrade.state === 'failed') return <p class="attention is-serious" role="alert">{status.upgrade.error} Nothing was deleted, and it is tried again by itself.</p>;
   if (store.state === 'failed') return <p class="attention is-serious" role="alert">Your collection could not be opened. Close this panel and open it again. If that does not help, see whether this computer has free space left, and restart the browser.</p>;
   if (status?.upgrade.state === 'running') return <p class="attention opening" role="status">Bringing your posts over from the last version…</p>;
+  if (status?.storeError) return <p class="attention is-serious" role="alert">{status.storeError} Nothing was deleted, and it is tried again by itself.</p>;
   if (status?.model.state === 'failed') return <p class="attention is-serious" role="alert">{status.model.error} New posts are not compared with your prompts until it works.</p>;
   if (obstacleTo(store) === 'no site') return <p class="attention" role="status">No site is switched on, so nothing is collected. <Button onClick={() => show('settings')}>Choose sites</Button></p>;
   if (settings.paused) return <p class="attention" role="status">Paused: nothing is read or collected. <Button onClick={goOn}>Continue</Button></p>;

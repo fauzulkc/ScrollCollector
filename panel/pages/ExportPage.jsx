@@ -124,6 +124,7 @@ function RestorePosts({ store }) {
   /** While it works; the total is 0 until the file has been read. */
   const [progress, setProgress] = useState(/** @type {{ done: number, total: number }|undefined} */ (undefined));
   const [message, setMessage] = useState('');
+  const [isOldFile, setIsOldFile] = useState(false);
   const [offered, setOffered] = useState(/** @type {Prompt[]} */ ([]));
   const collected = store.posts.filter((post) => post.collected).length;
   const isKnown = (/** @type {Prompt} */ { text }) => store.settings.prompts.some((prompt) => foldText(prompt.text) === foldText(text));
@@ -131,11 +132,13 @@ function RestorePosts({ store }) {
   /** @param {File} file */
   const restore = async (file) => {
     setMessage('');
+    setIsOldFile(false);
     setOffered([]);
     setProgress({ done: 0, total: 0 });
     try {
-      const { posts, prompts, broken } = readBackup(await file.text());
+      const { posts, prompts, broken, isOld } = readBackup(await file.text());
       const added = await restorePosts(store, posts, setProgress);
+      setIsOldFile(isOld);
       setMessage(`Added ${counted(added, 'post')}, ${count(posts.length - added)} ${posts.length - added === 1 ? 'was' : 'were'} already there.${broken ? ` ${counted(broken, 'entry', 'entries')} in the file could not be read.` : ''}`);
       setOffered(prompts.filter((prompt) => !isKnown(prompt)));
     } catch (error) {
@@ -161,6 +164,7 @@ function RestorePosts({ store }) {
         ? <p class="export-progress"><progress aria-label="Restoring posts" max={progress.total} value={progress.done} /> {count(progress.done)} of {counted(progress.total, 'post')}. Keep the panel open.</p>
         : <p>Reading the file…</p>)}
       <p class="export-message" role="status">{message}</p>
+      {isOldFile && <p>The file is from version 0.11. It has the posts that were listed when it was saved, not those a prompt or an ignore list was hiding. Your ignore lists, added sites and other prompts are not in it either.</p>}
       {message && collected > MAXIMUM_COLLECTED && <p>You now have {counted(collected, 'post')}, and there is room for {count(MAXIMUM_COLLECTED)}. The others will be deleted within a day. {whatGoesFirst(collected)} To have a copy of all, save the whole collection as JSON now.</p>}
       {offered.length > 0 && (
         <>

@@ -407,7 +407,7 @@ describe('when something does not work', () => {
   ])('the person reads what to do when the extension %s', async (_, sendMessage, text) => {
     const { browser } = createFakeBrowser();
     const store = new Store({ browser: { ...browser, runtime: { ...browser.runtime, sendMessage } } });
-    expect(await store.command(MESSAGE.REMOVE_POSTS, { rows: [1] })).toEqual({ ok: false, error: text });
+    expect(await store.command(MESSAGE.REMOVE_POSTS, { rows: [1] })).toMatchObject({ ok: false, error: text });
     expect(store.notices).toMatchObject([{ text }]);
   });
 

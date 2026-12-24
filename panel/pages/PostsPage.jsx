@@ -11,6 +11,7 @@ import { factsOf } from '../posts/facts.js';
 import { Filters } from '../posts/Filters.jsx';
 import { itemsOf } from '../posts/items.js';
 import { List } from '../posts/List.jsx';
+import { whyNobodyIsAsked } from '../settings/opinion-words.js';
 import { Button, Dialog, Guard, Icon } from '../ui.jsx';
 import { matchesOf } from '../view.js';
 
@@ -64,7 +65,7 @@ export function PostsPage({ store, isShown, show }) {
         </Guard>
       );
       case 'day': return <h2 class="day">{dayOf(item.at, now)}</h2>;
-      case 'group': return <GroupButton item={item} isOpen={opened.has(item.key)} onToggle={() => toggle(item.key)} />;
+      case 'group': return <GroupButton item={item} isOpen={opened.has(item.key)} whyNobodyIsAsked={whyNobodyIsAsked(store.status, store.settings)} onToggle={() => toggle(item.key)} />;
       case 'remove': return <Button icon="trash" onClick={() => setToRemove(item)}>{removeTitle(item)}</Button>;
       default: return <Empty store={store} show={show} />;
     }
@@ -109,15 +110,15 @@ function useNow(isShown) {
   return now;
 }
 
-/** Opens and closes one of the lists under the main one. @param {{ item: import('../posts/items.js').GroupItem, isOpen: boolean, onToggle: () => void }} props */
-const GroupButton = ({ item: { group, size, passing }, isOpen, onToggle }) => (
+/** Opens and closes one of the lists under the main one. @param {{ item: import('../posts/items.js').GroupItem, isOpen: boolean, whyNobodyIsAsked: string, onToggle: () => void }} props */
+const GroupButton = ({ item: { group, size, passing }, isOpen, whyNobodyIsAsked, onToggle }) => (
   <div class="group">
     <button type="button" aria-expanded={isOpen} onClick={onToggle}>
       <Icon name={isOpen ? 'up' : 'down'} size={14} />
       <span>{group === 'possible' ? `Possible matches (${count(size)})` : `${count(size)} collected earlier no longer ${size === 1 ? 'matches' : 'match'} your prompts`}</span>
       <span class="group-action">{isOpen ? 'Hide' : 'Show'}</span>
     </button>
-    {group === 'possible' && <p>The model is not sure about {size === 1 ? 'this one' : 'these'}. {whatPasses(size, passing)}</p>}
+    {group === 'possible' && <p>The model is not sure about {size === 1 ? 'this one' : 'these'}. {whatPasses(size, passing)} {whyNobodyIsAsked}</p>}
   </div>
 );
 

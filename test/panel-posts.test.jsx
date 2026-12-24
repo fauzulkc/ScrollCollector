@@ -194,6 +194,7 @@ describe('what the page says', () => {
     expect(await why([], [robots], { paused: true })).toBe('Nothing collected yet | Nothing is read while it is paused.');
     expect(await why([], [robots], { status: { model: { state: 'failed' } } })).toBe('Nothing collected yet | Your prompts need the model on this computer, and it could not be started.');
     expect(await why([], [], { status: { model: { state: 'failed' } } })).toMatch(/Every post you see appears here/);
+    expect(await why([], [], { status: { storeError: 'The last posts could not be stored.' } })).toBe('Nothing collected yet | New posts cannot be stored at the moment.');
 
     const posts = [{ text: 'gardens' }, { text: 'nearly robots', collected: false }];
     expect(await why(posts, [robots])).toBe('No sure match yet | There are possible matches below.');
@@ -326,6 +327,29 @@ describe('the page', () => {
     expect(listed()).toEqual(['gardens']);
     await click('Undo');
     await until(() => expect(listed().sort()).toEqual(['gardens', 'robots']));
+  });
+
+  it('offers Undo again when it did not work, and not when it is too late', async ({ onTestFinished }) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const { app, store, offer } = await open();
+    await offer({ text: 'robots' });
+    await click('Remove', card('robots'));
+    await until(() => expect(messages()).toEqual(['Removed the post.']));
+    vi.spyOn(app.collection, 'restore').mockRejectedValueOnce(new Error('disk full'));
+    await click('Undo');
+    await until(() => expect(messages()).toEqual(['Something went wrong. Please try again.']));
+    expect(listed()).toEqual([]);
+    await click('Undo');
+    await until(() => expect(listed()).toEqual(['robots']));
+    expect([messages(), logged.mock.calls.length]).toEqual([[], 1]);
+
+    await click('Remove', card('robots'));
+    await until(() => expect(messages()).toEqual(['Removed the post.']));
+    vi.spyOn(store, 'ask').mockResolvedValueOnce({ ok: false, error: 'It is too late to undo this.' });
+    await click('Undo');
+    await until(() => expect(messages()).toEqual(['It is too late to undo this.']));
+    expect(button('Undo')).toBe(undefined);
   });
 
   it('removes with Delete only, one post however long it is held, and says nothing when another window was faster', async () => {
@@ -629,6 +653,20 @@ describe('the page', () => {
     expect(button('Possible matches (1)').parentElement.textContent).toContain(`It is kept for ${UNCOLLECTED_DAYS} days at most. To hold on to it, mark it as a favourite or keep it.`);
     await click('1 possible match');
     expect(listed()).toEqual(['robots', 'nearly robots']);
+  });
+
+  it('says over the possible matches why nobody is asked about them any more', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'nearly robots' });
+    const said = () => button('Possible matches').parentElement.textContent;
+    await until(() => expect(said()).toMatch(/keep it\. $/));
+    await act(() => {
+      store.settings = { ...store.settings, secondOpinion: { ...store.settings.secondOpinion, cloud: 'openai' } };
+      store.status = { ...store.status, cloud: { state: 'no-key', provider: 'openai', error: '', usedToday: 0 } };
+      store.changed();
+    });
+    expect(said()).toMatch(/keep it\. Second opinions have stopped: there is no key for OpenAI\.$/);
   });
 
   it('names the order on its button', async () => {

@@ -231,7 +231,7 @@ describe('a file to restore from', () => {
 
   it('of version 0.11 gives the posts with their authors, marks and chosen topics', () => {
     const item = (facts) => ({ id: 'a1', postKey: 'x:12', timestamp: AT, sourcePlatform: 'x.com', sourceUrl: 'https://x.com/anna/status/12', authorName: 'Anna Smith', authorUrl: 'https://x.com/anna', canonicalAuthorName: 'Joanna Smith', textSnippet: 'Tweet by: Anna Smith\n\nRain again,\nand no bus.', assignedTag: TOPICS[4].name, tags: [], isFavorite: false, isAd: false, matchInfo: { engine: 'lexical' }, ...facts });
-    const { posts, prompts, broken } = readBackup(JSON.stringify({
+    const { posts, prompts, broken, isOld } = readBackup(JSON.stringify({
       schema: 'scrollcollector.export/v2', exportedAt: new Date(AT).toISOString(), version: '0.11.0', prompt: 'weather in the city', promptFilterEnabled: false,
       items: [item(), item({ id: 'a2', postKey: 'x:11', timestamp: AT - DAY, sourceUrl: 'https://x.com/anna/status/11', textSnippet: 'Tweet by: Anna Smith\n\nSnow.', isFavorite: true, matchInfo: { engine: 'lexical', manual: true } }), item({ id: 'a3', textSnippet: '' })]
     }));
@@ -240,6 +240,6 @@ describe('a file to restore from', () => {
       expect.objectContaining({ key: 'x:12', site: 'x.com', url: 'https://x.com/anna/status/12', author: 'Anna Smith', authorUrl: 'https://x.com/anna', text: 'Rain again,\nand no bus.', favourite: false, kept: false, topic: null, at: AT })
     ]);
     expect(prompts).toEqual([expect.objectContaining({ text: 'weather in the city', enabled: false, collects: true })]);
-    expect(broken).toBe(1);
+    expect([broken, isOld]).toEqual([1, true]);
   });
 });

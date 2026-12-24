@@ -33,7 +33,7 @@ export function createRouter(app, handlers) {
       (error) => {
         const expected = error instanceof Refusal || error instanceof RefusedChange;
         if (!expected) console.error('[ScrollCollector]', type, error);
-        respond({ ok: false, error: expected ? error.message : 'Something went wrong. Please try again.' });
+        respond(expected ? { ok: false, error: error.message } : { ok: false, error: 'Something went wrong. Please try again.', mayWorkNow: true });
       }
     );
     return true; // the answer comes later

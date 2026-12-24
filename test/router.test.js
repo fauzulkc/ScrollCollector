@@ -65,7 +65,7 @@ describe('answers', () => {
 
   it('do not show a person what only a programmer understands', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await send(failingWith(new TypeError('x is undefined')), { type: MESSAGE.GET_STATUS })).toEqual({ ok: false, error: 'Something went wrong. Please try again.' });
+    expect(await send(failingWith(new TypeError('x is undefined')), { type: MESSAGE.GET_STATUS })).toEqual({ ok: false, error: 'Something went wrong. Please try again.', mayWorkNow: true });
     expect(report).toHaveBeenCalledOnce();
   });
 

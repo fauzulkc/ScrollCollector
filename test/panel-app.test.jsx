@@ -183,7 +183,7 @@ it('names an update that is under way or has failed, and asks nobody to begin me
   const { store, report } = await open({});
   await report({ upgrade: { state: 'running', error: '' } });
   expect([tabs(), document.querySelector('.attention').textContent]).toEqual([4, 'Bringing your posts over from the last version…']);
-  const failure = 'There is no free space left. Nothing was deleted; it is tried again when the browser starts.';
+  const failure = 'There is no free space left. Nothing was deleted, and it is tried again by itself.';
   await report({ upgrade: { state: 'failed', error: 'There is no free space left.' } });
   expect([tabs(), alert()]).toEqual([4, failure]);
   await act(() => store.change({ type: 'set', name: 'hasStarted', value: true }));
@@ -270,6 +270,11 @@ it('says in the header whether anything is collected, and what is in the way', a
   await act(() => store.change({ type: 'edit-prompt', id: 'p', collects: true }));
   await report({ model: { state: 'ready', error: '' } });
   expect(state()).toBe('Collecting');
+
+  await report({ storeError: 'The last posts could not be stored.' });
+  expect([state(), collectingLine(), alert()]).toEqual(['Not collecting', undefined, 'The last posts could not be stored. Nothing was deleted, and it is tried again by itself.']);
+  await report({ storeError: '' });
+  expect([state(), attention()]).toEqual(['Collecting', undefined]);
 
   for (const { host } of store.settings.sites) await act(() => store.change({ type: 'set-site', host, enabled: false }));
   expect([state(), collectingLine(), attention()]).toEqual(['Not collecting', undefined, 'No site is switched on, so nothing is collected. Choose sites']);

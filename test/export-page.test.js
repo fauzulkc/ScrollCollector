@@ -225,6 +225,22 @@ describe('restoring posts', () => {
     expect(store.settings.prompts).toHaveLength(3);
   });
 
+  it('of version 0.11 says what is not in it, until another file is chosen', async () => {
+    const { store, collect, save, restore, words } = await open();
+    await collect({ 'x:1': 'robots' });
+    const ours = await save('Save 1 post as JSON');
+    const theirs = JSON.stringify({ schema: 'scrollcollector.export/v2', prompt: '', items: [{ id: 'a', postKey: 'x:2', timestamp: 5, sourcePlatform: 'x.com', sourceUrl: 'https://x.com/ada/status/2', authorName: 'Ada Kim', textSnippet: 'gardens', tags: [] }] });
+    const lacks = 'It has the posts that were listed when it was saved, not those a prompt or an ignore list was hiding.';
+    expect(await restore(theirs)).toMatch(/^Added 1 post,/);
+    for (const [other, message] of [['no file of ours', /^This file is damaged/], [ours, /^Added 0 posts,/]]) {
+      expect(words()).toContain(lacks);
+      expect(await restore(other)).toMatch(message);
+      expect(words()).not.toContain(lacks);
+      if (other !== ours) await restore(theirs);
+    }
+    expect(store.posts).toHaveLength(2);
+  });
+
   it('of a large file goes in parts; when one fails it says how far it came, and the same file adds the rest', async () => {
     const { store, collect, save, restore, words } = await open();
     await collect({ 'x:1': 'robots' });
