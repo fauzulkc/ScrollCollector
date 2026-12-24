@@ -10,7 +10,7 @@ date, never written over.
 | **ENG-1** · lenses data model | DEC-6 | **shipped in 0.11.0** (tag `v0.11.0`, origin/main `dad4faa`): merged leg 842/842 unit, 42/42 e2e (🧭 CEO's run) |
 | **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | trial built: `0ea9017` + `b13a446` on `feat/image-previews`, synced to `D:\code\ScrollCollector-previews-dev`; M1/M2 await the owner's feed |
 | **ENG-3** · meet the System 1 tag gates honestly | DEC-9 | parked 2026-10-11: probe + pre-registered genre cues failed; gates stay red (see Record) |
-| **ENG-4** · the best on-device model for matching prompts | DEC-3, DEC-6 | pre-registered 2026-12-24; choosing on `eval/sets/dev`, exam frozen |
+| **ENG-4** · the best on-device model for matching prompts | DEC-3, DEC-6 | model chosen on `eval/sets/dev` 2026-12-24 (LEAF-mt); rule amended while the exam was sealed; exam result below |
 
 ---
 
@@ -447,3 +447,50 @@ reopens the *model and matcher* question ENG-3 closed for one model family; DEC-
   pooled recall at the deployed threshold rises by at least **0.10** **and** pooled precision there is at least **0.85**
   and falls by no more than 0.05. Otherwise 0.11.0's model stays and the result is recorded as it is.
 - **The threshold and calibration are fitted on `dev` only** and frozen (committed) before the exam is opened.
+
+### CHOICE ON `dev` (2026-12-24)
+Pooled judging: 1,645 unlabelled pairs (top 15 per prompt of nine systems and of the released recipe), two blind readers,
+agreement 98 %, kappa 0.80; 35 more `yes`, 62 `borderline` (`eval/sets/dev/judged.jsonl`).
+
+| model | mean average precision | note |
+|---|---|---|
+| **MongoDB/mdbr-leaf-mt** (384 of 1024 dimensions, int8, own engine) | **0.526** | Apache-2.0, 24.1 MB |
+| the same, full precision, 1024 dimensions | 0.531 | |
+| GIST-small | 0.507 | 33 M parameters |
+| mdbr-leaf-ir · gte-small · bge-small | 0.491 · 0.468 · 0.463 | bge-small was the optional second model of 0.11.0 |
+| arctic-s · bekko-a8m · MiniLM-L6 · multilingual-e5-small | 0.448 · 0.435 · 0.433 · 0.432 | MiniLM is the model of 0.11.0 |
+| granite-s · mxbai-xs · granite-97m-multi · e5-small · arctic-xs · granite-30m | 0.425 – 0.386 | |
+| potion-32m · blink-8m · potion-8m (no transformer) | 0.297 – 0.258 | |
+
+- LEAF-mt leads the next model by 0.02, more than the 0.01 that counts as a tie, and is the smaller file of the two.
+- **Scoring is the plain similarity.** The released recipe (z-score against 64 background sentences) gives the same
+  model a pooled average precision of 0.33 instead of 0.49; offsets per prompt or per post, centering and word overlap
+  add nothing (0.40 – 0.49, cross-validated).
+- **No second-stage reader model ships.** Those that would fit the package lower the ranking of the 40 strongest posts
+  (English prompts 0.502; with MiniLM-msmarco 0.479, ettin-17m 0.450, ettin-32m 0.461); the first one that raises it has
+  150 M parameters (gte-reranker-modernbert, 0.557).
+- **Lines** (`eval/matching/fit-lines.mjs`): strength 50 = half of the posts above it are wanted, 25 = "possible".
+- **Topics** (`eval/matching/fit-topics.mjs`): a linear layer on the stored vector; cross-validated, 79 % of the posts
+  get a topic and a reader accepts 85 % of them. 0.11.0 on the same posts: 51 % and 44 %.
+
+| on `dev`, all pairs together | precision | recall |
+|---|---|---|
+| 0.11.0, balanced (its default) | 0.236 | 0.357 |
+| now, balanced: match | 0.491 | 0.438 |
+| now, balanced: match or possible | 0.178 | 0.741 |
+
+### AMENDED 2026-12-24 14:11 +0600, while the exam was sealed (nothing had been scored on it)
+The adoption rule asked for a precision of 0.85 at the deployed threshold. On `dev` no candidate reaches that at any
+useful recall (at most 0.5 % of the wanted posts), and neither does 0.11.0 (its strictest line: 0.25), so the rule would
+have kept the old model whatever the exam said. It is replaced, by the 🧭 CEO seat's session, by:
+
+- **Frozen for the exam:** this commit — model file `lib/engine/model.js`, `lib/engine/*`, `lib/matching/*`.
+- **Judging:** the unlabelled posts among the top 15 of either system are judged by two blind readers; both `yes` = yes,
+  neither = no, anything else is excluded.
+- **Adopt the model iff** on the exam (a) mean average precision over all prompts rises by at least **0.03**, and (b) at
+  the recall of 0.11.0's default line, precision is higher by at least **0.10**, and (c) at its own default match line
+  precision is no lower than 0.11.0's at its default line, and recall at most 0.05 lower.
+- **Adopt the topic layer iff** a reader accepts at least **0.10** more of its labels than of 0.11.0's, with at least as
+  many posts labelled.
+- Reported whatever the result: every number `eval/matching/compare.mjs` prints. One run; no change of model, line or
+  layer afterwards.

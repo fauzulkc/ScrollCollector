@@ -9,6 +9,9 @@ ScrollCollector.zip
 *.exe
 *.lnk
 eval/.cache/
+# the model file is built from pinned downloads by scripts/pack-model.mjs
+.cache/
+models/
 eval/golden/*.private.*
 test-results/
 playwright-report/
