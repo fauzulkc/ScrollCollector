@@ -1,1 +1,53 @@
-/* prompts page */
+/* The Prompts page. No column is wider than a form should be (docs/DESIGN.md D-7). */
+
+.prompts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; max-width: 560px; padding: 12px 12px 72px; }
+.prompts section { display: grid; gap: 8px; align-content: start; }
+.prompts h2, .strictness legend { font-size: 14px; }
+@media (min-width: 740px) {
+  /* The list stands beside the form. */
+  .prompts { grid-template: auto auto 1fr / repeat(2, minmax(0, 1fr)); column-gap: 48px; max-width: 1120px; }
+  .prompts > section { grid-area: 1 / 2 / 4; }
+}
+
+.prompt-editor { display: grid; gap: 10px; }
+.prompts > .prompt-editor { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.prompt-editor label { display: grid; gap: 4px; }
+.prompt-field textarea.field { display: block; min-height: 0; max-height: 40vh; }
+@supports (field-sizing: content) {
+  .prompt-field textarea.field { field-sizing: content; resize: none; }
+}
+.prompt-question { font-weight: 650; }
+.prompt-refusal { color: var(--danger); }
+.prompt-refusal:not(:empty) { margin-top: 4px; }
+.prompt-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.prompt-preview, .prompt-preview > [role='status'] { display: grid; gap: 6px; }
+.prompt-preview :empty { display: none; }
+.prompt-found { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.prompt-examples { display: grid; gap: 2px; }
+.prompt-examples li { overflow: hidden; padding-left: 10px; border-left: 2px solid var(--accent); color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+
+.prompts-list { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.prompts-list > li { padding: 10px 12px; }
+.prompts-list > li + li { border-top: 1px solid var(--line); }
+.prompt { display: grid; gap: 4px; justify-items: start; }
+.prompt-title, .prompt-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.prompt-link { padding: 2px 0; border: 0; background: none; color: var(--accent-text); font-variant-numeric: tabular-nums; text-align: start; }
+.prompt-link:hover { text-decoration: underline; }
+.prompt-unread { color: var(--caution); }
+.prompt-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; }
+.prompt-switch { display: inline-flex; align-items: center; gap: 6px; }
+.prompt-buttons { display: inline-flex; margin-left: auto; }
+.prompt-buttons [aria-disabled='true'] { opacity: 0.35; cursor: default; }
+
+.strictness { display: grid; gap: 8px; align-content: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.strictness legend { margin-bottom: 4px; padding: 0; font-weight: 650; }
+.strictness-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(84px, 100%), 1fr)); gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-sunken); }
+.strictness-choices label { display: grid; justify-items: center; padding: 6px 4px; border-radius: 8px; text-align: center; cursor: pointer; }
+.strictness-choices label:hover { background: var(--surface-hover); }
+.strictness-choices label:has(:checked) { outline: 1.5px solid var(--accent-text); outline-offset: -1.5px; background: var(--surface); font-weight: 600; }
+.strictness-choices label:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.strictness-count { min-height: 1lh; color: var(--text-secondary); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* White on the dark theme's own accent has 4.47:1. */
+:root[data-theme='dark'] :is(.prompts, .welcome) { --accent: #6063f0; }

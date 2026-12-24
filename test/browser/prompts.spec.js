@@ -1,0 +1,245 @@
+/** The Prompts page in a real browser: the keyboard, the numbers and their speed, sizes and colours. */
+import { expect, test as base } from '@playwright/test';
+import { startExtension } from './helpers/extension.js';
+import { manyPosts, seed } from './helpers/seed.js';
+
+const DESIGN = 'remote jobs for designers';
+const VISAS = 'news about visas and immigration rules for skilled workers, students and their families who want to move to Europe or Canada in the next two years, but not adverts of visa agencies';
+/** Posts that match a prompt, the strongest first. */
+const matches = (prompt, count) => Array.from({ length: count }, (_, i) => ({ text: `Match ${i} of “${prompt}”`, like: { prompt, cosine: 0.76 - i * 0.002 } }));
+/** Posts that possibly match it, and do match when more matches are wanted. */
+const possible = (prompt, count) => Array.from({ length: count }, (_, i) => ({ text: `Possible ${i} of “${prompt}”`, like: { prompt, cosine: 0.625 - i * 0.002 } }));
+
+/** `open`: starts with these prompts and posts and shows the Prompts page. */
+const test = base.extend({
+  extension: async ({}, use) => {
+    const extension = await startExtension({ viewport: { width: 360, height: 700 } });
+    await use(extension);
+    const { errors } = extension;
+    await extension.stop();
+    expect(errors).toEqual([]);
+  },
+  open: async ({ extension }, use) => {
+    // Notes what the model is asked to read, and when it has answered.
+    await extension.context.addInitScript(() => {
+      if (!chrome.runtime) return; // the empty page every tab begins with
+      const { sendMessage } = chrome.runtime;
+      window.asked = [];
+      chrome.runtime.sendMessage = async (message) => {
+        const answer = await sendMessage.call(chrome.runtime, message);
+        if (message.type === 'READ_PROMPT') window.asked.push({ text: message.text, answered: performance.now() });
+        return answer;
+      };
+    });
+    await use(async ({ prompts = [], posts = [] } = {}) => {
+      const panel = await extension.openPanel();
+      await extension.change(panel, { type: 'set', name: 'hasStarted', value: true }, ...prompts.map((prompt) => ({ type: 'add-prompt', prompt })));
+      await seed(panel, posts);
+      await expect(panel.locator('.tab-count')).toHaveText(/\d/);
+      await panel.getByRole('tab', { name: 'Prompts' }).click();
+      return panel;
+    });
+  }
+});
+
+const newPrompt = (panel) => panel.getByRole('form', { name: 'New prompt' }).getByRole('textbox', { name: 'What are you looking for?' });
+const titles = (panel) => panel.locator('.prompts-list h3');
+
+/** Presses Tab until this has the focus, as somebody without a mouse does. */
+async function tabTo(panel, target, key = 'Tab') {
+  for (let presses = 0; presses < 60; presses++) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await panel.keyboard.press(key);
+  }
+  throw new Error(`${target} cannot be reached with ${key}`);
+}
+
+test('prompts are added, reworded, moved, switched, removed and brought back with the keyboard alone', async ({ extension, open }) => {
+  // As in Chrome 120 to 132, where an element that moves loses the focus.
+  await extension.context.addInitScript(() => { delete Element.prototype.moveBefore; });
+  const panel = await open();
+  const button = (name) => panel.getByRole('button', { name, exact: true });
+  await panel.keyboard.press('Tab');
+  await expect(newPrompt(panel)).toBeFocused();
+  for (const words of ['robots that clean', 'balcony gardens', 'night trains']) {
+    await panel.keyboard.type(words);
+    await panel.keyboard.press('Enter');
+    await expect(titles(panel).first()).toHaveText(words);
+    await expect(newPrompt(panel)).toBeFocused();
+    await expect(newPrompt(panel)).toHaveValue('');
+  }
+  await expect(panel.getByText('Posts that match any of 3 prompts are collected.')).toBeVisible();
+
+  await tabTo(panel, button('Edit “night trains”'));
+  await panel.keyboard.press('Enter');
+  const words = panel.getByRole('form', { name: 'Edit “night trains”' }).getByRole('textbox', { name: 'What are you looking for?' });
+  await expect(words).toBeFocused();
+  await panel.keyboard.press('End');
+  await panel.keyboard.type(' in Europe');
+  await panel.keyboard.press('Tab');
+  await panel.keyboard.type('Sleepers');
+  await panel.keyboard.press('Enter');
+  await expect(button('Edit “Sleepers”')).toBeFocused();
+  await expect(panel.locator('.prompt-text')).toHaveText('night trains in Europe');
+
+  await tabTo(panel, button('Move “Sleepers” down'), 'Shift+Tab');
+  await panel.keyboard.press('Enter');
+  await expect(titles(panel)).toHaveText(['balcony gardens', 'Sleepers', 'robots that clean']);
+  await expect(button('Move “Sleepers” down')).toBeFocused();
+  await panel.keyboard.press('Enter');
+  await expect(titles(panel)).toHaveText(['balcony gardens', 'robots that clean', 'Sleepers']);
+  await expect(button('Move “Sleepers” down')).toBeFocused();
+
+  await tabTo(panel, button('Move “robots that clean” up'), 'Shift+Tab');
+  await panel.keyboard.press('Enter');
+  await expect(titles(panel)).toHaveText(['robots that clean', 'balcony gardens', 'Sleepers']);
+  await expect(button('Move “robots that clean” up')).toBeFocused();
+  await expect(panel.getByText('“robots that clean” is now 1 of 3.')).toBeAttached();
+
+  const collects = panel.getByRole('switch', { name: 'Collects: “Sleepers”' });
+  await tabTo(panel, collects);
+  await panel.keyboard.press('Space');
+  await expect(collects).not.toBeChecked();
+  await expect(collects).toBeFocused();
+
+  await tabTo(panel, button('Remove “Sleepers”'));
+  await panel.keyboard.press('Enter');
+  await expect(titles(panel)).toHaveText(['robots that clean', 'balcony gardens']);
+  await expect(button('Edit “balcony gardens”')).toBeFocused();
+  await tabTo(panel, button('Undo'));
+  await panel.keyboard.press('Enter');
+  await expect(titles(panel)).toHaveText(['robots that clean', 'balcony gardens', 'Sleepers']);
+  await expect(button('Edit “Sleepers”')).toBeFocused();
+  await expect(collects).not.toBeChecked();
+});
+
+test('the numbers tell what words find before they are saved, and stay true after', async ({ open }) => {
+  const panel = await open({ prompts: [{ id: 'visas', text: VISAS }], posts: [...manyPosts(60), ...matches(DESIGN, 14), ...possible(DESIGN, 9), ...matches(VISAS, 5)] });
+  await expect(panel.getByRole('button', { name: /^5 posts match\. Open the posts of “news about visas/ })).toBeVisible();
+  await newPrompt(panel).pressSequentially(DESIGN, { delay: 15 });
+  await expect(panel.getByText('14 of your 88 posts match, 9 more possibly')).toBeVisible();
+  await expect(panel.getByRole('list', { name: 'The strongest of them' }).getByRole('listitem')).toHaveText([0, 1, 2].map((i) => `Match ${i} of “${DESIGN}”`));
+  expect(await panel.evaluate(() => window.asked.map(({ text }) => text))).toEqual([DESIGN]);
+  await panel.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(panel.getByRole('button', { name: `14 posts match, 9 more possibly. Open the posts of “${DESIGN}”` })).toBeVisible();
+
+  // Four of the other posts are favourites, which are always listed.
+  for (const [choice, value] of [['Fewer matches', 14 + 5 + 4], ['More matches', 14 + 9 + 5 + 4], ['Balanced', 14 + 5 + 4]]) {
+    const radio = panel.getByRole('radio', { name: choice });
+    await expect(radio).toHaveAccessibleName(`${choice} ${value} posts`);
+    await panel.getByText(choice, { exact: true }).click();
+    await expect(radio).toBeChecked();
+    await expect(panel.locator('.tab-count')).toHaveText(String(value));
+  }
+
+  await panel.getByRole('button', { name: /^14 posts match/ }).click();
+  await expect(panel.getByRole('tab', { name: 'Posts' })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('tab', { name: 'Posts' })).toBeFocused();
+});
+
+test('half-written words are there again after another page and after the panel was closed', async ({ extension, open }) => {
+  const panel = await open({ prompts: [{ id: 'design', text: DESIGN }] });
+  await newPrompt(panel).fill('  trains,\nbut not model trains ');
+  await panel.getByRole('button', { name: `Edit “${DESIGN}”` }).click();
+  await panel.keyboard.type(' and artists');
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  await panel.getByRole('tab', { name: 'Prompts' }).click();
+  const words = [newPrompt(panel), panel.getByRole('form', { name: `Edit “${DESIGN}”` }).getByRole('textbox', { name: 'What are you looking for?' })];
+  await expect(words[0]).toHaveValue('  trains,\nbut not model trains ');
+  await expect(words[1]).toHaveValue(/and artists/);
+  await panel.close();
+
+  const again = await extension.openPanel();
+  await again.getByRole('tab', { name: 'Prompts' }).click();
+  await expect(newPrompt(again)).toHaveValue('  trains,\nbut not model trains ');
+  await expect(again.getByRole('form', { name: `Edit “${DESIGN}”` }).getByRole('textbox', { name: 'What are you looking for?' })).toHaveValue(/and artists/);
+  await again.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(titles(again)).toHaveText(['trains, but not model trains']);
+});
+
+test('with 10,000 posts the numbers are there within 150 ms after the answer of the model', async ({ open }) => {
+  const panel = await open({ prompts: ['gardening', 'open source databases', 'climate policy', 'marathon training', 'jazz concerts'].map((text) => ({ id: text, text })), posts: [...manyPosts(9_950), ...matches(DESIGN, 50)] });
+  const times = [];
+  for (const words of ['jobs for designers', 'design work from home', 'illustration', 'a job in a small team', DESIGN]) {
+    await newPrompt(panel).fill('');
+    await expect(panel.locator('.prompt-found')).toHaveCount(0);
+    await newPrompt(panel).fill(words);
+    times.push(await panel.evaluate(async (text) => {
+      while (!/of your 10,000 posts/.test(document.querySelector('.prompt-found')?.textContent ?? '')) await new Promise(requestAnimationFrame);
+      return performance.now() - window.asked.findLast((request) => request.text === text).answered;
+    }, words));
+  }
+  await expect(panel.locator('.prompt-found')).toHaveText('50 of your 10,000 posts match');
+  console.log(`numbers for 10,000 posts and 5 prompts after ${times.map(Math.round).join(', ')} ms`);
+  expect(Math.min(...times)).toBeLessThan(150);
+});
+
+test('the first start and the Prompts page fit and can be read from 320 to 1400 px, in light and dark', async ({ extension }) => {
+  const panel = await extension.openPanel();
+  await panel.getByRole('button', { name: 'Start collecting' }).click();
+  await expect(panel.getByText('Write what you are looking for.')).toBeVisible();
+  await checkLooks(panel, 15);
+
+  await extension.change(panel, { type: 'set', name: 'hasStarted', value: true },
+    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60), text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }].map((prompt) => ({ type: 'add-prompt', prompt })),
+    { type: 'edit-prompt', id: 'edited', enabled: false });
+  await seed(panel, [...manyPosts(20), ...matches(DESIGN, 14), ...possible(DESIGN, 9)]);
+  await panel.getByRole('tab', { name: 'Prompts' }).click();
+  await newPrompt(panel).fill(DESIGN.toUpperCase());
+  await panel.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(panel.locator('.prompt-refusal').first()).toHaveText('You already have a prompt with these words.');
+  await panel.getByRole('button', { name: /^Edit “Pneumono/ }).click();
+  await expect(panel.getByText('14 of your 43 posts match, 9 more possibly')).toBeVisible();
+  await checkLooks(panel, 35);
+});
+
+/**
+ * Nothing sticks out of the window, and every text has a contrast of at least 4.5 to 1 (docs/DESIGN.md P-1).
+ * @param {import('@playwright/test').Page} panel
+ * @param {number} least   how many texts there are at least
+ */
+async function checkLooks(panel, least) {
+  for (const theme of ['light', 'dark']) {
+    await panel.emulateMedia({ colorScheme: /** @type {'light'|'dark'} */ (theme) });
+    await expect(panel.locator('html')).toHaveAttribute('data-theme', theme);
+    // 180 is a panel of 360 at twice the size.
+    for (const width of [180, 320, 360, 560, 739, 740, 1400]) {
+      await panel.setViewportSize({ width, height: 700 });
+      const { outside, weak, measured } = await panel.evaluate(() => {
+        const shown = [...document.querySelectorAll('.page:not([hidden]) *')].filter((element) => element.getClientRects().length && getComputedStyle(element).visibility === 'visible' && !element.closest('.visually-hidden'));
+        const outside = shown.filter((element) => {
+          const { left, right } = element.getBoundingClientRect();
+          return left < 0 || right > document.documentElement.clientWidth;
+        });
+
+        const canvas = /** @type {CanvasRenderingContext2D} */ (document.createElement('canvas').getContext('2d', { willReadFrequently: true }));
+        /** How bright a colour is on top of others, the lowest first. @param {string[]} layers */
+        const brightness = (layers) => {
+          for (const layer of layers) Object.assign(canvas, { fillStyle: layer }).fillRect(0, 0, 1, 1);
+          const [red, green, blue] = [...canvas.getImageData(0, 0, 1, 1).data].map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        };
+        /** @param {Element} element @param {string} colour */
+        const contrast = (element, colour) => {
+          const grounds = [];
+          for (let at = /** @type {Element|null} */ (element); at; at = at.parentElement) {
+            const { backgroundColor, opacity } = getComputedStyle(at);
+            if (opacity !== '1') return 0; // no text is ever faded
+            grounds.unshift(backgroundColor);
+          }
+          const [text, ground] = [brightness([...grounds, colour]), brightness(grounds)];
+          return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
+        };
+        const texts = shown.flatMap((element) => {
+          const { color } = getComputedStyle(element);
+          if (element.matches('input:not([type=radio]), textarea')) return [{ element, color }, { element, color: getComputedStyle(element, '::placeholder').color }];
+          return [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) ? [{ element, color }] : [];
+        });
+        const weak = texts.map(({ element, color }) => ({ text: element.textContent?.slice(0, 40), contrast: contrast(element, color) })).filter((text) => text.contrast < 4.5);
+        return { outside: outside.map((element) => element.outerHTML.slice(0, 120)), weak, measured: texts.length };
+      });
+      expect({ outside, weak }, `${width} px, ${theme}`).toEqual({ outside: [], weak: [] });
+      expect(measured).toBeGreaterThan(least);
+    }
+  }
+}

@@ -1,1 +1,13 @@
-/* welcome page */
+/* The first start. */
+
+.welcome { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 560px; margin-inline: auto; padding: 4px 12px 12px; }
+.welcome h2 { font-size: 15px; }
+.welcome-facts { display: grid; gap: 6px; }
+.welcome-facts li { display: flex; gap: 10px; }
+.welcome-facts .icon { margin-top: 2px; color: var(--accent-text); }
+.welcome-start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.welcome-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.welcome-examples button { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 99px; background: none; }
+.welcome-examples button:hover { background: var(--surface-hover); }
+.welcome-examples.is-away { visibility: hidden; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; }
