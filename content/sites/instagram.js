@@ -1,7 +1,7 @@
 /** Instagram. The author of a post is an account; what they wrote stands after the name of that account, below the picture. */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
-import { countPosts, isBelow, pictureAt } from './parts.js';
+import { countPosts, isBelow, partsOf, pictureAt } from './parts.js';
 
 /** Pictures of accounts are in folders of their own, which end in -19. */
 const PICTURE = 'img[src*="/v/t"]:not([src*="-19/"]), video[poster]';
@@ -22,7 +22,7 @@ export const instagram = {
   posts: 'article',
 
   read(post) {
-    const links = /** @type {HTMLAnchorElement[]} */ (Array.from(post.querySelectorAll('a[href]')));
+    const links = /** @type {HTMLAnchorElement[]} */ (partsOf(post, 'a[href]'));
     const names = links.filter(isAccountName);
     const text = captionOf(post, names);
     if (!text) return null;
@@ -33,7 +33,7 @@ export const instagram = {
       authorUrl: author && `https://www.instagram.com/${author}/`,
       text,
       ad: isAd(post, names),
-      image: pictureAt(post.querySelector(PICTURE))
+      image: pictureAt(partsOf(post, PICTURE)[0])
     };
   },
 
@@ -48,7 +48,7 @@ function isAccountName(link) {
 /** The mark of an ad is above the caption, which begins with the author's name once more. @param {Element} post @param {Element[]} names */
 function isAd(post, names) {
   const caption = names.slice(1).find((name) => textOf(name) === textOf(names[0]));
-  return Array.from(post.querySelectorAll('span')).some((label) => AD.has(label.textContent.trim()) && !(caption && isBelow(label, caption)));
+  return partsOf(post, 'span').some((label) => AD.has(label.textContent.trim()) && !(caption && isBelow(label, caption)));
 }
 
 /**

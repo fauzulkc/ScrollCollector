@@ -1,14 +1,7 @@
 /** Takes the words of a post out of a page the way a person reads them there. */
 import { MAXIMUM_TEXT, shorten } from '../lib/text.js';
+import { isClosed, isEditable, isTyped, TYPED } from './closed.js';
 
-/**
- * What somebody is typing. It is never read, not even to compare it. The last three draw the typed text outside of
- * the field that receives it.
- */
-export const TYPED = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"], .CodeMirror, .ace_editor, .monaco-editor';
-/** Parts of the page that show a copy of it, beside a comment box for example. The watcher notes them. @type {WeakSet<Node>} */
-const drafts = new WeakSet();
-let hasDrafts = false;
 /** Parts of a page that are not words of an author. A link within a paragraph is, and a card with a headline, whatever the page calls it. */
 export const NOT_TEXT = `${TYPED}, form:not(:has(h1, main, article)), button, [role="button"]:not(p a[href]:not([href^="#"]), :has(h2, h3, h4)), [role="toolbar"], [role="menu"], [role="dialog"], script, style, noscript, template, svg, canvas, iframe, video, audio, object, [hidden], details:not([open]) > :not(summary)`;
 const SEE_MORE = /^\s*(?:(?:…|\.{3}|\()\s*(?:more|less)|(?:…|\.{3})?\s*(?:(?:see|show|read|view)\s+(?:more|less)|continue reading))\W*$/i;
@@ -20,22 +13,6 @@ const INVISIBLE = /[\u200B\u2060\uFEFF\u00AD\p{Private_Use}]/gu;
 const PARAGRAPHS = new Set(['BLOCKQUOTE', 'FIGURE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'OL', 'P', 'PRE', 'TABLE', 'UL']);
 /** Longer texts are cut, so what follows this many characters is not read. */
 const ENOUGH = MAXIMUM_TEXT * 2;
-
-/** @param {Node} node */
-export function noteDraft(node) {
-  drafts.add(node);
-  hasDrafts = true;
-}
-
-/** @param {Node} node */
-export const isDraft = (node) => hasDrafts && drafts.has(node);
-
-/** Whether an element is, or stands in, what somebody is typing or a copy of it. @param {Element} element */
-export function isTyped(element) {
-  if (element.closest(TYPED)) return true;
-  for (let around = hasDrafts ? element : null; around; around = around.parentElement) if (drafts.has(around)) return true;
-  return false;
-}
 
 /**
  * @param {Element|null|undefined} root
@@ -71,7 +48,7 @@ export function textOf(root, { without = '' } = {}) {
   const readInside = (element, style) => {
     for (const node of element.childNodes) {
       if (length > ENOUGH) return;
-      if (isDraft(node)) continue;
+      if (isClosed(node)) continue;
       if (node.nodeType === Node.ELEMENT_NODE) read(/** @type {Element} */ (node));
       else if (node.nodeType === Node.TEXT_NODE && style.fontSize !== '0px') {
         const words = /** @type {Text} */ (node).data;
@@ -94,7 +71,7 @@ export function textOf(root, { without = '' } = {}) {
       return;
     }
     const style = getComputedStyle(element);
-    if (isUnseen(style) || (!element.firstElementChild && SEE_MORE.test(element.textContent))) return;
+    if (isEditable(style) || isUnseen(style) || (!element.firstElementChild && SEE_MORE.test(element.textContent))) return;
     if (isInLine(element)) {
       // Between the entries of a list in one line stands a dot, or a comma, that only its style shows.
       if (parseFloat(style.marginLeft) > 1 || element.tagName === 'LI') write(' ');
@@ -114,9 +91,10 @@ export function textOf(root, { without = '' } = {}) {
   return shorten(lines.map((line) => line.replace(INVISIBLE, '').replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim());
 }
 
-/** Whether a person can see what an element holds. @param {Element} element */
+/** Whether an element shows what somebody has published: a person can see what it holds, and cannot write in it. @param {Element} element */
 export function isShown(element) {
-  return element.checkVisibility({ visibilityProperty: true }) && !isUnseen(getComputedStyle(element));
+  const style = getComputedStyle(element);
+  return element.checkVisibility({ visibilityProperty: true }) && !isUnseen(style) && !isEditable(style);
 }
 
 /** Whether an element stands in a line of text. @param {Element} element */
