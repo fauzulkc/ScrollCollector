@@ -482,23 +482,72 @@ test.describe('the cards', () => {
     await expect(notice()).toContainText('Removed the post by Joan Smith.');
     expect(await listed()).toBe(all - 1);
     await panel.keyboard.press('Control+z');
-    await expect(card('Post number 38.')).toBeVisible();
+    await expect(card('Post number 38.')).toBeFocused();
     expect(await listed()).toBe(all);
-    await expect.poll(focusedText).toBe('Post number 37. ');
+    await expect(panel.getByRole('status').getByText('The post is back.')).toHaveCount(1);
 
     // The button does the same.
     await card('Post number 38.').getByRole('button', { name: 'Remove' }).click();
     await expect(card('Post number 38.')).toHaveCount(0);
     expect((await focusedText())).toBe('Post number 37. ');
     await notice().getByRole('button', { name: 'Undo' }).click();
-    await expect(card('Post number 38.')).toBeVisible();
+    await expect(card('Post number 38.')).toBeFocused();
+  });
+
+  test('the post that came back is in view, however far away somebody is, and the focus only goes there from the list', async () => {
+    await panel.keyboard.press('Delete');
+    await expect(card('Post number 39.')).toHaveCount(0);
+    await panel.keyboard.press('End');
+    await expect.poll(focusedText).toBe('Post number 0. T');
+    await panel.keyboard.press('Control+z');
+    await expect(card('Post number 39.')).toBeFocused();
+    await expect(card('Post number 39.')).toBeInViewport({ ratio: 0.9 });
+
+    await panel.keyboard.press('Delete');
+    await expect(card('Post number 39.')).toHaveCount(0);
+    await scrollTo(3000);
+    const all = panel.getByRole('button', { name: /^All/ });
+    await all.evaluate((pill) => pill.focus({ preventScroll: true }));
+    await panel.keyboard.press('Control+z');
+    await expect(card('Post number 39.')).toBeInViewport({ ratio: 0.9 });
+    await expect(all).toBeFocused();
+  });
+
+  test('Backspace removes nothing, and a key that is held down removes one post', async () => {
+    const all = await listed();
+    await panel.keyboard.press('Backspace');
+    await panel.keyboard.down('Delete');
+    for (let i = 0; i < 20; i++) await panel.keyboard.down('Delete'); // the keyboard repeats it
+    await panel.keyboard.up('Delete');
+    await expect(card('Post number 39.')).toHaveCount(0);
+    await settled();
+    expect(await listed()).toBe(all - 1);
+    await panel.keyboard.press('Control+z');
+    await expect.poll(listed).toBe(all);
+  });
+
+  test('Space after a click scrolls on, as on any page, and with the focus ring it marks', async () => {
+    const short = card('Post number 38.');
+    await short.locator('.text').click();
+    await expect(short).toBeFocused();
+    await panel.keyboard.press(' ');
+    await expect.poll(scrollTop).toBeGreaterThan(200);
+    await expect(short.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'false');
+    await panel.keyboard.press('ArrowDown');
+    const marked = panel.locator('.card:focus');
+    await expect(marked).toHaveCount(1);
+    await panel.keyboard.press(' ');
+    await expect(marked.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true');
+    await panel.keyboard.press(' ');
+    await expect(marked.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(notice()).toContainText(/^The post by .+ is no longer a favourite\./);
   });
 
   test('ignoring an author says how many posts are hidden and can be undone', async () => {
     const all = await listed();
     const first = card('Post number 39.');
     await first.getByRole('button', { name: 'More actions' }).click();
-    await panel.getByRole('menuitem', { name: 'Ignore Ada Kim' }).click();
+    await panel.getByRole('menuitem', { name: 'Ignore everything by Ada Kim' }).click();
     // 14 posts are by Ada Kim; the favourite stays.
     await expect(notice()).toContainText('Ignoring everybody called Ada Kim. 13 posts are hidden.');
     expect(await listed()).toBe(all - 13);
@@ -530,11 +579,11 @@ test.describe('the cards', () => {
   test('a post that leaves a filtered list hands the focus on, and the message brings it back', async () => {
     await panel.getByRole('button', { name: /^Only favourites/ }).click();
     expect(await listed()).toBe(2);
-    await panel.locator('.card').first().focus();
+    await panel.keyboard.press('Escape'); // from the filters to the list
     await expect.poll(focusedText).toBe('Post number 30. ');
     await panel.keyboard.press(' ');
     await expect.poll(focusedText).toBe('Post number 20. ');
-    await expect(notice()).toContainText('The post is no longer in this list.');
+    await expect(notice()).toContainText('The post by Ada Kim is no longer a favourite, so it left this list.');
     // The last one: the list says that it is empty, and the way out has the focus.
     await panel.keyboard.press(' ');
     await expect(panel.getByRole('heading', { name: 'No post fits these filters' })).toBeVisible();
@@ -610,6 +659,57 @@ test.describe('the cards', () => {
     await expect(earlier).toHaveCount(0);
     await panel.getByRole('button', { name: /^All/ }).click();
   });
+});
+
+test('whoever goes through the possible matches one by one stays among them', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const entries = (name, count, cosine) => Array.from({ length: count }, (_, i) => ({ text: `${name} ${i}.`, author: 'Ada Kim', at: Date.now() - (count - i) * day / 10, like: { prompt: HARBOUR, cosine } }));
+  await open({}, [prompt('harbour', HARBOUR)], [...entries('Perhaps', 40, 0.6), ...entries('Sure', 5, 0.72)]);
+  try {
+    const focused = () => panel.evaluate(() => document.activeElement.closest('.card')?.querySelector('.text').textContent ?? document.activeElement.textContent);
+    const placeOf = (text) => panel.locator('.cell', { has: card(text) }).evaluate((cell) => cell.getBoundingClientRect().top);
+    await panel.getByRole('button', { name: /^Possible matches \(40\)/ }).click();
+    await card('Perhaps 39.').focus();
+    for (let i = 0; i < 3; i++) await panel.keyboard.press('ArrowDown');
+    await expect.poll(focused).toBe('Perhaps 36.');
+    await settled();
+
+    // With the keyboard: the next one takes its place and has the focus.
+    const place = await placeOf('Perhaps 36.');
+    await panel.keyboard.press(' ');
+    await expect.poll(focused).toBe('Perhaps 35.');
+    await settled();
+    expect(Math.abs(await placeOf('Perhaps 35.') - place)).toBeLessThanOrEqual(1);
+    expect(await listed()).toBe(6);
+    await expect(panel.locator('.notice').last()).toContainText('The post by Ada Kim is a favourite now, so it moved to your list.');
+
+    // With the mouse: the heart of the next one is under the pointer.
+    const { x, y, width, height } = await card('Perhaps 38.').getByRole('button', { name: 'Favourite' }).boundingBox();
+    const heart = { x: x + width / 2, y: y + height / 2 };
+    for (const [text, next] of [['Perhaps 38.', 'Perhaps 37.'], ['Perhaps 37.', 'Perhaps 35.']]) {
+      await panel.mouse.click(heart.x, heart.y);
+      await expect.poll(focused, `after ${text}`).toBe(next);
+      await settled();
+      expect(await panel.evaluate(({ x: left, y: top }) => document.elementFromPoint(left, top).closest('.card')?.querySelector('.text').textContent, heart)).toBe(next);
+    }
+    expect(await listed()).toBe(8);
+
+    // Taken back, it stands where it was, and whoever is in the list is there with it.
+    await panel.keyboard.press('Control+z');
+    await expect.poll(focused).toBe('Perhaps 37.');
+    await expect(card('Perhaps 37.')).toContainText('Possible match for');
+    await expect(card('Perhaps 37.')).toBeInViewport({ ratio: 0.9 });
+    expect(await listed()).toBe(7);
+
+    // The last one of the list: the one before it has its turn.
+    await panel.keyboard.press('End');
+    await expect.poll(focused).toBe('Perhaps 0.');
+    await panel.keyboard.press(' ');
+    await expect.poll(focused).toBe('Perhaps 1.');
+    expect(extension.errors).toEqual([]);
+  } finally {
+    await extension.stop();
+  }
 });
 
 test('a picture grows under the pointer and with the focus, and goes away again', async () => {

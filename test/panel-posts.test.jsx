@@ -8,9 +8,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { VectorTable } from '../lib/engine/vectors.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { fingerprint } from '../lib/matching/matching.js';
-import { MESSAGE } from '../lib/messages.js';
+import { MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
 import { defaultSettings } from '../lib/settings/settings.js';
 import { PostsPage } from '../panel/pages/PostsPage.jsx';
+import { removePosts } from '../panel/posts/actions.js';
 import { Card } from '../panel/posts/Card.jsx';
 import { whyEmpty } from '../panel/posts/Empty.jsx';
 import { factsOf } from '../panel/posts/facts.js';
@@ -24,6 +25,7 @@ import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
 const openFile = async (path) => new Response(await readFile(path));
+afterEach(() => { vi.useRealTimers(); });
 
 describe('what stands in the list', () => {
   const posts = (...entries) => entries.map((entry, i) => ({ row: 100 - i, at: Date.parse('2026-12-24T12:00'), text: '', favourite: false, kept: false, ...entry }));
@@ -192,6 +194,49 @@ describe('what the page says', () => {
   });
 });
 
+it('says what it is doing while posts go or come back, when that takes longer than a moment', async () => {
+  vi.useFakeTimers();
+  const said = [];
+  let answer;
+  const store = {
+    last: Promise.resolve(),
+    command: (type, fields) => new Promise((resolve) => {
+      said.push([type, fields]);
+      answer = resolve;
+    }),
+    notify: (text, action, seconds) => {
+      said.push([text, seconds]);
+      store.run = action?.run;
+      return said.length;
+    },
+    dismiss: (id) => said.push(['dismissed', said[id - 1][0]])
+  };
+  const here = { say: (text) => said.push(['said', text]), goTo: (rows) => said.push(['went to', rows]) };
+  const all = Array.from({ length: 6588 }, (_, i) => 9000 - i);
+
+  const removing = removePosts(store, here, all);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(said.splice(0)).toEqual([[MESSAGE.REMOVE_POSTS, { rows: all }]]);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(said).toEqual([['Removing 6,588 posts…', Infinity]]);
+  answer({ ok: true, undo: 7, removed: 6587 });
+  await removing;
+  expect(said.splice(0).slice(1)).toEqual([['dismissed', 'Removing 6,588 posts…'], ['Removed 6,587 posts.', UNDO_SECONDS]]);
+
+  const bringing = store.run();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(said).toEqual([[MESSAGE.UNDO, { undo: 7 }], ['Bringing back 6,587 posts…', Infinity]]);
+  answer({ ok: true });
+  await bringing;
+  expect(said.splice(0).slice(2)).toEqual([['dismissed', 'Bringing back 6,587 posts…'], ['said', '6,587 posts are back.'], ['went to', all]]);
+
+  // Another window was faster: there is nothing to say, and nothing to take back.
+  const second = removePosts(store, here, [1]);
+  answer({ ok: true, undo: 8, removed: 0 });
+  await second;
+  expect(said).toEqual([[MESSAGE.REMOVE_POSTS, { rows: [1] }]]);
+});
+
 describe('the page', () => {
   // What a browser does and happy-dom does not: a layer opens in front and gives the focus to what asks for it.
   HTMLElement.prototype.showPopover = function showPopover() {
@@ -230,7 +275,7 @@ describe('the page', () => {
       await send(app, { type: MESSAGE.POSTS, posts: posts.map((post) => ({ key: `x:${post.text}`, url: '', author: '', authorUrl: '', ad: false, image: '', ...post })) }, FEED);
       await store.last;
     });
-    return { store, offer, show };
+    return { app, store, offer, show };
   }
 
   const listed = () => [...document.querySelectorAll('.card .text')].map(({ textContent }) => textContent);
@@ -241,6 +286,10 @@ describe('the page', () => {
   const button = (name, within = document) => [...within.querySelectorAll('button')].find((element) => nameOf(element).startsWith(name));
   const click = (name, within) => act(() => button(name, within).click());
   const until = (check) => vi.waitFor(check, { interval: 5 });
+  /** @param {string} key @param {Element} element @param {object} [more] */
+  const press = (key, element, more) => act(() => { element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...more })); });
+  /** What only screen readers are told. */
+  const spoken = () => [...document.querySelectorAll('.visually-hidden[role="status"]')].at(-1).textContent;
 
   it('says what was removed, takes it back, and does not collect it again when its page shows it again', async () => {
     const { offer } = await open();
@@ -252,6 +301,53 @@ describe('the page', () => {
     expect(listed()).toEqual(['gardens']);
     await click('Undo');
     await until(() => expect(listed().sort()).toEqual(['gardens', 'robots']));
+  });
+
+  it('removes with Delete only, one post however long it is held, and says nothing when another window was faster', async () => {
+    const { app, offer } = await open();
+    await offer({ text: 'robots' }, { text: 'gardens' }, { text: 'music' }, { text: 'trains' });
+    await press('Backspace', card('robots'));
+    await press('Delete', card('robots'), { repeat: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect([listed().length, messages()]).toEqual([4, []]);
+    const [robots] = [card('robots')];
+    await press('Delete', robots);
+    await press('Delete', robots); // before the panel knows that it is gone
+    await until(() => expect(listed()).toHaveLength(3));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(messages()).toEqual(['Removed the post.']);
+
+    await click('Remove these 3 posts');
+    const { rows } = { rows: [...document.querySelectorAll('.card .text')].slice(0, 2).map(({ id }) => Number(id.replace('text-', ''))) };
+    await act(() => send(app, { type: MESSAGE.REMOVE_POSTS, rows }));
+    await click('Remove', document.querySelector('dialog'));
+    await until(() => expect(messages().at(-1)).toBe('Removed 1 post.'));
+    expect(listed()).toEqual([]);
+  });
+
+  it('says before removing the posts under a prompt how many of them other prompts list too', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'robots', text: 'robots' } }));
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'music', text: 'music' } }));
+    await offer({ text: 'robots' }, { text: 'robots and music' }, { text: 'music and more' }, { text: 'nearly robots, but music' });
+    await until(() => expect(listed()).toHaveLength(4));
+    const question = async (title) => {
+      await click(title);
+      const text = document.querySelector('dialog p').textContent;
+      await act(() => document.querySelector('dialog').close());
+      return text;
+    };
+    // Whatever is listed goes: that is the whole collection here.
+    expect(await question('Remove these 4 posts')).toBe('Only the posts listed here are removed. You can undo it for 10 seconds.');
+    await click('robots');
+    await until(() => expect(button('Remove these 2 posts')).toBeTruthy());
+    expect(await question('Remove these 2 posts')).toBe('1 of them is also listed under another prompt, and goes there too. You can undo it for 10 seconds.');
+    await click('music');
+    await until(() => expect(button('Remove these 3 posts')).toBeTruthy());
+    expect(await question('Remove these 3 posts')).toBe('1 of them is also listed under another prompt, and goes there too. You can undo it for 10 seconds.');
+    await click('Favourite', card('robots and music'));
+    await until(() => expect(button('Remove these 2 posts')).toBeTruthy());
+    expect(await question('Remove these 2 posts')).toBe('1 favourite stays. You can undo it for 10 seconds.');
   });
 
   it('says which prompt only sorts, among the filters and on a card', async () => {
@@ -309,7 +405,8 @@ describe('the page', () => {
     await click('Favourite', card('music'));
     await until(() => expect(button('Only favourites: 1')).toBeTruthy());
     await click('More actions', card('robots'));
-    await click('Ignore Ada Kim');
+    expect([...document.querySelectorAll('.menu-label')].map(({ textContent }) => textContent)).toEqual(['Keep this post, whatever my prompts are', 'Ignore everything by Ada Kim', 'Ignore everything from X']);
+    await click('Ignore everything by Ada Kim');
     await until(() => expect(messages()).toEqual(['Ignoring everybody called Ada Kim. 2 posts are hidden.']));
     expect(listed().sort()).toEqual(['music', 'trains']);
     await click('Undo');
@@ -361,16 +458,52 @@ describe('the page', () => {
     await click('1 collected earlier no longer matches your prompts');
     await click('More actions', card('gardens'));
     await click('Keep this post');
-    await until(() => expect(messages()).toEqual(['The post is in your list now.']));
+    await until(() => expect(messages()).toEqual(['The post is kept now, so it moved to your list.']));
     expect(card('gardens').textContent).toMatch(/Kept by you/);
     await click('More actions', card('gardens'));
     await click('Stop keeping this post');
-    await until(() => expect(messages()).toEqual(['The post is in your list now.', 'The post is no longer in this list.']));
+    await until(() => expect(messages()).toEqual(['The post is kept now, so it moved to your list.', 'The post is no longer kept, so it left this list.']));
+  });
 
-    // Nothing on the card shows that this one is kept.
+  it('shows on every kept post that it is kept', async () => {
+    const { offer } = await open();
+    await offer({ text: 'robots', author: 'Ada Kim' });
+    const mark = () => card('robots').querySelector('.kept');
+    expect(mark()).toBe(null);
     await click('More actions', card('robots'));
     await click('Keep this post');
-    await until(() => expect(messages().at(-1)).toBe('Kept, whatever your prompts are.'));
+    await until(() => expect(messages()).toEqual(['The post by Ada Kim is kept now.']));
+    expect(mark().textContent).toBe('Kept');
+    await click('Undo');
+    await until(() => expect(mark()).toBe(null));
+  });
+
+  it('takes a mark back completely, and says that a favourite was taken away', async () => {
+    const { store, offer } = await open();
+    await act(() => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }));
+    await offer({ text: 'nearly robots', author: 'Ada Kim' }, { text: 'robots', author: 'Mei Tanaka' });
+    await click('Possible matches (1)');
+    const post = () => store.posts.find(({ text }) => text === 'nearly robots');
+    await click('Favourite', card('nearly robots'));
+    await until(() => expect(messages()).toEqual(['The post by Ada Kim is a favourite now, so it moved to your list.']));
+    expect(post()).toMatchObject({ favourite: true, collected: true });
+    await click('Undo');
+    await until(() => expect(post()).toMatchObject({ favourite: false, collected: false }));
+    await until(() => expect(spoken()).toBe('Undone.'));
+
+    // The heart says that it is a favourite. That it was one is said, wherever the post is.
+    await click('Favourite', card('robots'));
+    await until(() => expect(spoken()).toBe('The post by Mei Tanaka is a favourite now.'));
+    expect(messages()).toEqual([]);
+    await click('Favourite', card('robots'));
+    await until(() => expect(messages()).toEqual(['The post by Mei Tanaka is no longer a favourite.']));
+    await click('Undo');
+    await until(() => expect(post()).toBeTruthy());
+    await until(() => expect(store.posts.find(({ text }) => text === 'robots').favourite).toBe(true));
+
+    await click('Topic: ', card('robots'));
+    await click('Culture');
+    await until(() => expect(spoken()).toBe('The post by Mei Tanaka has the topic Culture now.'));
   });
 
   it('shows a text as it was written, and copies its address', async () => {

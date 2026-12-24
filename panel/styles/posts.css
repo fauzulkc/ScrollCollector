@@ -72,6 +72,7 @@
 .site > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.site:hover { color: var(--text); text-decoration: underline; }
 .promoted { padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px; font-size: 11px; line-height: 15px; }
+.kept { align-self: center; }
 .card-actions { display: flex; margin: 0 -6px 0 auto; }
 .card-actions [aria-pressed='true'] { color: var(--accent-text); }
 .card-main { display: flex; align-items: flex-start; gap: 12px; }
