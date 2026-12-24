@@ -347,8 +347,8 @@ describe('the page', () => {
     const { store, offer } = await open();
     await act(() => store.change({ type: 'add-prompt', prompt: { id: 'robots', text: 'robots' } }));
     await act(() => store.change({ type: 'add-prompt', prompt: { id: 'music', text: 'music' } }));
-    await offer({ text: 'robots' }, { text: 'robots and music' }, { text: 'music and more' }, { text: 'nearly robots, but music' });
-    await until(() => expect(listed()).toHaveLength(4));
+    await offer({ text: 'robots' }, { text: 'robots and music' }, { text: 'robots with music' }, { text: 'music and more' }, { text: 'nearly robots, but music' });
+    await until(() => expect(listed()).toHaveLength(5));
     const question = async (title) => {
       await click(title);
       const text = document.querySelector('dialog p').textContent;
@@ -356,16 +356,20 @@ describe('the page', () => {
       return text;
     };
     // Whatever is listed goes: that is the whole collection here.
-    expect(await question('Remove these 4 posts')).toBe('Only the posts listed here are removed. You can undo it for 10 seconds.');
+    expect(await question('Remove these 5 posts')).toBe('Only the posts listed here are removed. You can undo it for 10 seconds.');
     await click('robots');
-    await until(() => expect(button('Remove these 2 posts')).toBeTruthy());
-    expect(await question('Remove these 2 posts')).toBe('1 of them is also listed under another prompt, and goes there too. You can undo it for 10 seconds.');
-    await click('music');
     await until(() => expect(button('Remove these 3 posts')).toBeTruthy());
-    expect(await question('Remove these 3 posts')).toBe('1 of them is also listed under another prompt, and goes there too. You can undo it for 10 seconds.');
+    expect(await question('Remove these 3 posts')).toBe('2 of them are also listed under other prompts, and go there too. You can undo it for 10 seconds.');
+    await click('music');
+    await until(() => expect(button('Remove these 4 posts')).toBeTruthy());
+    expect(await question('Remove these 4 posts')).toBe('2 of them are also listed under other prompts, and go there too. You can undo it for 10 seconds.');
+    // "Them" are the posts of the title, not the favourites.
     await click('Favourite', card('robots and music'));
+    await until(() => expect(button('Remove these 3 posts')).toBeTruthy());
+    expect(await question('Remove these 3 posts')).toBe('1 of them is also listed under another prompt, and goes there too. 1 favourite stays. You can undo it for 10 seconds.');
+    await click('Favourite', card('robots with music'));
     await until(() => expect(button('Remove these 2 posts')).toBeTruthy());
-    expect(await question('Remove these 2 posts')).toBe('1 favourite stays. You can undo it for 10 seconds.');
+    expect(await question('Remove these 2 posts')).toBe('2 favourites stay. You can undo it for 10 seconds.');
   });
 
   it('says which prompt only sorts, among the filters and on a card', async () => {

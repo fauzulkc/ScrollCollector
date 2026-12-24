@@ -76,7 +76,7 @@ export function PostsPage({ store, isShown, show }) {
       <p class="visually-hidden" role="status">{said}</p>
       {toRemove && (
         <Dialog title={`${removeTitle(toRemove)}?`} confirm="Remove" danger onConfirm={() => removePosts(store, page, toRemove.rows)} onClose={closeQuestion}>
-          <p>{[whatStays(toRemove), whatElseGoes(store, toRemove)].filter(Boolean).join(' ') || 'Only the posts listed here are removed.'} You can undo it for {UNDO_SECONDS} seconds.</p>
+          <p>{[whatElseGoes(store, toRemove), whatStays(toRemove)].filter(Boolean).join(' ') || 'Only the posts listed here are removed.'} You can undo it for {UNDO_SECONDS} seconds.</p>
         </Dialog>
       )}
     </>
