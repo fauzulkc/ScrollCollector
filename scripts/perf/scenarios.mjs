@@ -19,6 +19,8 @@ import { newText } from './posts.mjs';
 const TIMES = 5;
 /** ... but nothing is started again after so many milliseconds: a scenario should take less than a minute. */
 const LONG_ENOUGH = 20_000;
+/** What takes a few milliseconds changes from time to time by as much as it takes: more values, a steadier median. */
+const TIMES_IF_SHORT = 15;
 
 /** @type {Readonly<Record<string, Scenario>>} */
 export const SCENARIOS = Object.freeze({
@@ -46,6 +48,7 @@ export const SCENARIOS = Object.freeze({
     how: '8 new posts in one message, less the time of 8 posts the model does not have to read, per post',
     async *measure(version, folder) {
       await using running = await version.start(folder, { posts: 0, hasPrompt: false });
+      await running.decideWithoutModel(1); // loads the model
       for (const { tokens, budget } of [{ tokens: 40, budget: 25 }, { tokens: 256, budget: undefined }]) {
         yield { what: `Reading a post of ${tokens} tokens`, unit: 'ms', budget, values: await repeat(async () => {
           const texts = Array.from({ length: 8 }, () => newText(tokens));
@@ -60,7 +63,8 @@ export const SCENARIOS = Object.freeze({
     async *measure(version, folder) {
       for (const posts of [0, 2_000, 10_000].filter((count) => count <= version.most)) {
         await using running = await version.start(folder, { posts, hasPrompt: false });
-        yield { what: `Saving 8 posts, ${posts.toLocaleString('en')} stored`, unit: 'ms', budget: posts === 10_000 ? 20 : undefined, values: await repeat(() => running.decideWithoutModel(8)) };
+        await running.decideWithoutModel(1); // loads the model
+        yield { what: `Saving 8 posts, ${posts.toLocaleString('en')} stored`, unit: 'ms', budget: posts === 10_000 ? 20 : undefined, values: await repeat(() => running.decideWithoutModel(8), TIMES_IF_SHORT) };
       }
     }
   },
@@ -134,9 +138,9 @@ export const SCENARIOS = Object.freeze({
   }
 });
 
-/** @param {() => Promise<number>} measure */
-async function repeat(measure) {
+/** @param {() => Promise<number>} measure @param {number} [times] */
+async function repeat(measure, times = TIMES) {
   const values = [];
-  for (const from = performance.now(); values.length < TIMES && performance.now() - from < LONG_ENOUGH;) values.push(await measure());
+  for (const from = performance.now(); values.length < times && performance.now() - from < LONG_ENOUGH;) values.push(await measure());
   return values;
 }
