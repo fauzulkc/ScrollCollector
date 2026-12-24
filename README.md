@@ -37,7 +37,7 @@ It needs Chrome 120 or newer, or another browser built on it that has a side pan
 then replace the contents of that same folder with the new version and press the reload button on `chrome://extensions`.
 If you load the new version from another folder, bring your posts back with **Export → Restore posts from a file**. After an
 update from 0.11.0 the panel says what has changed. That version had access to every website, and Chrome keeps this
-permission; the new version reads only the sites that are switched on in its settings.
+permission. The new version reads only the sites that are switched on in its settings, and there you can give the rest back.
 
 ## What to expect
 

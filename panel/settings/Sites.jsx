@@ -4,7 +4,7 @@ import { UNDO_SECONDS } from '../../lib/messages.js';
 import { DEFAULT_SITES, EVERY_PAGE, isReadable, isWithin, pagesOf, siteOf } from '../../lib/sites.js';
 import { siteName } from '../format.js';
 import { Button, Dialog, IconButton } from '../ui.jsx';
-import { askFor, EVERYWHERE, giveSiteBack, useAccess } from './access.js';
+import { askFor, EVERYWHERE, giveEverythingBack, giveSiteBack, useAccess } from './access.js';
 import { readSite } from './entries.js';
 import { serviceName } from './opinion-words.js';
 import { Section, Setting, TextForm } from './parts.jsx';
@@ -93,10 +93,10 @@ function EveryWebsite({ store, isAllowed }) {
     if (await askFor(store, EVERY_PAGE)) store.change({ type: 'set', name: 'everySite', value: true });
     else store.notify('Only the sites on your list are read, because Chrome did not get your permission for every website.');
   };
-  // Chrome's access is not given back when this is switched off: Chrome would take the default sites away with it.
+  // Switching this off does not give Chrome's access back: that needs a restart (access.js). Older versions had it, too.
   const state = everySite && isAllowed === false ? { isCaution: true, note: 'Chrome does not allow it, so only the sites on your list are read.', children: <Button aria-label="Allow every website" onClick={() => setIsAsking(true)}>Allow</Button> }
     : everySite ? { note: 'Every page you open is read, except on sites that are switched off above or ignored.' }
-    : isAllowed ? { note: 'Only the sites above are read. Chrome keeps your permission until you take it back on its page for extensions.' }
+    : isAllowed ? { note: 'Only the sites above are read, but Chrome still allows every website. If you give that back, this panel closes, and what you added yourself needs your permission again.', children: <Button aria-label="Give back the access to every website" onClick={() => giveEverythingBack(store)}>Give it back</Button> }
     : { note: 'Also reads every other page you open, your bank and your mail included.' };
   return (
     <>

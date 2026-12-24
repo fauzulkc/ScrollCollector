@@ -13,6 +13,7 @@ describe('the note after an update', () => {
     const store = { change: vi.fn() };
     render(<WhatChanged store={store} />, document.body);
     expect(document.body.textContent).toContain('a comment you had not sent yet');
+    expect(document.body.textContent).toContain('Chrome still allows it every website');
     document.querySelector('button').click();
     expect(store.change).toHaveBeenCalledWith({ type: 'set', name: 'hasNews', value: false });
   });

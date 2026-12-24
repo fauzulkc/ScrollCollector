@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
+import { DEFAULT_SITES } from '../../lib/sites.js';
 import { byHand, configurationV3, itemV3, siteV3, storedV3, tagV3 } from '../fixtures/stored-v3.js';
 import { startExtension } from './helpers/extension.js';
 
@@ -47,7 +48,7 @@ async function leaveBehind(stored) {
   const build = path.join(folder, 'storage-only');
   fs.mkdirSync(build);
   fs.writeFileSync(path.join(build, 'background.js'), '');
-  fs.writeFileSync(path.join(build, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'ScrollCollector', version: '0.11.0', permissions: ['storage', 'unlimitedStorage'], background: { service_worker: 'background.js' } }));
+  fs.writeFileSync(path.join(build, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'ScrollCollector', version: '0.11.0', permissions: ['storage', 'unlimitedStorage'], host_permissions: ['<all_urls>'], background: { service_worker: 'background.js' } }));
   install(build);
   const older = await start();
   await older.worker.evaluate((values) => chrome.storage.local.set(values), stored);
@@ -168,6 +169,31 @@ test('everything from 0.11.0 is there once', async () => {
   const nextDay = await startNewer();
   expect((await collectionIn(nextDay.panel)).posts).toEqual(posts);
   await nextDay.stop();
+});
+
+test('the access of older versions to every website can be given back, and the default sites stay', async () => {
+  await leaveBehind(storedV3());
+  install(NEWER);
+  const { context, worker, panel, openPanel, stop } = await startNewer();
+  const mayRead = (from, address) => from.evaluate((origin) => chrome.permissions.contains({ origins: [origin] }), address);
+  expect(await mayRead(panel, 'https://bank.example/*')).toBe(true);
+
+  // Chrome loads an extension from a folder again in developer mode only.
+  const extensions = await context.newPage();
+  await extensions.goto('chrome://extensions');
+  await extensions.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  const restarted = context.waitForEvent('serviceworker', (next) => next !== worker);
+  await panel.getByRole('tab', { name: 'Settings' }).click();
+  await panel.getByRole('button', { name: 'Give back the access to every website' }).click();
+  await restarted;
+
+  const reopened = await openPanel();
+  expect(await mayRead(reopened, 'https://bank.example/*')).toBe(false);
+  for (const origin of DEFAULT_SITES.flatMap(({ pages, images }) => [...pages, ...images])) expect(await mayRead(reopened, origin), origin).toBe(true);
+  expect((await collectionIn(reopened)).posts).toHaveLength(storedV3().stack.length);
+  await reopened.getByRole('tab', { name: 'Settings' }).click();
+  await expect(reopened.getByText('Also reads every other page you open')).toBeVisible();
+  await stop();
 });
 
 const manyItems = () => Array.from({ length: 2000 }, (_, i) => itemV3({ timestamp: 1798000000000 - i * 60_000, textSnippet: `Post by: Ines Calder (Ferry captain)\n\nNote ${i} from the harbour. ${'The new timetable starts on Monday, and the late boat stays. '.repeat(1 + (i % 25))}` }));

@@ -25,7 +25,8 @@ into your collection.
 Chrome lets it read only those sites. When you add a site, Chrome asks you about exactly that site. Reading every website
 is a separate switch; it is off unless you turn it on. On a site you add it takes what looks like a post or an article,
 so do not add sites that show private things. (Version 0.11.0 and earlier had permission for every website, and Chrome
-keeps it after an update. All the same, only the sites that are switched on are read.)
+keeps it after an update. All the same, only the sites that are switched on are read, and a button in the settings gives
+that permission back.)
 
 It never reads what you type: no comment, message, draft, search, form or password. It writes nothing into the pages.
 

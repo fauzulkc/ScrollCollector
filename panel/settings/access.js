@@ -32,6 +32,15 @@ export async function giveSiteBack(store, host) {
 }
 
 /**
+ * Gives back the access to every website. Chrome takes the default sites away with it and returns them when the
+ * extension starts again, so it does that at once. This page closes.
+ * @param {Store} store
+ */
+export async function giveEverythingBack(store) {
+  if (await giveBack(store, EVERY_PAGE)) store.browser.runtime.reload();
+}
+
+/**
  * Whether Chrome lets the extension read each site of the list, and EVERYWHERE. A person can take that back in Chrome at
  * any time; the worker reports it like a change of settings, so it is looked up again whenever those change.
  * @param {Store} store

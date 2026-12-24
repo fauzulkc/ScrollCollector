@@ -11,6 +11,7 @@ export const WhatChanged = ({ store }) => (
     <ul>
       <li><strong>Nothing you type is read.</strong> Earlier versions could save a comment you had not sent yet as if it were a post, above all on Facebook and LinkedIn. It stayed in this browser unless you exported it or had a cloud service switched on. Please look through your older posts and remove what should not be there.</li>
       <li><strong>Only posts you scroll past are read.</strong> Before, it was everything a page had loaded. New posts that a site marks as promoted are left out, unless you switch them on in the settings.</li>
+      <li><strong>Only the sites in the settings are read.</strong> Chrome still allows it every website, because earlier versions wanted that. You can give it back in the settings, below the sites.</li>
       <li><strong>Collected posts get a small picture.</strong> It is loaded from the site that shows the post, and kept in this browser.</li>
       <li><strong>Matches can change.</strong> A new model reads your posts again. None is removed: those that match none of your prompts any more are at the end of the list.</li>
     </ul>

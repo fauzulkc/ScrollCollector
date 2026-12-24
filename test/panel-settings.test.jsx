@@ -45,7 +45,7 @@ async function open({ changes = [], posts = [], status = {} } = {}) {
   const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined, fetch: () => Promise.reject(new Error('no network in a test')) });
   await app.start();
 
-  const chrome = { says: true, asked: /** @type {string[][]} */ ([]), givenBack: /** @type {string[][]} */ ([]) };
+  const chrome = { says: true, asked: /** @type {string[][]} */ ([]), givenBack: /** @type {string[][]} */ ([]), restart: vi.fn() };
   const permissions = {
     ...fake.browser.permissions,
     request: async ({ origins }) => {
@@ -73,6 +73,7 @@ async function open({ changes = [], posts = [], status = {} } = {}) {
     runtime: {
       ...fake.browser.runtime,
       getManifest: () => ({ version: '1.2.3' }),
+      reload: chrome.restart,
       onMessage: { addListener: (listener) => listeners.push(listener) },
       sendMessage: async (message) => {
         if (message.type === MESSAGE.GET_STATUS) return { ok: true, status: reported };
@@ -279,7 +280,12 @@ describe('sites', () => {
     await until(() => expect(store.settings.everySite).toBe(false));
     // Chrome would take the access to the default sites away together with this one, so it is kept, and the page says so.
     expect(chrome.givenBack).toEqual([]);
-    await sees('Only the sites above are read. Chrome keeps your permission');
+    await sees('Only the sites above are read, but Chrome still allows every website.', 'this panel closes, and what you added yourself needs your permission again.');
+
+    // They come back when the extension starts again.
+    click('Give back the access to every website');
+    await until(() => expect(chrome.restart).toHaveBeenCalledTimes(1));
+    expect(chrome.givenBack).toEqual([[...EVERY_PAGE]]);
   });
 
   it('offers Allow when Chrome no longer lets it read every website', async () => {
