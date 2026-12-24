@@ -238,6 +238,92 @@ describe('the headline and the author of a story', () => {
   });
 });
 
+describe('a post has the words of one person', () => {
+  /** A fixture with something changed in it. @param {string} name @param {(html: string) => string} change @param {string} [address] */
+  function openChanged(name, change, address) {
+    const page = EVERYWHERE.find(({ file }) => file === `${name}.html`);
+    const html = fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${page.file}`, 'utf8');
+    const changed = change(html);
+    open(address ?? page.address, changed);
+    return page.posts;
+  }
+
+  test.each([
+    ['the title of a group', '<span class="user-title user-title--team"><a class="user-group trigger-group-card" data-group-card="team" href="/g/team">team</a></span>'],
+    ['the title of a group with an address of its own', '<span class="user-title"><a href="/about/the-people-who-help">The people who help here</a></span>'],
+    ['a rank', '<a class="rank-title" href="/help/ranks">Keeper of the Gate</a>'],
+    ['a badge', '<a class="badge badge--title" href="/badges/12/first-like">First like of a post</a>'],
+    ['a badge in a line of its own', '<div class="user_title"><a href="/badges/12/first-like">First like of a post</a></div>'],
+    ['a group', '<div class="member-title"><a href="/groups/keepers-of-the-gate">Keepers of the gate</a></div>'],
+    ['a heading that leads to a group', '<h4><a href="/groups/keepers-of-the-gate">Keepers of the gate</a></h4>']
+  ])('%s beside the name of an author is no headline, and not the address of a post', (_, title) => {
+    const posts = openChanged('forum-topic', (html) => html.replaceAll(/<span class="first username">.*?<\/span>/g, `$&${title}`));
+    expect(shown(postsIn())).toEqual(posts);
+  });
+
+  test.each([
+    ['in a folder of the site', '/community/profile/12-ada-quill/'],
+    ['in a folder, with a number', '/forum/members/ada-quill.12/'],
+    ['as a file', '/member.php?u=12'],
+    ['as a file in a folder', '/board/memberlist.php?mode=viewprofile&amp;u=12'],
+    ['as a question to the one file of a site', '/index.php?action=profile;u=12'],
+    ['as a path behind the one file of a site', '/index.php?members/ada-quill.12/']
+  ])('a name in a heading is no headline, when the page of the person stands %s', (_, profile) => {
+    const answer = (/** @type {number} */ number, /** @type {string} */ name, /** @type {string} */ text) => `<div class="post"><div class="poster"><h4><a href="${profile.replace('ada-quill', name).replace('12', String(number))}" title="View the profile of ${name}">${name}</a></h4></div>
+      <div class="postarea"><a href="/topic/7#msg${number}" title="Reply #${number} - November 2, 2026, 10:12">#${number}</a><div class="inner">${text}</div></div></div>`;
+    open('https://board.example/topic/7', `<main><h1>Gates</h1><div id="forumposts">${answer(1, 'ada-quill', PARAGRAPH)}${answer(2, 'ben-thistle', 'I have the key.')}${answer(3, 'cleo-marsh', `${PARAGRAPH} ${PARAGRAPH}`)}</div></main>`);
+    expect(postsIn()).toMatchObject([
+      { author: 'ada-quill', url: 'https://board.example/topic/7#msg1', text: PARAGRAPH },
+      { author: 'ben-thistle', url: 'https://board.example/topic/7#msg2', text: 'I have the key.' },
+      { author: 'cleo-marsh', url: 'https://board.example/topic/7#msg3', text: `${PARAGRAPH} ${PARAGRAPH}` }
+    ]);
+  });
+
+  /** Where a page says that its main part begins. */
+  const MAIN = {
+    'nowhere': '',
+    'around everything': '<div id="main-outlet"',
+    'around the posts': '<section class="topic-area"',
+    'on the posts': '<div class="post-stream"'
+  };
+  const TOPIC = 'https://talk.gates.example/t/which-gate-is-yours/7';
+  const OPENED = ['', '/1', '/3', '/41', '?page=3'].flatMap((place) => ['', TOPIC, `${TOPIC}?page=3`].flatMap((canonical) => Object.keys(MAIN).map((main) => ({ place, canonical, main }))));
+
+  test.each(OPENED)('a discussion that is opened at "$place", with the canonical address "$canonical" and a main part $main', ({ place, canonical, main }) => {
+    const posts = openChanged('forum-topic', (html) => html
+      .replace('</title>', `$&${canonical && `<link rel="canonical" href="${canonical}">`}`)
+      .replace(MAIN[main] || 'nothing', `${MAIN[main]} role="main"`), `${TOPIC}${place}`);
+    expect(shown(postsIn())).toEqual(posts);
+  });
+
+  test.each(OPENED)('later answers only, opened at "$place", with the canonical address "$canonical" and a main part $main', ({ place, canonical, main }) => {
+    const posts = openChanged('forum-topic', (html) => html
+      .replaceAll(/yours\/7\/(\d)"/g, (_, number) => `yours/7/${Number(number) + 38}"`)
+      .replace('</title>', `$&${canonical && `<link rel="canonical" href="${canonical}">`}`)
+      .replace(MAIN[main] || 'nothing', `${MAIN[main]} role="main"`), `${TOPIC}${place}`);
+    const [first, ...others] = posts.map((post, i) => ({ ...post, url: `${TOPIC}/${39 + i}` }));
+    expect(shown(postsIn())).toEqual([{ ...first, text: first.text.replace('Which gate is yours?\n\n', '') }, ...others]);
+  });
+
+  test('a topic whose title leads to an address of another kind', () => {
+    const [first, second] = openChanged('forum-classic', (html) => html, 'https://board.oldradios.example/viewtopic.php?p=5002');
+    // The headline of the answer leads to the page itself. It repeats that of the topic.
+    expect(shown(postsIn())).toEqual([first, { ...second, text: second.text.replace('Re: Which valve is this?\n\n', '') }]);
+  });
+
+  test.each([
+    ['with an address that says nothing', '<h1><a class="fancy-title" href="/topics/which-gate">Which gate is yours?</a></h1>'],
+    ['on another site', '<h1><a class="fancy-title" href="https://gates.example/stories/which-gate">Which gate is yours?</a></h1>'],
+    ['that is no main one', '<h2 class="title"><a href="/topics/which-gate">Which gate is yours?</a></h2><h3><a href="/t/rust-on-hinges/9">Rust on hinges</a></h3>']
+  ])('a title %s never brings several people into one post', (_, title) => {
+    const posts = openChanged('forum-topic', (html) => html.replace(/<h1>.*?<\/h1>/, title).replace(/<title>.*?<\/title>/, '<title>Gate Talk</title>'), `${TOPIC}/41`);
+    const read = postsIn();
+    for (const { author, text } of posts.slice(1)) expect(read.filter((post) => post.text.includes(text))).toMatchObject([{ author }]);
+    expect(read.filter((post) => post.text.includes('Mine is behind the bakery'))).toMatchObject([{ author: 'ben' }]);
+    expect(read.filter((post) => /bakery/.test(post.text) && /Green/.test(post.text))).toEqual([]);
+  });
+});
+
 describe('the author of an article', () => {
   const byline = '<p>By <a href="/u/ada">Ada Quill</a></p>';
   const facts = (/** @type {object} */ author) => JSON.stringify({ '@graph': [{ '@type': 'WebSite' }, { '@type': ['NewsArticle'], author }] });
