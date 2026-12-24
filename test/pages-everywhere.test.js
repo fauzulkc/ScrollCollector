@@ -253,6 +253,21 @@ describe('the author of an article', () => {
     expect(postsIn()).toMatchObject([{ author: 'Ada Quill', authorUrl: 'https://gates.example/u/ada' }]);
   });
 
+  test('the one a page gives itself, if this name is above the text and the one for search engines is nowhere', () => {
+    const told = (/** @type {string} */ name) => `<head><meta name="author" content="Ada Quill"><script type="application/ld+json">${facts({ '@type': 'Person', name })}</script></head>`;
+    const page = (/** @type {string} */ name, /** @type {string} */ above) => `${told(name)}<main><article><h1>The gate opens again</h1>${above}${TEXT}</article></main>`;
+    open('https://gates.example/stories/1', page('Gates staff reporter', '<p>Ada Quill</p>'));
+    expect(postsIn()).toMatchObject([{ author: 'Ada Quill' }]);
+    open('https://gates.example/stories/2', page('Ben Thistle', ''));
+    expect(postsIn()).toMatchObject([{ author: 'Ben Thistle' }]);
+  });
+
+  test('not what the box of facts beside an article calls its subject', () => {
+    const facts = '<table class="infobox vcard"><caption class="infobox-title fn">Garden gate</caption><tr><th>Made of</th><td>wood, iron, patience and a great deal of paint</td></tr></table>';
+    open('https://wiki.example/wiki/Gate', `<head>${PUBLISHED}</head><main><h1>Gate</h1><div>${facts}${TEXT}</div></main>`);
+    expect(postsIn()).toMatchObject([{ author: '', text: `Gate\n\n${PARAGRAPH}\n\n${PARAGRAPH}` }]);
+  });
+
   test('not the first words of a text that begins with "By"', () => {
     const beginning = 'By 1950 the gate had been closed for so long that even the oldest people of the town could not say who had the key, or whether there was one.';
     open('https://gates.example/stories/1', `<main><article><h1>The gate opens again</h1><p>${beginning}</p>${TEXT}</article></main>`);

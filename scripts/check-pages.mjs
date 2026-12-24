@@ -15,6 +15,7 @@ const PAGES = [
   'https://huggingface.co/blog',
   'https://wordpress.org/news/',
   'https://text.npr.org/',
+  'https://arxiv.org/list/cs.CL/recent',
   'https://www.youtube.com/@NASA/videos'
 ];
 /** Answers of sites that do not want automated visits. */

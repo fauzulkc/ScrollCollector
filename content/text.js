@@ -96,7 +96,8 @@ export function textOf(root, { without = '' } = {}) {
     const style = getComputedStyle(element);
     if (isUnseen(style) || (!element.firstElementChild && SEE_MORE.test(element.textContent))) return;
     if (isInLine(element)) {
-      if (parseFloat(style.marginLeft) > 1) write(' ');
+      // Between the entries of a list in one line stands a dot, or a comma, that only its style shows.
+      if (parseFloat(style.marginLeft) > 1 || element.tagName === 'LI') write(' ');
       // The lines inside a box that stands in a line are its own.
       if (style.display.startsWith('inline-')) writeLines(textOf(element, { without }));
       else readInside(element, style);

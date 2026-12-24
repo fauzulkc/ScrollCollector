@@ -198,6 +198,15 @@ export const EVERYWHERE = [
     ]
   },
   {
+    file: 'papers.html',
+    address: 'https://papers.example/list/doors/recent',
+    posts: [
+      post('https://papers.example/abs/2611.01441', 'Ada Quill', 'https://papers.example/search/doors?searchtype=author&query=Quill', 'HingeBench: Do Gates Know When They Are Open?'),
+      post('https://papers.example/abs/2611.02441', 'Cleo Marsh', 'https://papers.example/search/doors?searchtype=author&query=Marsh', 'Rust\n\nWe leave forty gates in the rain for a year and count what is left of them.'),
+      post('https://papers.example/abs/2611.03441', 'Odalys Penn', 'https://papers.example/search/doors?searchtype=author&query=Penn', 'A Short History of the Latch')
+    ]
+  },
+  {
     file: 'flat-news.html',
     address: 'https://kettleweekly.example/',
     posts: [

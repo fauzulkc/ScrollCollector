@@ -33,6 +33,7 @@ describe('the words of a post are those a person sees', () => {
     ['a word in two colours stays one word', 'un<b>believ</b><i>able</i>', 'unbelievable'],
     ['spaces are where the screen has them', '  One <b> two</b>\n   three ', 'One two three'],
     ['also those that are only a margin', '<span>One</span><span style="margin-left: 4px">two</span>', 'One two'],
+    ['the entries of a list in one line stay apart, although only their style shows a dot between them', '<ul><li style="display: inline">flour</li><li style="display: inline">water</li></ul>', 'flour water'],
     ['code keeps its lines', '<pre style="white-space: pre">one()\ntwo()</pre>', 'one()\ntwo()'],
     ['an emoji that is a picture is a character, a photo is not', 'Soup <img alt="🍲"> today<img alt="A bowl of soup">', 'Soup 🍲 today'],
     ['words for screen readers are not doubled', '<span aria-hidden="true">#soup</span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden">hashtag soup</span>', '#soup'],

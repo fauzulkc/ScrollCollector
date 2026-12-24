@@ -102,7 +102,7 @@ describe('sites', () => {
   });
 
   it('are refused when no website can have that name', () => {
-    for (const host of ['', 'reddit', 'not a site', undefined]) expect(refusal({ type: 'set-site', host, enabled: true })).toBe('That does not look like a website. Type its address, for example example.com.');
+    for (const host of ['', 'reddit', 'not a site', 'co.uk', undefined]) expect(refusal({ type: 'set-site', host, enabled: true })).toBe('That does not look like a website. Type its address, for example example.com.');
   });
 });
 

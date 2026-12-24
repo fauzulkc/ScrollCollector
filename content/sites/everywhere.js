@@ -25,13 +25,18 @@ import { NOT_TEXT, isDraft, isInLine, isShown, isTyped, textOf } from '../text.j
 
 const HEADING = ':is(h1, h2, h3, h4, h5, h6, [role="heading"])';
 const MARKED_TITLE = 'a:is([class*="title" i], [class*="headline" i], [slot="title"], [data-testid*="title" i]), :is([class*="title" i], [class*="headline" i]) > a';
+/** In a list of papers the title of an entry is no link and no heading, and the link stands with its number in the line above. */
+const ENTRY_TITLE = 'dd [class*="title" i]:not(a, :has(a))';
+/** What stands before a title that says what it is. */
+const TITLE_LABEL = /^title:\s*/i;
 /** The text of a link that is only an address. */
 const ADDRESS = /^\s*(?:https?:\/\/|www\.)\S+\s*$/i;
 const READ_MORE = /^\W*(?:(?:read (?:more|on|the|full)|continue reading|full (?:story|article)|more (?:about|on|info|details))\b|more\W*$)/i;
 const COMMENTS = /\b(?:comments?|discuss(?:ion)?|replies|responses)\b/i;
 
 const ARTICLE_AUTHOR = '[rel~="author"], [itemprop~="author"], [class*="author" i]:not([class*="authority" i]), [class*="byline" i]';
-const MARKED_AUTHOR = `${ARTICLE_AUTHOR}, [class*="username" i], .fn`;
+/** The last one is the name of a thing where it stands in a box of facts. */
+const MARKED_AUTHOR = `${ARTICLE_AUTHOR}, [class*="username" i], .fn:not(table *, [class*="infobox" i] *)`;
 const AUTHOR = `${MARKED_AUTHOR}, a:is([href*="/@"], [href*="/~"], [href*="/u/"], [href*="/user/"], [href*="/users/"], [href*="/member"], [href*="/profile"], [href*="/people/"], [href*="/author"], [href*="/by/"], [href*="/contributor"])`;
 /** The page of a person. */
 const PROFILE = /^\/(?:[@~][^/]+|(?:u|users?|members?|profiles?|people|authors?|by|contributors?)\/[^/]+(?:\/[^/]+)?)\/?$/i;
@@ -55,7 +60,7 @@ const SEPARATOR = /^[•·|–—]$/;
 
 /** What stands around the posts of a page, and what sites call it. */
 const LANDMARK = 'nav, aside:not(:has(h1)), dialog, [role="navigation"], [role="complementary"], [role="contentinfo"], [role="banner"], [role="search"], [role="dialog"], #secondary';
-const SURROUNDING = nameTest('ads?|advert\\w*|billboard|sponsor\\w*|banner|newsletter\\w*|subscribe|cookies?|consent|(?<!(?:has|with|no)-)sidebar|breadcrumbs?|pagination|sharing|social-\\w+|menu|nav|navbar|navigation|toolbar|modal|tooltip|(?:log|sign)-?(?:in|up)|site-footer|related|recommend\\w*|most-(?:read|popular|viewed|watched)');
+const SURROUNDING = nameTest('ads?|advert\\w*|billboard|sponsor\\w*|banner|newsletter\\w*|subscribe|cookies?|consent|(?<!(?:has|with|no)-)sidebar|breadcrumbs?|pagination|sharing|social-\\w+|infobox|menu|nav|navbar|navigation|toolbar|modal|tooltip|(?:log|sign)-?(?:in|up)|site-footer|related|recommend\\w*|most-(?:read|popular|viewed|watched)');
 /** What a page calls the place where it shows a draft, and the fields for more than one line. */
 const PREVIEW = /preview/i;
 const EDITOR = 'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .CodeMirror, .ace_editor, .monaco-editor';
@@ -78,6 +83,8 @@ const OTHER_PAGES = [
   /^\/c\/.+\/\d+\/?$|\/forums\/[^/]+\.\d+\/?$|\/(?:viewforum|forumdisplay)\.php$/i,
   /\/20\d\d(?:\/\w{1,3}){0,2}\/?$/
 ];
+/** What asks the same page for other entries, or for another order of them. */
+const PAGING = /[?&](?:page|paged|skip|start|offset|show|limit|per_page|sort|order)=/i;
 
 /** Characters of running text that make an article: when something else says that it is one, and when nothing does. */
 const SHORT_ARTICLE = 120;
@@ -246,13 +253,13 @@ function restOf(card, address) {
 
 /** @param {Element} part @returns {Title[]} */
 function titlesIn(part) {
-  return within(part, `${HEADING}, a[href]`).map((element) => remembered(look.titles, element, titleAt)).filter((title) => title !== null);
+  return within(part, `${HEADING}, ${ENTRY_TITLE}, a[href]`).map((element) => remembered(look.titles, element, titleAt)).filter((title) => title !== null);
 }
 
-/** @param {Element} element a heading or a link @returns {Title|null} */
+/** @param {Element} element a heading, the title of an entry or a link @returns {Title|null} */
 function titleAt(element) {
   if (!isOutside(element)) return null;
-  const isHeading = element.matches(HEADING);
+  const isHeading = element.matches(`${HEADING}, ${ENTRY_TITLE}`);
   if (!isHeading && (element.closest(HEADING) || element.querySelector(HEADING))) return null;
   const isMarked = isHeading || element.matches(MARKED_TITLE);
   if (!isMarked && !(saysWhatItIs(element) && standsAlone(element, 1))) return null;
@@ -266,7 +273,7 @@ function saysWhatItIs(link) {
   return !isSomethingElse && hasWords(textOf(link, { without: MOMENT }), HEADLINE);
 }
 
-/** The link of a heading: around it, in it, laid over its card, or "Read more" below it. @param {Element} heading @returns {HTMLAnchorElement|null} */
+/** The link of a heading: around it, in it, laid over its card, "Read more" below it, or in the line above an entry. @param {Element} heading @returns {HTMLAnchorElement|null} */
 function linkOf(heading) {
   const title = foldText(heading.textContent);
   const isMost = (/** @type {string} */ text) => foldText(text).length > title.length / 2;
@@ -279,7 +286,8 @@ function linkOf(heading) {
     const overlay = linksOf(card, '[aria-label]').find((link) => isMost(labelOf(link)) && title.includes(foldText(labelOf(link))));
     if (overlay) return overlay;
   }
-  return null;
+  const term = heading.closest('dd')?.previousElementSibling;
+  return (term?.matches('dt') && linksOf(term).find((link) => isStoryAddress(cleanUrl(link.href)))) || null;
 }
 
 /**
@@ -316,6 +324,7 @@ function hasWordsBeside(piece, side, count) {
 /** @param {string} address */
 function isStoryAddress(address) {
   if (!address || address === cleanUrl(location.href) || address === look.address) return false;
+  if (PAGING.test(address) && new URL(address).pathname === location.pathname) return false;
   return !isOnThisSite(address) || !isOtherPage(address);
 }
 
@@ -337,7 +346,7 @@ function readStory(card, { element, address, isMarked }) {
   const lines = textOf(element).split('\n').filter(Boolean);
   // A word above the headline says what it is about.
   const separator = hasWords(lines[0] ?? '', HEADLINE) ? ' ' : ': ';
-  const headline = isMarked ? lines.join(separator) : lines.find((line) => hasWords(line, HEADLINE)) ?? '';
+  const headline = isMarked ? lines.join(separator).replace(TITLE_LABEL, '') : lines.find((line) => hasWords(line, HEADLINE)) ?? '';
   // What stands above a headline is a label, or a note about the story.
   const isLeftOut = (/** @type {Element} */ part) => isNotOwn(part) || (isMarked && (part === element || (isBefore(part, element) && !part.contains(element))));
   const parts = [card, ...restOf(card, address)];
@@ -457,9 +466,9 @@ function articleIn(root) {
   const isMarked = isPublished || body.closest('article') !== null;
   // However short a text is, somebody wrote it if it is dated with a link to itself.
   if (weight < SHORT_ARTICLE) return linksOf(element).some(isPermanent) ? article : null;
-  // Headlines with a few lines below each of them are a list, whatever the page says.
+  // Headlines with a few lines below each of them are a list, whatever the page says. So is the first entry of many.
   const headlines = Array.from((isMarked ? body : root).querySelectorAll('*')).filter((part) => kinds.get(part) === 'story').length;
-  const isList = headlines > 2 && weight / headlines < 100;
+  const isList = (headlines > 2 && weight / headlines < 100) || (!isMarked && titlesIn(body).some((one) => one.element.matches(ENTRY_TITLE)));
   return !isList && (isMarked || hasByline(element) || paragraphsOf(body, weights) >= LONG_ARTICLE) ? article : null;
 }
 
@@ -562,10 +571,13 @@ function authorOfSite() {
  * @returns {Author}
  */
 function authorOfArticle(element, guess) {
+  const isShown = (/** @type {string} */ name) => name !== '' && element.textContent.includes(name);
   const fact = factsOfPage().filter(isArticle).flatMap(({ author }) => author ?? []).find(({ name }) => name);
-  const isShown = fact?.['@type'] === 'Person' && fact.name !== guess?.author && element.textContent.includes(fact.name);
-  if (guess && !isShown) return guess;
-  return fact ? { author: String(fact.name), authorUrl: cleanUrl(String(fact.url ?? '')) } : authorOfSite();
+  const told = String(fact?.name ?? '');
+  if (guess && !(fact?.['@type'] === 'Person' && told !== guess.author && isShown(told))) return guess;
+  const site = authorOfSite();
+  // Some tell them "Staff reporter", and everybody else who it was.
+  return told && (isShown(told) || !isShown(site.author)) ? { author: told, authorUrl: cleanUrl(String(fact.url ?? '')) } : site;
 }
 
 /** The address of the page as it wants to be known. */

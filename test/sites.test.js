@@ -1,6 +1,6 @@
 /** Which sites are read, and what a person means by a name they type. */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SITES, defaultSiteOf, isReadable, isWithin, normalizeHost, pagesOf, siteMeantBy, siteOf } from '../lib/sites.js';
+import { DEFAULT_SITES, defaultSiteOf, isReadable, isSharedEnding, isWithin, normalizeHost, pagesOf, siteMeantBy, siteOf } from '../lib/sites.js';
 import { defaultSettings } from '../lib/settings/settings.js';
 
 describe('a host name', () => {
@@ -32,6 +32,11 @@ describe('a host name', () => {
   it.each(['', '   ', 'reddit', 'not a url', 'exa mple.com', '-example.com', 'example..com', '.com', 'https://', '@ada', 'exam_ple.com', '<b>.com', null, undefined, 42, {}])('%j is none', (typed) => {
     expect(normalizeHost(typed)).toBe('');
   });
+});
+
+describe('the end that many websites share', () => {
+  it.each(['co.uk', 'ac.uk', 'com.au', 'co.jp', 'or.at', 'com.br'])('%s is no website', (host) => expect(isSharedEnding(host)).toBe(true));
+  it.each(['gov.uk', 'net.hr', 'x.com', 'shop.co.uk', 'web.de', 'co.example', 'medium.com', ''])('%s may be one', (host) => expect(isSharedEnding(host)).toBe(false));
 });
 
 describe('the site of a post', () => {

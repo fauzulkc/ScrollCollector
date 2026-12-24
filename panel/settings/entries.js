@@ -1,6 +1,6 @@
 /** What a person typed into a box, the way it is stored, or the reason why it cannot be. Pure. */
 import { typedAddress } from '../../lib/identity.js';
-import { siteMeantBy } from '../../lib/sites.js';
+import { isSharedEnding, siteMeantBy } from '../../lib/sites.js';
 
 /** @typedef {{ value: string, problem?: undefined } | { value?: undefined, problem: string }} Entry */
 
@@ -13,7 +13,9 @@ export function readAuthor(text) {
 
 /** @param {string} text @returns {Entry} */
 export function readSite(text) {
+  if (/^[^\s/:]+@[^\s/]+$/.test(text)) return { problem: 'This is an e-mail address. Type the address of the website, like example.com.' };
   const host = siteMeantBy(text);
+  if (isSharedEnding(host)) return { problem: `Many websites end with ${host}. Type the whole address, like example.${host}.` };
   return host ? { value: host } : { problem: 'This is not the address of a website. Type it like example.com.' };
 }
 
