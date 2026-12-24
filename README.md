@@ -6,6 +6,8 @@ You write what you are looking for, in your own words. While you scroll LinkedIn
 Medium, GitHub, Hacker News or a site you add, the posts that match are collected in Chrome's side panel. A small language
 model inside the extension compares each post with your words, on your computer. There is no account and no server.
 
+<img src="docs/images/panel.png" width="800" alt="The side panel twice. On the left, in light colours, all collected posts, each with the prompt it matches and how strongly. On the right, in dark colours, only the posts that match the prompt Bread, the strongest first. People and posts are invented.">
+
 ## What it does
 
 - **Several prompts, each with its own list.** Every post shows which prompts it matches. Under a prompt the strongest

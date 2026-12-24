@@ -18,6 +18,7 @@
     "test:browser": "playwright test",
     "check:pages": "node scripts/check-pages.mjs",
     "perf": "node scripts/perf.mjs",
+    "pictures": "node scripts/pictures.mjs",
     "release:check": "node scripts/check-release.mjs",
     "package": "node scripts/build.mjs && node scripts/check-release.mjs && node scripts/package.mjs"
   },

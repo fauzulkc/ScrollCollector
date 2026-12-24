@@ -10,6 +10,7 @@ as `scripts/manifest.mjs`, `lib/sites.js` or anything that sends something. Noth
 ## Package
 - Upload: `releases/scrollcollector-<version>.zip`, made and checked by `npm run package`.
 - The store refuses a version that is equal to or lower than the one it has.
+- Pictures of 1280 by 800: `docs/images/store-1.png` to `store-3.png`, made by `npm run pictures` from invented posts.
 
 ## Description
 In the manifest, at most 132 characters:

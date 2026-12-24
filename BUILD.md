@@ -33,6 +33,7 @@ choose that one.
 | `npm run test:browser` | runs the browser tests on `dist/ext`, so build first. They need Chrome for Testing, once: `npx playwright install --no-shell chromium` (on a new Linux also `npx playwright install-deps chromium`) |
 | `npm run check:pages` | opens public pages with `dist/ext` and prints what is read there. By hand, before a release |
 | `npm run perf` | measures the budgets of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for `dist/ext` and says how each was measured |
+| `npm run pictures` | makes the pictures for the README and the store in `docs/images`, from invented posts |
 | `npm run release:check` | says what keeps `dist/ext` from being released, if anything does; `npm run release:check -- <folder>` looks at another folder |
 | `npm run package` | builds, checks, and writes `releases/scrollcollector-<version>.zip` for the store |
 
