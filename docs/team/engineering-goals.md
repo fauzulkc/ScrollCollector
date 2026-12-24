@@ -8,8 +8,8 @@ date, never written over.
 | Goal | For decision | State |
 |---|---|---|
 | **ENG-1** · lenses data model | DEC-6 | **shipped in 0.11.0** (tag `v0.11.0`, origin/main `dad4faa`): merged leg 842/842 unit, 42/42 e2e (🧭 CEO's run) |
-| **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | trial built: `0ea9017` + `b13a446` on `feat/image-previews`, synced to `D:\code\ScrollCollector-previews-dev`; M1/M2 await the owner's feed |
-| **ENG-3** · meet the System 1 tag gates honestly | DEC-9 | parked 2026-10-11: probe + pre-registered genre cues failed; gates stay red (see Record) |
+| **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | **rides in 0.12.0**, built anew for its data layer (`lib/previews/`, `worker/previews.js`); the trial of 0.11.0 (`0ea9017`, `b13a446` on `feat/image-previews`) is superseded and its M1/M2 are not needed any more |
+| **ENG-3** · meet the System 1 tag gates honestly | DEC-9 | **closed 2026-12-24, superseded by ENG-4:** the scorer those gates measured is gone; topics come from a fitted layer on the new model, judged on the exam. DEC-9's ban on accuracy claims stays |
 | **ENG-4** · the best on-device model for matching prompts | DEC-3, DEC-6 | model chosen on `eval/sets/dev` 2026-12-24 (LEAF-mt); exam passed 2026-12-24: **adopted**, topic layer adopted |
 
 ---
