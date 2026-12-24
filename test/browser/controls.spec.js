@@ -338,13 +338,15 @@ test.describe('a collection of 60 posts', () => {
     expect((await focus()).name).toMatch(/^Post by /);
     await expect(panel.locator('.card').first()).toHaveAttribute('aria-describedby', removed);
 
-    // The same with Ctrl+Z, wherever the focus is; but in a text field it belongs to the text.
+    // The same with Ctrl+Z, wherever the focus is; but what was written in a text field since then comes first.
     await panel.locator('.card').first().focus();
     await panel.keyboard.press('Delete');
     await expect(panel.locator('.tab-count')).toHaveText('53');
     const search = panel.getByRole('searchbox');
     await search.focus();
+    await panel.keyboard.type('x');
     await panel.keyboard.press('Control+z');
+    await expect(search).toHaveValue('');
     await expect(message).toHaveCount(1);
     await filter('Site').focus();
     await panel.keyboard.press('Control+z');

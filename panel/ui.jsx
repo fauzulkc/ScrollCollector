@@ -4,6 +4,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { count } from './format.js';
+import { SHOWN_NOTICES } from './store.js';
 
 /** @typedef {import('./store.js').Store} Store */
 /** @typedef {import('preact').ComponentChildren} Children */
@@ -230,8 +231,9 @@ export function Dialog({ title, children, confirm, danger = false, onConfirm, on
 }
 
 /**
- * Short messages at the bottom of the panel, read out by screen readers. Ctrl+Z does what the last "Undo" offers. When
- * a message with the focus goes away, the focus returns to where it came from.
+ * Short messages at the bottom of the panel, read out by screen readers. Ctrl+Z does what the last "Undo" offers, also
+ * while newer messages are shown instead of it. When a message with the focus goes away, the focus returns to where it
+ * came from.
  * @param {{ store: Store }} props
  */
 export function Notices({ store }) {
@@ -252,18 +254,31 @@ export function Notices({ store }) {
   };
 
   useEffect(() => {
-    const onKeyDown = (/** @type {KeyboardEvent} */ event) => {
-      if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.ctrlKey || event.metaKey) || isTyping(event.target)) return;
-      const undoable = store.notices.findLast(({ action }) => action?.label === 'Undo');
-      if (undoable) act(undoable);
+    /** The newest message at the moment somebody last wrote into a text box. @type {WeakMap<object, number>} */
+    const written = new WeakMap();
+    const onInput = (/** @type {Event} */ event) => {
+      // A switch and a choice send a plain event: nothing was written.
+      if (event instanceof InputEvent && event.target) written.set(event.target, store.notices.at(-1)?.id ?? 0);
     };
+    const onKeyDown = (/** @type {KeyboardEvent} */ event) => {
+      if (event.key.toLowerCase() !== 'z' || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+      const undoable = store.notices.findLast(({ action }) => action?.label === 'Undo');
+      // What was written after the message is taken back first, by the browser.
+      if (!undoable || (written.get(event.target ?? document) ?? 0) >= undoable.id) return;
+      event.preventDefault(); // the browser would also take back the last words in the search box
+      act(undoable);
+    };
+    document.addEventListener('input', onInput);
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('input', onInput);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [store]);
 
   return (
     <div ref={box} class="notices" role="status" onFocusIn={({ relatedTarget }) => { if (relatedTarget instanceof HTMLElement && !box.current?.contains(relatedTarget)) cameFrom.current = relatedTarget; }}>
-      {store.notices.map((notice) => (
+      {store.notices.slice(-SHOWN_NOTICES).map((notice) => (
         <div class="notice" key={notice.id}>
           <span>{notice.text}</span>
           {notice.action && <button type="button" class="notice-action" title={notice.action.label === 'Undo' ? 'Undo (Ctrl+Z)' : undefined} onClick={() => act(notice)}>{notice.action.label}</button>}

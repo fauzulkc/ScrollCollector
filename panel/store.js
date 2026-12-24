@@ -16,7 +16,10 @@ import { arrange, NO_CHOICES, study } from './view.js';
 /** @typedef {import('../lib/messages.js').Status} Status */
 /** @typedef {import('./view.js').PanelPost} PanelPost */
 /** @typedef {import('./view.js').Choices} Choices */
-/** @typedef {{ id: number, text: string, action?: { label: string, run: () => void } }} Notice   a short message at the bottom of the panel */
+/** @typedef {{ id: number, text: string, action?: { label: string, run: () => void }, stays?: boolean }} Notice   a short message at the bottom of the panel */
+
+/** So many messages are shown at a time, the newest. */
+export const SHOWN_NOTICES = 2;
 
 export class Store {
   /** @param {{ browser?: typeof chrome, openFile?: (path: string) => Promise<Response> }} [environment] */
@@ -40,8 +43,10 @@ export class Store {
     this.status = undefined;
     /** @type {Choices} */
     this.choices = { ...NO_CHOICES };
-    /** @type {Notice[]} */
+    /** @type {Notice[]} the oldest first; the last SHOWN_NOTICES are shown, the others can still be answered */
     this.notices = [];
+    /** The id of the newest message there has been: a later one always has a higher id. */
+    this.lastNotice = 0;
     /** @type {Set<() => void>} */
     this.listeners = new Set();
     /** What was computed from the posts as they are now (panel/view.js): changing a prompt does not repeat it. @type {Map<string, any>} */
@@ -223,12 +228,20 @@ export class Store {
     return answer;
   }
 
-  /** Shows a short message. @param {string} text @param {Notice['action']} [action] @param {number} [seconds] */
+  /**
+   * Shows a short message. One that offers something can be answered until its time is over, however many follow it.
+   * @param {string} text
+   * @param {Notice['action']} [action]
+   * @param {number} [seconds]   Infinity: it stays until dismiss(), for a piece of work that takes long
+   * @returns {number} its id
+   */
   notify(text, action, seconds = 6) {
-    const notice = { id: Date.now() + Math.random(), text, action };
-    this.notices = [...this.notices.slice(-2), notice];
-    setTimeout(() => this.dismiss(notice.id), seconds * 1000);
+    const id = ++this.lastNotice;
+    const notices = [...this.notices, { id, text, action, stays: seconds === Infinity }];
+    this.notices = notices.filter((notice, i) => notice.action || notice.stays || i >= notices.length - SHOWN_NOTICES);
+    if (seconds !== Infinity) setTimeout(() => this.dismiss(id), seconds * 1000);
     this.changed();
+    return id;
   }
 
   /** @param {number} id */
