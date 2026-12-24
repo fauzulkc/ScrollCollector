@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <!-- The panel itself never talks to the network: only the service worker may, and only where the person said so. -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self'">
+  <title>ScrollCollector</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body id="panel"></body>
+</html>

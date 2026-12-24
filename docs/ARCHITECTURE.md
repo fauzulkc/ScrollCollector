@@ -1,181 +1,153 @@
 # How ScrollCollector works (from 0.12.0)
 
-This is the contract every module is built against. If code and this page disagree, one of them is a
-bug: fix it in the same commit.
+The contract every module is built against. If code and this page disagree, one of them is a bug: fix it in the
+same commit. Types and field meanings are in the code, where they are used; this page says why and where.
 
 ## 1. One idea
 
 **Store facts. Compute everything else.**
 
-A post's text, author, link and time never change. They are stored once, together with one small
-vector that says what the text means. Everything a person can change (prompts, topics, strictness,
-ignore lists) is applied by computation when something is looked at. It is never written into posts.
+What a post says, who wrote it and what the person did with it are facts. They are stored once, in one record,
+together with a small vector: what the model understood. Everything that can change with a setting (matches,
+topics, what is hidden) is computed when somebody looks. It is never written into a post.
 
-What follows from that:
-
-- Changing a prompt means embedding one short text and multiplying it with the stored vectors. There
-  is no re-check job, no queue, no progress bar, nothing stale and nothing to repair.
+- Changing a prompt means reading one short text and multiplying it with the stored vectors. There is no re-check
+  job, no queue, no progress bar, nothing stale and nothing to repair.
 - Saving a post writes that post. It never reads or writes the rest of the collection.
-- The worker and the panel cannot disagree, because both call the same functions on the same facts.
+- The worker and the panel cannot disagree: both call the same functions on the same facts.
 
-Rules that keep it that way (review rejects a change that breaks one):
+Rules that keep it that way (a review rejects a change that breaks one):
 
-1. No score, match, band, computed topic or "hidden" flag is ever stored on a post.
-2. The service worker is the only writer of the database and of the settings. Everyone reads.
-3. Messages carry row numbers, never posts and never the collection.
-4. A rule exists once. If the worker and the panel both need it, it is a pure function in `lib/`.
-5. Nothing is downloaded at runtime. The only generative model is the one built into the browser.
+1. No strength, match, computed topic or "hidden" flag is ever stored.
+2. The service worker is the only writer of the database, the settings and the keys. Everyone else reads.
+3. Messages carry row numbers, not posts. (One exception: `RESTORE_POSTS`, from a file.)
+4. A rule exists once. If two parts need it, it is a pure function in `lib/`.
+5. No code and no model is ever downloaded. The only model that writes text is the one built into the browser.
+6. Nothing is written into a web page, and nothing a person types there is ever read.
 
 ## 2. Budgets
 
-Measured by `npm run perf` in Chrome for Testing on the owner's machine, 0.11.0 beside the new build.
-A change that breaks a budget does not land.
+`npm run perf` measures them in Chrome for Testing, the released version beside the new build.
 
 | What a person feels | Budget |
 |---|---|
 | Package to download | at most 24 MB |
-| Extension memory with the model loaded and the panel open on 2,000 posts | at most 150 MB |
+| Memory with the model loaded and the panel open on 2,000 posts | at most 150 MB |
 | Cold start until the first post is decided | at most 1 s |
-| Saving 8 posts, 10,000 in the collection | at most 20 ms besides the model |
+| Saving 8 posts with 10,000 in the collection | at most 20 ms besides the model |
 | Reading one 40-token post with the model | at most 25 ms |
-| Prompt edited until the list is right, 10,000 posts | at most 150 ms |
-| Panel opened until the first posts show, 10,000 posts | at most 500 ms |
-| A key pressed in search, 10,000 posts | at most 16 ms |
-| Page elements in the panel, any collection size | at most 3,000 |
+| A changed prompt is applied to 10,000 posts | at most 150 ms |
+| Opening the panel on 2,000 posts until the list is drawn | at most 500 ms |
+| One key typed in the search box, 10,000 posts | at most 16 ms of computing |
+| Nodes in the panel's page | at most 3,000 |
 
-## 3. The facts
+## 3. Map
 
-### 3.1 The collection: IndexedDB database `scrollcollector`, version 1
-
-`posts`, key `row` (auto-increment integer, never reused), indexes `byKey` (unique) on `key` and
-`byContent` on `contentKey`:
-
-```js
-/**
- * @typedef {object} Post
- * @property {number} row
- * @property {string} key          identity on its site: 'li:…', 'x:…', 'yt:…', 'fb:…', 'ig:…', 'gh:…', 'md:…', 'hn:…', 'u:<canonical url>', 'h:<site>:<hash>'
- * @property {string} contentKey   fingerprint of folded text + folded author: the same post under another identity
- * @property {string} site         host without 'www.', x.com for twitter.com
- * @property {string} url          permalink, '' when unknown
- * @property {string} author       '' when unknown
- * @property {string} authorUrl    '' when unknown
- * @property {string} text         at most MAXIMUM_TEXT (4,000) characters
- * @property {number} at           when it was first seen, ms
- * @property {boolean} ad          the site marked it as promoted
- * @property {boolean} collected   it has been part of the collection: never removed on its own unless the limit is reached
- * @property {boolean} favourite   the person's choice
- * @property {string|null} topic   the topic id the person chose; null = computed
- * @property {boolean} kept        the person said "keep this": never hidden by a prompt
- * @property {Record<string, Answer>} answers  second opinions by prompt fingerprint
- */
-/** @typedef {{ probability: number, by: 'browser'|'openai'|'jev', at: number }} Answer */
+```
+lib/            pure or storage; no chrome.* except storage areas that are passed in
+  engine/       the model: encoder.ts -> encoder.wasm, tokenizer, engine, vectors (VectorTable), model.js (which one)
+  matching/     matching.js (strength, bands, places), topics.js, ignore.js; calibration.js and topic-layer.js are fitted
+  collection/   database.js (shape, reading), collection.js (every write), import-v3.js
+  settings/     settings.js (shape, defaults), changes.js (every change), secrets.js (keys)
+  opinions/     browser.js, openai.js, jev.js behind one interface
+  previews/     from an image address to a small picture
+  export/       JSON, CSV, HTML; reading a JSON file back
+  sites.js  identity.js  text.js  messages.js
+worker/         the service worker: app.js (what the parts share), one module per job
+content/        the page reader: runs in web pages
+panel/          the side panel: store.js (facts), view.js (what is shown), App.jsx, ui.jsx (controls), pages/, styles/
+scripts/        build, manifest, packing the model, checks before a release
+eval/           the judged sets, fitting and comparing (not shipped)
+test/           *.test.js (Vitest, Node), browser/*.spec.js (Playwright, real Chrome with the built extension)
 ```
 
-`vectors`, key = segment number (`row >> 8`), value `{ model: string, data: Int8Array }` with
-`256 * DIMENSIONS` numbers; row `r` sits at `(r & 255) * DIMENSIONS`. All zeros = not read by the
-model yet. A segment whose `model` is not the shipped model is read again in the background, newest
-first; the import from 0.11.0 and a future model change use this one mechanism.
+## 4. Data
 
-`removed`, key = post key, value `{ at, contentKey }`: posts the person deleted, so they do not come
-back. Newest 5,000.
+**Posts**: IndexedDB `scrollcollector`, `lib/collection/database.js`. One record per post, the vector inside it.
+Measured: reading 10,000 posts takes 146 ms with vectors inside and 103 ms with vectors kept in blocks of their
+own; 43 ms at the limit are not worth a second store that must be kept in step. `row` is the name of a post
+everywhere. Stores: `posts`, `previews` (row -> small picture), `removed` (keys that must not come back), `notes`.
 
-`previews`, key = row, value = Blob: the small preview image (DEC-7).
+**Settings**: one object in `chrome.storage.local`, `lib/settings/settings.js`. Only choices are stored;
+`readSettings()` completes and repairs whatever it is given. Every change is one of `lib/settings/changes.js`.
 
-`notes`, small keyed values: `promptVectors` (`{ [fingerprint]: Float32Array }`), `imported`, `revision`.
+**Keys** of cloud services: `lib/settings/secrets.js`. The panel learns only whether one is set and how it ends.
 
-### 3.2 Settings: chrome.storage.local key `settings`, version 4
+**Collected or not.** `collected: true` once a post matched a collecting prompt, or while no prompt collects, or
+when the person marked it. Possible matches are stored with `collected: false`. A post that matches nothing is
+not stored, unless `rememberSkipped` is on. `worker/tidy.js` promotes posts a new prompt matches, forgets
+uncollected ones after 14 days or beyond the newest 2,000, and keeps the collection within 10,000: posts that no
+prompt matches any more go first, then the oldest, never a favourite or a kept one.
 
-```js
-/**
- * @typedef {object} Settings
- * @property {4} version
- * @property {boolean} paused
- * @property {Prompt[]} prompts           what the person is looking for, in their order
- * @property {Topic[]} topics             labels only; a topic never decides what is collected
- * @property {'fewer'|'balanced'|'more'} strictness
- * @property {{ host: string, enabled: boolean }[]} sites   the default sites and the person's own
- * @property {{ authors: string[], sites: string[], topics: string[], words: string[], links: string[] }} ignored
- * @property {boolean} collectAds
- * @property {boolean} rememberSkipped    keep recent posts that matched nothing, so a new prompt can find them
- * @property {{ browser: boolean, cloud: 'none'|'openai'|'jev', sendAuthor: boolean, perMinute: number, perDay: number, openai: object, jev: object }} secondOpinion
- * @property {'system'|'light'|'dark'} theme
- */
-/** @typedef {{ id: string, name: string, text: string, collects: boolean }} Prompt */
-/** @typedef {{ id: string, name: string, description: string, enabled: boolean, builtIn: boolean }} Topic */
-```
+## 5. The model: `lib/engine/`
 
-API keys stay in the top-level `secrets` key (`lib/settings/secrets.js`): never broadcast, exported or logged.
+One model, `MongoDB/mdbr-leaf-mt`, chosen by a pre-registered comparison (docs/team/engineering-goals.md, ENG-4).
+There is no model setting. `encoder.wasm` is a 6 KB BERT encoder with 8-bit weights and relaxed SIMD, written for
+this. It runs inside the service worker; the model file is streamed into its memory once. When Chrome stops the
+worker the memory is gone; starting again takes a fraction of a second. No offscreen document, no threads.
 
-## 4. The computation: `lib/matching/` (pure, no chrome APIs, shared by worker, panel and evaluation)
+The model reads English. `Reading.familiar` says whether it knows enough of a text's words. For other languages
+"alike" often only means "the same language", so such a post is never more than a possible match.
 
-```js
-fingerprint(text) -> string                         // of a prompt's or topic's text
-similarities(data, rows, weights) -> Float32Array    // one dot product per row, in lib/engine/dots
-probabilityOf(similarity) -> number                  // calibration.json, fitted on eval/sets/dev
-bandOf(probability, strictness) -> 'match'|'possible'|'none'
-judge(post, similarityByPrompt, settings) -> { bands: Map<promptId, {band, probability, by}>, shown, reason }
-topicOf(row, topicSimilarities, settings) -> topicId|null
-```
+## 6. Matching: `lib/matching/matching.js`
 
-- A second opinion (`post.answers[fingerprint(prompt.text)]`) replaces the model's probability for that prompt.
-- `shown` = favourite, or kept, or no prompt collects, or a collecting prompt has band `match`.
-  `possible` posts are offered under their prompt, collapsed, and never counted as matches.
-- An ignored topic never hides a favourite or a post that matches a collecting prompt.
+`strength` (0 to 1) is a fixed curve over the cosine of post and prompt; 0.5 is the match line of the balanced
+setting. A post is a **match**, a **possible match** or **nothing** to a prompt (`BAND`, `LINES`). A second
+opinion about exactly these words replaces the model's strength. `placeOf()` says where a post is listed.
 
-## 5. The model: `lib/engine/` (worker only)
+Topics are labels from a fixed list. They filter; they never decide what is collected. No surface says how
+accurate they are (DEC-9).
 
-- `encoder.ts` (AssemblyScript) builds to `encoder.wasm`, about 6 KB: a BERT encoder with 8-bit weights and
-  WebAssembly relaxed SIMD (Chrome 114 and later; the manifest requires 120). Products are integers, so every
-  CPU gives the same vector. One text per call, no threads.
-- `tokenizer.js`: WordPiece, checked against the reference tokenizer.
-- `engine.js`: `loadEngine() -> { model, embedPost(text): Int8Array, embedPrompt(text): Float32Array }`.
-  It runs inside the service worker; the model file is streamed into its memory. Chrome frees all of it when
-  the worker stops, and starting again takes a fraction of a second. There is no offscreen document.
-- `model.json`: name, source repository and revision, licence, dimensions, prefix, sha256. The one place.
+## 7. The worker
 
-One model ships, chosen by the pre-registered comparison (docs/team/engineering-goals.md, ENG-4). There is no
-model setting.
+`main.js` adds the listeners at once, `app.js` opens settings and collection (`app.ready`) and holds what the
+parts share. Every module exports one `create…(app)`.
 
-## 6. Collecting: `worker/collect.js`
+- `router.js`: who may ask what. Pages may send three messages, the panel all the others.
+- `collect.js`: check, look up, read, compare, store, one post at a time. The site comes from the sender.
+- `prompts.js`: what the model read from the prompts, kept in a note where the panel finds it.
+- `settings.js`: applies a change; the new prompt is read before anybody hears of it.
+- `pages.js`: where the page reader runs: default sites from the manifest, added sites once Chrome allows them.
+- `opinions.js`, `previews.js`, `tidy.js`, `status.js`, `model.js`, `posts.js`.
 
-1. A page sends `POSTS` (at most 8). The host comes from the sender, never from the payload.
-2. Drop: removed, ignored author, site, word or link; ads unless `collectAds`. Update an already stored post
-   only when the new text is longer.
-3. Read each text with the model and compute its bands.
-4. One transaction: posts and vectors. Posts that matched nothing are stored with `collected: false` when
-   `rememberSkipped` is on, otherwise dropped.
-5. Broadcast `CHANGED { rows }`. Answer the page: `collected`, `possible`, `skipped`, `ignored` or `retry`.
+Chrome may stop the worker at any time. So nothing waits only in memory that matters: open questions and unread
+posts are found again from the facts at the next start. Work no event waits for runs inside `app.keepAwake()`.
 
-`collected: false` posts: newest 2,000, at most 14 days. Collected posts: at most 10,000; when full, posts that
-nothing shows go first, then the oldest; never a favourite. The panel says so before it happens.
+## 8. Pages: `content/`
 
-## 7. Second opinions: `lib/opinions/`
+One table of sites (`content/sites/*.js`, the shape is in `content/site.js`), one watcher, one text reader.
 
-Only posts whose band is `possible` for a collecting prompt are asked about, after they are stored, one at a
-time, newest first. The list of open questions is computed from the facts; there is no stored queue.
+- **When.** A post's text is taken when it appears in the page. It is sent once at least half of the post, or half
+  of the window, has been visible in a visible tab. A feed that drops posts from the page while scrolling loses
+  nothing that was visible. A post nobody scrolled to is never sent.
+- **What.** Only what others can read: never a text box, a draft, a form field, or anything inside
+  `[contenteditable]`; no button labels, no counters; emoji images as their `alt`; the author apart from the text;
+  a quoted post as a quote with its author.
+- **Which.** Exactly one post per card with its own address and author. A comment is never the post it is under.
+- **Trouble.** A page of a known site that shows posts none of which can be read says so once (`PAGE_TROUBLE`).
+- A newer copy of the reader (after an update) replaces the older one in the same page.
 
-- `browser`: Chrome's built-in model, used automatically once Chrome has it. Free, on the device.
-- `openai` or `jev`: only when the person switched that provider on; one provider, never a chain (DEC-5).
+## 9. The panel
 
-An answer of about one half means "not sure" and leaves the post `possible`.
+`store.js` reads all posts once and then only the rows the worker names. `view.js` computes what is shown in two
+steps: `study()` (matches, topics, places; when facts change) and `arrange()` (filters, words, counts; one pass).
+Every number beside a filter is the length of the list it opens. Pages are Preact components; the list keeps only
+the visible cards in the page. Changes are messages to the worker; what cannot be done comes back as a sentence.
 
-## 8. Pages: `content/` (bundled into `content.js`)
+First run: the panel says what is read, where it stays, and what is never done. No page is read before "Start".
 
-One table of site adapters (`boundary`, `ignore`, `identity`, `text`, `author`, `ad`, `image`), one watcher, one
-text reader. A post is read when at least half of it has been on screen for 300 ms in a visible tab. Text boxes
-and anything typed are never read. Nothing is written into the page. The content script runs only on the default
-sites and on sites the person added (`optional_host_permissions`).
+## 10. Second opinions: `lib/opinions/`, `worker/opinions.js`
 
-## 9. The panel: `panel/`
+Only possible matches are asked about, after they are stored, one at a time. The open questions follow from the
+facts: a possible match of a collecting prompt without an answer to that prompt's words.
 
-`state.js` holds posts by row, vectors, prompt vectors, settings and the view (prompt, topic, site, author,
-favourites, words, order). `feed.js` computes the list and all counts in one pass over typed arrays. `list.js`
-keeps only the visible rows in the page. `CHANGED` updates only the named rows. The worker is asked for changes
-(`COMMAND` messages) and answers with success or a reason; destructive commands can be undone for 10 seconds.
+- `browser`: Chrome's built-in model, on the device, used by itself once Chrome has it (the newest 200 questions).
+- `openai`, `jev`: only if the person switched that service on, one of them, never as a chain (DEC-5), only for
+  posts collected from then on, at most `perDay` a day, never a picture.
 
-## 10. What 0.12.0 removes
+An answer near one half means "not sure": the post stays a possible match.
 
-Transformers.js, ONNX Runtime, both old models, the offscreen document, cross-origin isolation, the `offscreen`,
-`alarms`, `idle` and `<all_urls>` permissions, model choice, thresholds and floors in Settings, idle refinement,
-the re-check job, the minute retry, dynamic tags, the rule-based classifier, the Go installer and the companion app.
+## 11. Previews: `lib/previews/`, `worker/previews.js`
+
+When a post is collected its picture is fetched once from the site's own picture server, without cookies or
+referrer, made small (at most 32 KB) and stored. The address is not stored. Pictures never leave the device.

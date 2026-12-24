@@ -10,7 +10,7 @@ place and appends the record. Only Design edits the operative text; others propo
 draft (how each prompt is doing). D-6 was adopted with amendments on 2026-10-21 against the 0.11.0 build
 (`origin/main` `debe9da`); D-7 passed its render there. Open with ⚙️ Engineering: the near-miss band
 (D-9). Open with the owner, through 🧭 CEO: the words listed in D-6 and D-9.
-Next free numbers: **P-4, D-10**.
+Next free numbers: **P-4, D-11**.
 
 ## How these were measured (2026-10-11, at `9bfb189`, `dist/ext` built 2026-10-10 22:24 after the last source edit)
 
@@ -481,3 +481,25 @@ shipped without it).
   scrolls sideways at every width rendered. **Closed 2026-10-11 01:20** against the CEO's scope answer:
   the tags are not lenses, the prompts have their own row (D-2), and the tag row stays as it is. Its
   zero-count clutter is a separate question and is not ruled.
+
+### D-10 · The panel of 0.12.0 (2026-12-24, taken by the 🧭 CEO seat for the release the owner asked for; 📐 Design reviews the render)
+**Ruling.** Where this entry and an earlier one differ, this one binds for 0.12.0.
+1. **Four pages:** Posts, Prompts, Export, Settings. Prompts are the product, so they have a page of their own;
+   there is no second place to write one (closes D-1's "one list" for good).
+2. **Two filter lines instead of four.** Line one: the prompt pills of D-2, unchanged, with "All" first. Line two:
+   favourites, topic, site, author (each a button that opens a menu with counts, P-2) and, under a prompt, the
+   order. Search sits above. On a short or narrow panel the filters scroll away with the list. D-2's sentence
+   "the tag row keeps its present form" no longer binds: the three rows of pills took half of an 800 px panel.
+3. **Which prompts are collecting (D-6, 2 i)** is one line, cut with an ellipsis, never a paragraph.
+4. **Built-in tags are called topics**, one per post, on the card and in the filter. No hashtags are made from
+   words of a post.
+5. **Card:** site mark (a letter on a colour, no favicon: it needs a permission of its own), author, site, time,
+   then the text with its first line strong, the preview picture (D-4), the prompt chips (D-3), the topic. One
+   short sentence says why a post without a matching prompt is here. The ignore actions sit in one menu; no
+   invisible Tab stops.
+6. **Possible matches (N)** (D-9, draft no longer): a closed group under the list, in the same card form with
+   full contrast (D-8). **"N collected earlier no longer match your prompts · Show"** is a second one.
+7. **Removing** says how many, keeps favourites and says so, and can be undone for ten seconds.
+**Measured.** Hands-on test of 0.11.0 by ten testers in a real browser, 2026-12-24: list height 420 px of 800 px,
+68 px at 360 × 600 with 20 prompts, 98 px at 420 × 600; low contrast on headings, placeholders and helper lines
+(1.96 to 2.57:1); up to five invisible Tab stops per card.

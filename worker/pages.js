@@ -15,7 +15,7 @@ export function createPages(app) {
 
   /** @returns {Promise<string[]>} the pages of added sites that may be read */
   async function allowedPages() {
-    const isAllowed = (origins) => permissions.contains({ origins: [...origins] });
+    const isAllowed = (/** @type {readonly string[]} */ origins) => permissions.contains({ origins: [...origins] });
     if (app.settings.everySite && (await isAllowed(EVERY_PAGE))) return [...EVERY_PAGE];
     const pages = [];
     for (const { host, enabled } of app.settings.sites) {

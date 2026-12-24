@@ -51,7 +51,7 @@ export function createPostCommands(app) {
       await app.collection.erase();
       await eraseOlderData({ storage: app.environment.browser.storage.local });
       app.status.set({ unread: 0, waiting: 0 });
-      app.tell({ type: MESSAGE.CHANGED, erased: true });
+      app.tell({ type: MESSAGE.CHANGED, everything: true });
     },
 
     /** Posts from a file the person exported: one that is stored already only gets its marks back. */
@@ -73,7 +73,7 @@ export function createPostCommands(app) {
 
 /** @param {any} post @returns {import('../lib/collection/collection.js').NewPost|null} */
 function asRestored(post) {
-  const text = (name, limit) => (typeof post?.[name] === 'string' ? post[name].slice(0, limit) : '');
+  const text = (/** @type {string} */ name, /** @type {number} */ limit) => (typeof post?.[name] === 'string' ? post[name].slice(0, limit) : '');
   const body = shorten(text('text', 100_000).trim());
   if (!body || !text('key', 300) || !text('site', 253)) return null;
   const author = text('author', 200);

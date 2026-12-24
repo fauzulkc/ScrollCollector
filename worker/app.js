@@ -8,6 +8,7 @@ import { Collection } from '../lib/collection/collection.js';
 import { NOTE, openDatabase, readNote } from '../lib/collection/database.js';
 import { importOlderData } from '../lib/collection/import-v3.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
+import { MESSAGE } from '../lib/messages.js';
 import { defaultSettings, readSettings, SETTINGS_KEY } from '../lib/settings/settings.js';
 import { createCollector } from './collect.js';
 import { createModel } from './model.js';
@@ -135,6 +136,7 @@ async function open(app) {
     try {
       const { posts } = await importOlderData({ storage, database: app.database });
       app.status.set({ upgrade: { state: posts ? 'done' : 'none', error: '' } });
+      app.tell({ type: MESSAGE.CHANGED, everything: true });
     } catch (error) {
       // The old data is untouched and the next start tries again. Until then nothing is collected.
       app.status.set({ upgrade: { state: 'failed', error: `Your posts from the last version could not be brought over: ${error instanceof Error ? error.message : error}` } });

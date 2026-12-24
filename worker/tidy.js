@@ -26,10 +26,8 @@ const EVERY = DAY / 2;
  * @returns {{ collect: number[], drop: number[] }} rows
  */
 export function planTidying(posts, collecting, settings, now) {
-  const collect = [];
-  const drop = [];
-  const earlier = [];
-  const listed = [];
+  /** @type {number[][]} */
+  const [collect, drop, earlier, listed] = [[], [], [], []];
   let uncollected = 0;
   for (const post of [...posts].reverse()) {
     const place = placeOf(post, post.vector !== null, bestBand(post, collecting, settings.strictness), collecting.length > 0);

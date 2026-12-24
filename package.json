@@ -1,31 +1,33 @@
 {
   "name": "scrollcollector",
-  "version": "0.11.0",
-  "description": "Collects posts from social feeds that match your own prompts, decided on your device by a bundled sentence-embedding model; the browser's built-in model helps with uncertain posts.",
-  "type": "module",
-  "scripts": {
-    "test": "node test.mjs && vitest run",
-    "test:unit": "vitest run",
-    "test:eval": "node eval/run-eval.mjs",
-    "test:e2e": "playwright test",
-    "fetch:models": "node scripts/fetch-models.mjs",
-    "build:ext": "node scripts/build-ext.mjs",
-    "sync:win": "bash scripts/sync-win.sh",
-    "package:store": "bash scripts/package-store.sh",
-    "vendor:ai": "node scripts/build-ext.mjs"
-  },
-  "author": "Fauzul Chowdhury",
+  "version": "0.12.0",
+  "private": true,
+  "description": "Collects the posts you scroll past that match your own words. A small language model inside the extension decides, on your device.",
   "license": "PolyForm-Noncommercial-1.0.0",
-  "devDependencies": {
-    "@playwright/test": "^1.63.0",
-    "fake-indexeddb": "^6.2.5",
-    "happy-dom": "^20.10.6",
-    "vitest": "^4.1.9"
+  "author": "Fauzul Chowdhury",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "model": "node scripts/pack-model.mjs",
+    "engine": "asc lib/engine/encoder.ts -O3 --noAssert --runtime stub --enable simd,relaxed-simd --importMemory --initialMemory 1 -o lib/engine/encoder.wasm",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:browser": "playwright test"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.4.0"
+    "preact": "11.3.0"
   },
-  "overrides": {
-    "sharp": "^0.35.5"
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/chrome": "0.3.10",
+    "assemblyscript": "0.28.21",
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.9",
+    "happy-dom": "21.0.4",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   }
 }

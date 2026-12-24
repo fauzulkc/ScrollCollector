@@ -1,13 +1,12 @@
 import { defineConfig } from '@playwright/test';
 
+// Every test starts its own Chrome for Testing with the built extension, so they can run side by side.
 export default defineConfig({
-  testDir: './e2e',
-  testMatch: /.*\.spec\.mjs$/,
-  timeout: 180000,
-  workers: 1,
-  fullyParallel: false,
+  testDir: './test/browser',
+  testMatch: '**/*.spec.js',
+  timeout: 60_000,
+  workers: process.env.CI ? 2 : 4,
+  fullyParallel: true,
   reporter: [['list']],
-  use: {
-    trace: 'retain-on-failure'
-  }
+  use: { trace: 'retain-on-failure' }
 });
