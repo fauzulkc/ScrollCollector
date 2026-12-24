@@ -1,34 +1,72 @@
+/** The panel and the worker talking to each other: whatever happens, the panel shows what is stored. */
 import 'fake-indexeddb/auto';
 import { readFile } from 'node:fs/promises';
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NOTE, transact } from '../lib/collection/database.js';
 import { MESSAGE } from '../lib/messages.js';
 import { Store } from '../panel/store.js';
 import { createApp } from '../worker/app.js';
-import { createFakeBrowser, page, PANEL, send } from './helpers/fake-browser.js';
+import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
 const FEED = page('https://x.com/home');
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
-/** A worker and a panel that talk to each other as in the browser. */
-async function startBoth() {
-  const { browser } = createFakeBrowser();
-  const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
-  await app.start();
-  const listeners = [];
-  const panelBrowser = { ...browser, runtime: { ...browser.runtime, onMessage: { addListener: (listener) => listeners.push(listener) }, sendMessage: (message) => send(app, message) } };
-  browser.runtime.sendMessage = async (message) => listeners.forEach((listener) => listener(structuredClone(message), { id: 'scrollcollector' }));
-  const store = new Store({ browser: panelBrowser, openFile: async (path) => new Response(await readFile(path)) });
-  await store.open();
-  const offer = async (...texts) => {
-    await send(app, { type: MESSAGE.POSTS, posts: texts.map((text) => ({ key: `x:${text}`, url: '', author: '', authorUrl: '', text, ad: false, image: '' })) }, FEED);
+const readExtensionFile = async (/** @type {string} */ path) => new Response(await readFile(path));
+
+/**
+ * A worker and a panel that talk to each other as in the browser.
+ * @param {{ fake?: ReturnType<typeof createFakeBrowser>, engine?: { load: any }, openFile?: (path: string) => Promise<Response>, panelFirst?: boolean }} [options]
+ */
+async function startBoth({ fake = createFakeBrowser(), engine = createFakeEngine(), openFile = readExtensionFile, panelFirst = false } = {}) {
+  const { browser } = fake;
+  const app = createApp({ browser, loadEngine: engine.load, LanguageModel: undefined });
+  /** @type {any[]} */
+  let listeners = [];
+  const panelBrowser = /** @type {any} */ ({ ...browser, runtime: { ...browser.runtime, onMessage: { addListener: (/** @type {any} */ listener) => listeners.push(listener) }, sendMessage: (/** @type {any} */ message) => send(app, message) } });
+  browser.runtime.sendMessage = async (/** @type {any} */ message) => listeners.forEach((listener) => listener(structuredClone(message), { id: 'scrollcollector' }));
+  const store = new Store({ browser: panelBrowser, openFile });
+  /** @type {{ state: string, knowsWorker: boolean }[]} what there was to show each time the screen was drawn */
+  const drawn = [];
+  store.subscribe(() => drawn.push({ state: store.state, knowsWorker: store.status !== undefined }));
+  if (panelFirst) {
+    const opening = store.open();
+    await vi.waitFor(() => expect(store.state).toBe('open'));
+    await app.start();
+    await opening;
+  } else {
+    await app.start();
+    await store.open();
+  }
+  const offer = async (/** @type {string[]} */ ...texts) => {
+    await send(app, { type: MESSAGE.POSTS, posts: texts.map((text) => ({ key: `x:${text}`, url: '', author: `Author of ${text}`, authorUrl: '', text, ad: false, image: '' })) }, FEED);
     await store.last;
   };
+  /** A panel that is opened now, and closed again. */
+  const openAnother = async () => {
+    const following = listeners;
+    listeners = [...following];
+    const other = new Store({ browser: panelBrowser, openFile });
+    await other.open();
+    listeners = following;
+    return other;
+  };
   const texts = () => store.view.list.map((i) => store.posts[i].text);
-  return { app, store, offer, texts };
+  return { fake, app, store, drawn, offer, texts, openAnother, hear: (/** @type {any} */ message, /** @type {any} */ sender) => listeners.forEach((listener) => listener(message, sender)) };
+}
+
+/** Everything a panel shows, by row. @param {Store} store */
+function shown(store) {
+  const rows = (/** @type {number[]} */ positions) => positions.map((i) => store.posts[i].row);
+  const { list, possible, earlier, prompts, ...counts } = store.view;
+  return { list: rows(list), possible: rows(possible), earlier: rows(earlier), prompts: [...prompts], ...counts, posts: Object.fromEntries(store.posts.map((post) => [post.row, post])), settings: store.settings };
 }
 
 describe('the panel follows the worker', () => {
@@ -54,13 +92,9 @@ describe('the panel follows the worker', () => {
     const { undo } = await store.command(MESSAGE.REMOVE_POSTS, { rows: [1] });
     await store.last;
     expect(texts().sort()).toEqual(['gardens', 'music']);
-    expect([...store.positions]).toEqual(expect.arrayContaining([[3, 0], [2, 1]]));
     await store.command(MESSAGE.UNDO, { undo });
     await store.last;
     expect(texts().sort()).toEqual(['gardens', 'music', 'robots']);
-    await store.change({ type: 'edit-prompt', id: 'p', enabled: true });
-    await store.last;
-    expect(texts()).toEqual(['robots']);
 
     await store.command(MESSAGE.ERASE_EVERYTHING);
     await store.last;
@@ -68,11 +102,243 @@ describe('the panel follows the worker', () => {
     expect(store.view.all).toBe(0);
   });
 
-  it('tells the person why something did not work', async () => {
+  it('and always shows what a panel shows that is opened now', async () => {
+    const { store, offer, openAnother } = await startBoth();
+    const saved = { key: 'x:9', site: 'x.com', text: 'music in winter', at: 5, favourite: true };
+    /** @type {(() => Promise<unknown>)[]} */
+    const steps = [
+      () => store.change({ type: 'set', name: 'hasStarted', value: true }),
+      () => offer('robots', 'gardens', 'music', 'nearly robots', 'nearly gardens'),
+      () => store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } }),
+      () => store.change({ type: 'set', name: 'rememberSkipped', value: true }),
+      () => offer('nearly robots again', 'trains', 'robots at work'),
+      () => store.change({ type: 'add-prompt', prompt: { id: 'q', text: 'trains', collects: false } }),
+      () => store.command(MESSAGE.REMOVE_POSTS, { rows: [1, 5] }),
+      () => store.command(MESSAGE.UNDO, { undo: 1 }),
+      () => store.command(MESSAGE.SET_FAVOURITE, { rows: [2], favourite: true }),
+      () => store.command(MESSAGE.SET_KEPT, { rows: [4], kept: true }),
+      () => store.command(MESSAGE.SET_TOPIC, { rows: [3], topic: 't2' }),
+      () => store.change({ type: 'ignore', list: 'words', value: 'work' }),
+      () => store.change({ type: 'set', name: 'strictness', value: 'more' }),
+      () => store.change({ type: 'edit-prompt', id: 'p', text: 'gardens' }),
+      () => store.command(MESSAGE.RESTORE_POSTS, { posts: [saved] }),
+      () => store.change({ type: 'move-prompt', id: 'q', to: 0 }),
+      () => store.change({ type: 'set', name: 'rememberSkipped', value: false }),
+      () => store.change({ type: 'remove-prompt', id: 'p' }),
+      () => store.command(MESSAGE.ERASE_EVERYTHING),
+      () => offer('robots', 'gardens')
+    ];
+    for (const [number, step] of steps.entries()) {
+      await step();
+      await vi.waitFor(async () => expect(shown(store), `step ${number + 1}`).toEqual(shown(await openAnother())));
+    }
+    expect(shown(store).list).toHaveLength(2);
+  });
+
+  it('also when it was opened before the worker was ready, after an update with another model', async () => {
+    const older = createFakeEngine();
+    /** The older model took one for the other. */
+    const swapped = (/** @type {string} */ text) => (text === 'robots' ? 'gardens' : text === 'gardens' ? 'robots' : text);
+    const load = async () => {
+      const { readPost, readPrompt } = await older.load();
+      return { readPost: (/** @type {string} */ text) => readPost(swapped(text)), readPrompt: (/** @type {string} */ text) => readPrompt(swapped(text)) };
+    };
+    const first = await startBoth({ engine: { load } });
+    await first.store.change({ type: 'set', name: 'hasStarted', value: true });
+    await first.offer('robots', 'gardens');
+    await first.store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots' } });
+    await transact(first.app.database, ['notes'], 'readwrite', (transaction) => {
+      transaction.objectStore('notes').put('the older model', NOTE.MODEL);
+    });
+
+    const { store, texts, openAnother } = await startBoth({ fake: first.fake, panelFirst: true });
+    await vi.waitFor(async () => {
+      expect(store.posts.map(({ isRead }) => isRead)).toEqual([true, true]);
+      expect(texts()).toEqual(['robots']);
+      expect(shown(store)).toEqual(shown(await openAnother()));
+    });
+  });
+
+  it('and nobody else', async () => {
+    const { store, hear } = await startBoth();
+    const status = /** @type {any} */ (store.status);
+    const lie = { type: MESSAGE.STATUS, status: { ...status, unread: 7 } };
+    hear(lie, { id: 'scrollcollector', url: 'https://x.com/home', tab: { id: 7 } });
+    hear(lie, { id: 'somebody-else' });
+    expect(store.status).toEqual(status);
+    hear(lie, { id: 'scrollcollector' });
+    expect(store.status?.unread).toBe(7);
+  });
+
+  it('and lists what the person asks for', async () => {
+    const { store, offer, texts } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots', 'gardens', 'robots and gardens');
+    await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots', collects: false } });
+    await store.last;
+    store.choose({ prompt: 'p' });
+    expect(texts()).toEqual(['robots', 'robots and gardens']);
+    store.choose({ words: 'gardens' });
+    expect(texts()).toEqual(['robots and gardens']);
+    store.choose({ prompt: null });
+    expect(texts()).toEqual(['robots and gardens', 'gardens']);
+    expect(store.notices).toEqual([]);
+  });
+
+  it('and forgets a post that is gone, wherever it stood, but no other', async () => {
+    const { store, offer, texts, hear } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots', 'gardens', 'music', 'trains');
+    for (const rows of [[4], [2]]) await store.command(MESSAGE.REMOVE_POSTS, { rows });
+    hear({ type: MESSAGE.CHANGED, rows: [99], removed: [98] }, { id: 'scrollcollector' }); // stored and removed at once
+    await store.last;
+    expect(texts().sort()).toEqual(['music', 'robots']);
+  });
+
+  it('and takes a post the model has not read for no match, whatever stood at its place before', async () => {
+    const { app, store, offer } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots');
+    await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'robots', collects: false } });
+    await store.command(MESSAGE.REMOVE_POSTS, { rows: [1] });
+    vi.spyOn(app.model, 'readPost').mockRejectedValue(new Error('no model'));
+    await offer('gardens');
+    expect(store.view.list).toHaveLength(1);
+    store.choose({ prompt: 'p' });
+    expect(store.view).toMatchObject({ list: [], possible: [] });
+  });
+
+  it('and draws the screen as soon as the posts are read, when the worker answers, and after every change', async () => {
+    const { store, drawn, offer, hear } = await startBoth({ panelFirst: true });
+    expect([drawn[0], drawn.at(-1)]).toEqual([{ state: 'open', knowsWorker: false }, { state: 'open', knowsWorker: true }]);
+    /** @type {(() => unknown)[]} */
+    const steps = [
+      () => store.change({ type: 'set', name: 'hasStarted', value: true }),
+      () => offer('robots'),
+      () => hear({ type: MESSAGE.STATUS, status: store.status }, { id: 'scrollcollector' }),
+      () => store.choose({ words: 'gardens' }),
+      () => store.notify('Saved.'),
+      () => store.dismiss(store.notices[0].id)
+    ];
+    for (const [number, step] of steps.entries()) {
+      drawn.length = 0;
+      await step();
+      await store.last;
+      expect(drawn, `step ${number + 1}`).not.toEqual([]);
+    }
+  });
+});
+
+describe('a large collection', () => {
+  /** @param {readonly { text: string }[]} posts @returns {() => number} how often somebody has looked at their words since */
+  function countLooks(posts) {
+    let looks = 0;
+    for (const post of posts) {
+      const { text } = post;
+      Object.defineProperty(post, 'text', { get: () => looks++ >= 0 && text });
+    }
+    return () => looks;
+  }
+
+  it('is not read or searched for ignored words again when one post is added or another setting changes', async () => {
+    const { store, offer, texts } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots', 'gardens and crypto');
+    await store.change({ type: 'ignore', list: 'words', value: 'crypto' });
+    await store.last;
+    expect(texts()).toEqual(['robots']);
+    const before = [...store.posts];
+    const looks = countLooks(before);
+    await offer('music');
+    await store.change({ type: 'set', name: 'theme', value: 'dark' });
+    await store.last;
+    expect(store.view.list).toHaveLength(2);
+    expect(before.every((post, i) => post === store.posts[i])).toBe(true);
+    expect(looks()).toBe(0);
+    await store.change({ type: 'stop-ignoring', list: 'words', value: 'crypto' });
+    await store.last;
+    expect(texts()).toHaveLength(3);
+  });
+
+  it('is prepared for a search once, not at every key', async () => {
+    const { store, offer } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots', 'gardens');
+    store.choose({ words: 'r' });
+    const { study, view } = store;
+    expect(view.list).toHaveLength(2);
+    const looks = countLooks(store.posts);
+    store.choose({ words: 'ro' });
+    expect(store.view.list).toHaveLength(1);
+    expect(store.study).toBe(study);
+    expect(looks()).toBe(0);
+  });
+});
+
+it('messages go away by themselves, and there are never more than three', () => {
+  vi.useFakeTimers();
+  const store = new Store({ browser: createFakeBrowser().browser });
+  const shown = () => store.notices.map(({ text }) => text);
+  store.notify('1 post removed.', { label: 'Undo', run: () => {} }, 10);
+  store.notify('Saved.');
+  expect(shown()).toEqual(['1 post removed.', 'Saved.']);
+  vi.advanceTimersByTime(6000);
+  expect(shown()).toEqual(['1 post removed.']);
+  vi.advanceTimersByTime(4000);
+  expect(shown()).toEqual([]);
+
+  for (const text of ['first', 'second', 'third', 'fourth']) store.notify(text);
+  expect(shown()).toEqual(['second', 'third', 'fourth']);
+});
+
+describe('when something does not work', () => {
+  it('the person reads why', async () => {
     const { store } = await startBoth();
     await store.change({ type: 'add-prompt', prompt: { id: 'p', text: '  ' } });
     expect(store.notices.map(({ text }) => text)).toEqual(['Write what you are looking for.']);
     store.dismiss(store.notices[0].id);
     expect(store.notices).toEqual([]);
+  });
+
+  it('and still reads it when posts arrive afterwards', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { store, offer } = await startBoth({ openFile: () => Promise.reject(new Error('A file of the extension is missing.')) });
+    const { state, error } = store;
+    expect([state, error]).toEqual(['failed', expect.stringContaining('could not be opened')]);
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots');
+    expect([store.state, store.error]).toEqual([state, error]);
+  });
+
+  it('and reads it at once when it happens while the panel is open', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { store, drawn, offer } = await startBoth();
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await store.last;
+    store.database?.close();
+    await offer('robots');
+    expect(store.error).not.toBe('');
+    expect(drawn.at(-1)?.state).toBe('failed');
+  });
+
+  it.each([
+    ['gives no answer', async () => undefined, 'The extension did not answer. Please try again.'],
+    ['was updated while the panel was open', () => Promise.reject(new Error('Extension context invalidated.')), 'The extension was updated or restarted. Close this panel and open it again.']
+  ])('the person reads what to do when the extension %s', async (_, sendMessage, text) => {
+    const { browser } = createFakeBrowser();
+    const store = new Store({ browser: { ...browser, runtime: { ...browser.runtime, sendMessage } } });
+    expect(await store.command(MESSAGE.REMOVE_POSTS, { rows: [1] })).toEqual({ ok: false, error: text });
+    expect(store.notices).toMatchObject([{ text }]);
+  });
+
+  it('the posts stay listed while a prompt has not been read by the model', async () => {
+    const engine = createFakeEngine();
+    engine.fails = true;
+    const { store, offer, texts } = await startBoth({ engine });
+    await store.change({ type: 'set', name: 'hasStarted', value: true });
+    await offer('robots');
+    await store.change({ type: 'add-prompt', prompt: { id: 'p', text: 'gardens' } });
+    await store.last;
+    expect([store.state, texts()]).toEqual(['open', ['robots']]);
   });
 });

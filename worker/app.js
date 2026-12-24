@@ -108,8 +108,9 @@ export function createApp(environment = {}) {
   app.ready.catch(() => {});
 
   app.start = async () => {
+    let hasUnread;
     try {
-      await open(app);
+      hasUnread = await open(app);
       resolve(undefined);
     } catch (error) {
       reject(error);
@@ -119,31 +120,46 @@ export function createApp(environment = {}) {
     if (app.status.current.upgrade.state === 'failed') return;
     app.inBackground(app.pages.register());
     app.inBackground(app.status.refresh());
-    app.inBackground(app.collector.readUnread().then(() => app.tidy.whenDue()).then(() => app.opinions.resume()));
+    app.inBackground(goOn(app, hasUnread));
   };
   return app;
 }
 
-/** Opens settings and collection, once per start; brings the data of an older version over first. @param {App} app */
+/**
+ * Opens settings and collection, once per start; brings the data of an older version over first.
+ * @param {App} app
+ * @returns {Promise<boolean>} whether posts may be waiting to be read by the model
+ */
 async function open(app) {
   const storage = app.environment.browser.storage.local;
   // Settings, collection and keys are for the extension's own pages, not for the scripts in web pages.
   await storage.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
   app.database = await openDatabase();
   app.collection = new Collection(app.database);
+  await app.status.recall();
   if (!(await readNote(app.database, NOTE.IMPORTED))) {
     app.status.set({ upgrade: { state: 'running', error: '' } });
     try {
       const { posts } = await importOlderData({ storage, database: app.database });
       app.status.set({ upgrade: { state: posts ? 'done' : 'none', error: '' } });
-      app.tell({ type: MESSAGE.CHANGED, everything: true });
     } catch (error) {
       // The old data is untouched and the next start tries again. Until then nothing is collected.
       app.status.set({ upgrade: { state: 'failed', error: `Your posts from the last version could not be brought over: ${error instanceof Error ? error.message : error}` } });
       console.error('[ScrollCollector]', error);
-      return;
+      return false;
     }
   }
   app.useSettings(readSettings((await storage.get(SETTINGS_KEY))[SETTINGS_KEY]));
-  await app.collection.useModel(MODEL.sha256);
+  const hasUnread = await app.collection.useModel(MODEL.sha256);
+  // A panel that was opened in the meantime has read what was there before the import, or before this model.
+  if (hasUnread) app.tell({ type: MESSAGE.CHANGED, everything: true });
+  return hasUnread;
+}
+
+/** Takes up the work that the last worker did not finish. @param {App} app @param {boolean} hasUnread */
+async function goOn(app, hasUnread) {
+  await app.prompts.read(); // first, because reading thousands of posts takes minutes and the panel compares them meanwhile
+  if (hasUnread) await app.collector.readUnread();
+  await app.tidy.whenDue();
+  await app.opinions.resume();
 }

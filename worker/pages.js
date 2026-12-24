@@ -3,10 +3,12 @@
  * runs once they have allowed the extension to read that site; Chrome asks them, and they can take it back.
  */
 import { MESSAGE } from '../lib/messages.js';
-import { DEFAULT_SITES, EVERY_PAGE, isReadable, pagesOf } from '../lib/sites.js';
+import { DEFAULT_SITES, EVERY_PAGE, isReadable, pagesOf, siteOf } from '../lib/sites.js';
 
 const ADDED_SITES = 'added-sites';
 const READER = 'content.js';
+/** Runs inside LinkedIn's own page and tells the reader which post a card shows. */
+const LINKEDIN_BRIDGE = 'linkedin-bridge.js';
 const DEFAULT_PAGES = DEFAULT_SITES.flatMap((site) => site.pages);
 
 /** @param {import('./app.js').App} app */
@@ -25,8 +27,20 @@ export function createPages(app) {
     return pages;
   }
 
-  /** Makes Chrome start the reader on exactly the allowed pages. @returns {Promise<string[]>} pages that are new */
-  async function register() {
+  let last = Promise.resolve();
+
+  /**
+   * Makes Chrome start the reader on exactly the allowed pages, and starts it in the tabs that show new ones. One call
+   * after the other: Chrome refuses a script that is registered already.
+   */
+  function register() {
+    const work = last.then(async () => startIn(await registerPages()));
+    last = work.catch(() => {});
+    return work;
+  }
+
+  /** @returns {Promise<string[]>} pages that are new */
+  async function registerPages() {
     const matches = await allowedPages();
     const [registered] = await scripting.getRegisteredContentScripts({ ids: [ADDED_SITES] });
     const before = registered?.matches ?? [];
@@ -38,36 +52,45 @@ export function createPages(app) {
     return matches.filter((page) => !before.includes(page));
   }
 
-  /** Starts the reader in tabs that were open before it could run there. It stops an older copy of itself. @param {string[]} pages */
+  /** Starts the reader in tabs that were open before it could run there. @param {string[]} pages */
   async function startIn(pages) {
     if (!pages.length) return;
-    for (const tab of await tabs.query({ url: pages })) {
-      if (tab.id !== undefined && !tab.discarded) scripting.executeScript({ target: { tabId: tab.id }, files: [READER] }).catch(() => {});
+    for (const { id, url = '', discarded } of await tabs.query({ url: pages })) {
+      if (id !== undefined && !discarded) startReader(id, siteOf(url)).catch(() => {});
+    }
+  }
+
+  /** The reader stops an older copy of itself. @param {number} tabId @param {string} site */
+  async function startReader(tabId, site) {
+    const target = { tabId };
+    if (site === 'linkedin.com') await scripting.executeScript({ target, files: [LINKEDIN_BRIDGE], world: 'MAIN' });
+    await scripting.executeScript({ target, files: [READER] });
+  }
+
+  /** Tells every page whether it is read now, and whether posts it was refused are worth offering again. */
+  async function settingsChanged({ offerAgain = false } = {}) {
+    await register();
+    // Chrome shows the addresses of pages that the person allows, and no others.
+    for (const { id, url = '' } of await tabs.query({})) {
+      const enabled = app.isReading() && isReadable(url, app.settings);
+      if (id !== undefined) tabs.sendMessage(id, { type: MESSAGE.PAGE_STATE, enabled, offerAgain }).catch(() => {});
     }
   }
 
   return {
     register,
+    settingsChanged,
     /** After installing or updating: open pages have no reader, or one that has lost its extension. */
     async reachOpenTabs() {
       await app.ready;
       await register();
       await startIn([...DEFAULT_PAGES, ...(await allowedPages())]);
     },
-    /** The person allowed a site or took it back. */
+    /** The person allowed a site or took it back, here or in Chrome's own settings. */
     async accessChanged() {
       await app.ready;
-      await startIn(await register());
+      await settingsChanged();
       app.tell({ type: MESSAGE.CHANGED, settings: true });
-    },
-    /** Tells every page whether it is read now, and whether posts it was refused are worth offering again. */
-    async settingsChanged({ offerAgain = false } = {}) {
-      await startIn(await register());
-      for (const tab of await tabs.query({})) {
-        if (tab.id === undefined || !tab.url) continue; // Chrome shows addresses of allowed sites only
-        const enabled = app.isReading() && isReadable(new URL(tab.url).hostname, app.settings);
-        tabs.sendMessage(tab.id, { type: MESSAGE.PAGE_STATE, enabled, offerAgain }).catch(() => {});
-      }
     },
     handlers: {}
   };

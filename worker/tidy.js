@@ -3,10 +3,12 @@
  * seen earlier.
  */
 import { NOTE, readAllPosts, readNote } from '../lib/collection/database.js';
-import { bestBand, collectingPrompts, PLACE, placeOf } from '../lib/matching/matching.js';
+import { bestBand, PLACE, placeOf } from '../lib/matching/matching.js';
 import { MESSAGE } from '../lib/messages.js';
 
 /** @typedef {import('../lib/collection/database.js').Post} Post */
+/** @typedef {import('../lib/matching/matching.js').ReadPrompt} ReadPrompt */
+/** @typedef {import('../lib/settings/settings.js').Settings} Settings */
 
 /** Most posts in the collection. When it is full, the oldest ones that no prompt matches any more go first, then the oldest. */
 export const MAXIMUM_COLLECTED = 10_000;
@@ -16,30 +18,36 @@ export const UNCOLLECTED_DAYS = 14;
 
 const DAY = 24 * 60 * 60 * 1000;
 const EVERY = DAY / 2;
+/** Tidying reads the whole collection, so a full one is tidied once for this many new posts. */
+const MANY = 200;
+
+/** @param {Post} post @param {ReadPrompt[]} collecting @param {Settings} settings */
+const placeIn = (post, collecting, settings) => placeOf(post, post.vector !== null, bestBand(post, collecting, settings.strictness), collecting.length > 0);
 
 /**
  * What tidying does to a collection. Pure.
- * @param {Post[]} posts   oldest first
- * @param {import('../lib/matching/matching.js').ReadPrompt[]} collecting
- * @param {import('../lib/settings/settings.js').Settings} settings
+ * @param {Post[]} posts
+ * @param {ReadPrompt[]} collecting
+ * @param {Settings} settings
  * @param {number} now
  * @returns {{ collect: number[], drop: number[] }} rows
  */
 export function planTidying(posts, collecting, settings, now) {
   /** @type {number[][]} */
   const [collect, drop, earlier, listed] = [[], [], [], []];
+  let collected = 0;
   let uncollected = 0;
-  for (const post of [...posts].reverse()) {
-    const place = placeOf(post, post.vector !== null, bestBand(post, collecting, settings.strictness), collecting.length > 0);
-    if (post.collected || place === PLACE.LIST) {
-      if (!post.collected) collect.push(post.row);
-      if (!post.favourite && !post.kept) (place === PLACE.EARLIER ? earlier : listed).push(post.row);
+  for (const post of posts.toSorted((a, b) => b.at - a.at || b.row - a.row)) {
+    const place = placeIn(post, collecting, settings);
+    if (!post.collected && place !== PLACE.LIST) {
+      if (now - post.at > UNCOLLECTED_DAYS * DAY || ++uncollected > MAXIMUM_UNCOLLECTED) drop.push(post.row);
       continue;
     }
-    const isUseful = place === PLACE.POSSIBLE || settings.rememberSkipped || collecting.length === 0;
-    if (!isUseful || now - post.at > UNCOLLECTED_DAYS * DAY || ++uncollected > MAXIMUM_UNCOLLECTED) drop.push(post.row);
+    collected++;
+    if (!post.collected) collect.push(post.row);
+    if (!post.favourite && !post.kept) (place === PLACE.EARLIER ? earlier : listed).push(post.row);
   }
-  const excess = posts.length - drop.length - uncollected - MAXIMUM_COLLECTED;
+  const excess = collected - MAXIMUM_COLLECTED;
   // Both lists are newest first, so the ones to go are at the end.
   if (excess > 0) drop.push(...[...listed, ...earlier].slice(-excess));
   return { collect, drop };
@@ -47,26 +55,38 @@ export function planTidying(posts, collecting, settings, now) {
 
 /** @param {import('./app.js').App} app */
 export function createTidy(app) {
-  /** @type {Promise<void>|undefined} */
-  let running;
+  let last = Promise.resolve();
+  /** The run that has not started yet. @type {Promise<void>|undefined} */
+  let next;
+  let stored = 0;
 
-  async function tidy() {
-    const wanted = collectingPrompts(app.settings).length;
-    const prompts = (await app.prompts.read().catch(() => [])).filter((prompt) => prompt.collects);
-    if (prompts.length !== wanted) return; // without the model nobody can say what matches: change nothing
-    const { collect, drop } = planTidying(await readAllPosts(app.database), prompts, app.settings, Date.now());
-    if (collect.length) await app.collection.change(collect, () => ({ collected: true }));
-    if (drop.length) await app.collection.drop(drop);
-    await app.collection.setNote(NOTE.TIDIED, Date.now());
-    if (collect.length || drop.length) app.tell({ type: MESSAGE.CHANGED, rows: collect, removed: drop });
+  /** Everything a decision needs, or nothing without the model: then nobody can say what matches. */
+  async function read() {
+    const { settings } = app;
+    const prompts = await app.prompts.read(settings).catch(() => null);
+    return prompts && { settings, collecting: prompts.filter((prompt) => prompt.collects), posts: await readAllPosts(app.database) };
   }
 
-  const run = () => {
-    running ??= tidy().finally(() => {
-      running = undefined;
+  async function tidy() {
+    stored = 0;
+    const facts = await read();
+    if (!facts) return;
+    const { collect, drop } = planTidying(facts.posts, facts.collecting, facts.settings, Date.now());
+    if (collect.length) await app.collection.change(collect, () => ({ collected: true }));
+    const removed = await app.collection.drop(drop);
+    await app.collection.setNote(NOTE.TIDIED, Date.now());
+    if (collect.length || removed.length) app.tell({ type: MESSAGE.CHANGED, rows: collect, removed });
+  }
+
+  /** What has changed while one run is under way needs another one, but only one. */
+  function run() {
+    next ??= last.then(() => {
+      next = undefined;
+      return tidy();
     });
-    return running;
-  };
+    last = next.catch(() => {});
+    return next;
+  }
 
   return {
     run,
@@ -74,9 +94,17 @@ export function createTidy(app) {
     async whenDue() {
       if (Date.now() - ((await readNote(app.database, NOTE.TIDIED)) ?? 0) > EVERY) await run();
     },
-    /** After posts were stored. */
-    async whenFull() {
-      if ((await app.collection.count()) > MAXIMUM_COLLECTED + MAXIMUM_UNCOLLECTED) await run();
+    /** After posts were stored. @param {number} count */
+    async whenFull(count) {
+      stored += count;
+      if (stored >= MANY && (await app.collection.count()) > MAXIMUM_COLLECTED) await run();
+    },
+    /** The person no longer wants posts remembered that match nothing. */
+    async forgetSkipped() {
+      const facts = await read();
+      if (!facts) return;
+      const skipped = facts.posts.filter((post) => !post.collected && post.vector && placeIn(post, facts.collecting, facts.settings) === PLACE.NOWHERE);
+      app.tell({ type: MESSAGE.CHANGED, removed: await app.collection.drop(skipped.map(({ row }) => row)) });
     }
   };
 }

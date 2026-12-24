@@ -7,7 +7,7 @@
  */
 import { BAND, judgeAll, PLACE, placeOf } from '../lib/matching/matching.js';
 import { computeTopics } from '../lib/matching/topics.js';
-import { foldText } from '../lib/text.js';
+import { foldForSearch, foldText } from '../lib/text.js';
 
 /** @typedef {import('../lib/collection/database.js').Post} Post */
 /** @typedef {import('../lib/matching/matching.js').ReadPrompt} ReadPrompt */
@@ -127,7 +127,7 @@ const WORDS = 16;
  * @returns {View}
  */
 export function arrange({ posts, prompts, judged, topics, places, authors, newestFirst }, choices) {
-  const words = foldText(choices.words).split(' ').filter(Boolean);
+  const words = foldForSearch(choices.words).split(' ').filter(Boolean);
   const chosen = choices.prompt === null ? undefined : judged.get(choices.prompt);
   /** @type {View} */
   const view = { list: [], possible: [], earlier: [], all: 0, prompts: new Map(prompts.map(({ id }) => [id, 0])), favourites: 0, topics: [], sites: [], authors: [], ignored: 0 };
@@ -191,7 +191,7 @@ const searchTexts = new WeakMap();
 function hasWords(post, words) {
   let text = searchTexts.get(post);
   if (text === undefined) {
-    text = foldText(`${post.author} ${post.site} ${post.text}`);
+    text = foldForSearch(`${post.author} ${post.site} ${post.text}`);
     searchTexts.set(post, text);
   }
   return words.every((word) => /** @type {string} */ (text).includes(word));

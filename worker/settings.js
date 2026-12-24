@@ -1,7 +1,7 @@
 /** The only place that writes settings. Changes are applied one after the other (lib/settings/changes.js). */
 import { MESSAGE } from '../lib/messages.js';
 import { applyChange } from '../lib/settings/changes.js';
-import { SETTINGS_KEY } from '../lib/settings/settings.js';
+import { choicesIn, SETTINGS_KEY } from '../lib/settings/settings.js';
 import { Refusal } from './router.js';
 
 /** @typedef {import('../lib/settings/settings.js').Settings} Settings */
@@ -18,7 +18,7 @@ export function createSettingsCommands(app) {
     // The panel compares posts with a prompt as soon as it hears of it, so what the model reads comes first.
     // Without the model the prompt is saved all the same and read when the model works again.
     await app.prompts.read(settings).catch(() => {});
-    await app.environment.browser.storage.local.set({ [SETTINGS_KEY]: settings });
+    await app.environment.browser.storage.local.set({ [SETTINGS_KEY]: choicesIn(settings) });
     app.useSettings(settings);
     app.tell({ type: MESSAGE.CHANGED, settings: true });
 
@@ -27,9 +27,8 @@ export function createSettingsCommands(app) {
     const matchesOthers = differs(({ prompts, strictness, rememberSkipped }) => [prompts.map(({ text, enabled, collects }) => [text, enabled, collects]), strictness, rememberSkipped]);
     const offerAgain = matchesOthers || differs(({ ignored, collectAds }) => [ignored, collectAds]);
     if (offerAgain || differs(({ hasStarted, paused, sites, everySite }) => [hasStarted, paused, sites, everySite])) app.inBackground(app.pages.settingsChanged({ offerAgain }));
-    if (matchesOthers) {
-      app.inBackground(app.tidy.run().then(() => app.opinions.resume()));
-    }
+    if (matchesOthers) app.inBackground(app.tidy.run().then(() => app.opinions.resume()));
+    if (before.rememberSkipped && !settings.rememberSkipped) app.inBackground(app.tidy.forgetSkipped());
     if (differs(({ secondOpinion }) => secondOpinion)) app.inBackground(app.opinions.settingsChanged());
     return { settings };
   }

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { loadEngine } from '../lib/engine/engine.js';
 import { VectorTable } from '../lib/engine/vectors.js';
 import { compileIgnoreRules } from '../lib/matching/ignore.js';
 import { fingerprint } from '../lib/matching/matching.js';
@@ -13,13 +14,13 @@ beforeAll(async () => {
   engine = await createFakeEngine().load();
 });
 
-/** @param {object[]} posts newest last @param {object[]} [prompts] @param {object} [more] */
+/** @param {object[]} posts newest last, unless they say when; with a vector of their own when the stand-in for the model cannot give it @param {object[]} [prompts] @param {object} [more] */
 async function look(posts, prompts = [], { ignored = {}, choices = {}, ...more } = {}) {
   const table = await VectorTable.create(openFile);
   const settings = { ...defaultSettings(), ...more };
   Object.assign(settings.ignored, ignored);
   const stored = posts.map((post, i) => {
-    const { vector, familiar } = engine.readPost(post.text);
+    const { vector, familiar } = { ...engine.readPost(post.text), ...post };
     table.set(i, post.isRead === false ? new Int8Array(vector.length) : vector);
     return { row: i + 1, at: 1000 + i, site: 'x.com', url: '', author: '', authorUrl: '', ad: false, collected: true, favourite: false, kept: false, topic: null, isRead: true, familiar, answers: {}, ...post };
   });
@@ -30,28 +31,36 @@ async function look(posts, prompts = [], { ignored = {}, choices = {}, ...more }
 
 describe('without a prompt', () => {
   it('lists everything collected, newest first', async () => {
-    const { view, rows } = await look([{ text: 'one' }, { text: 'two' }, { text: 'three', collected: false }]);
-    expect(rows(view().list)).toEqual([2, 1]);
-    expect(view().all).toBe(2);
+    const { view, rows } = await look([{ text: 'one', at: 5 }, { text: 'two', at: 8 }, { text: 'three', at: 7 }, { text: 'four', at: 9, collected: false }, { text: 'five', at: 8 }]);
+    expect(rows(view().list)).toEqual([5, 2, 3, 1]);
+    expect(view()).toMatchObject({ all: 4, possible: [], earlier: [] });
   });
 });
 
 describe('with prompts', () => {
   const posts = [{ text: 'robots' }, { text: 'nearly robots', collected: false }, { text: 'gardens' }, { text: 'robots and gardens' }, { text: 'gardens again', favourite: true }];
+  /** A second opinion that leaves it open whether a post is about robots. @param {number} probability */
+  const unsure = (probability) => ({ [fingerprint('robots')]: { probability, by: 'browser', at: 1 } });
 
   it('separates matches, possible matches and posts collected earlier', async () => {
     const { view, rows } = await look(posts, [{ text: 'robots' }]);
     expect(rows(view().list)).toEqual([5, 4, 1]);
     expect(rows(view().possible)).toEqual([2]);
     expect(rows(view().earlier)).toEqual([3]);
+    expect(view({ words: 'trains' })).toMatchObject({ list: [], possible: [], earlier: [] });
   });
 
   it('lists the strongest match of a chosen prompt first, or the newest', async () => {
     const { view, rows } = await look(posts, [{ text: 'robots' }, { text: 'gardens' }]);
     expect(rows(view({ prompt: 'robots' }).list)).toEqual([1, 4]);
     expect(rows(view({ prompt: 'robots', order: 'newest' }).list)).toEqual([4, 1]);
-    expect(rows(view({ prompt: 'robots' }).possible)).toEqual([2]);
+    expect(['robots', 'gardens'].map((prompt) => rows(view({ prompt }).possible))).toEqual([[2], []]);
     expect(view({ prompt: 'robots' }).earlier).toEqual([]);
+  });
+
+  it('lists the strongest possible match of a chosen prompt first', async () => {
+    const { view, rows } = await look([{ text: 'one', answers: unsure(0.6) }, { text: 'two', answers: unsure(0.4) }], [{ text: 'robots' }]);
+    expect([rows(view().possible), rows(view({ prompt: 'robots' }).possible)]).toEqual([[2, 1], [1, 2]]);
   });
 
   it('shows what a prompt that only sorts matches, although it does not collect', async () => {
@@ -59,6 +68,13 @@ describe('with prompts', () => {
     expect(rows(view().earlier)).toEqual([3]);
     expect(rows(view({ prompt: 'gardens' }).list)).toEqual([5, 3, 4]);
     expect(view().prompts.get('gardens')).toBe(3);
+  });
+
+  it('shows a new match at once, and a possible one under no prompt it only happens to match', async () => {
+    const { view, rows } = await look([{ text: 'robots', collected: false }, { text: 'gardens', collected: false, answers: unsure(0.5) }], [{ text: 'robots' }, { text: 'gardens', collects: false }]);
+    expect([rows(view().list), rows(view().possible)]).toEqual([[1], [2]]);
+    expect([rows(view({ prompt: 'robots' }).list), rows(view({ prompt: 'gardens' }).list)]).toEqual([[1], []]);
+    expect([...view().prompts.values()]).toEqual([1, 0]);
   });
 
   it('hides nothing while a post or a prompt has not been read by the model', async () => {
@@ -88,9 +104,21 @@ describe('filters', () => {
     expect(rows(view({ words: 'rome', site: 'x.com' }).list)).toEqual([3]);
   });
 
+  it('finds words however a post or a keyboard writes them', async () => {
+    const { view, rows } = await look([{ text: 'I don’t mind' }, { text: 'co\u00ADope\u00ADrate' }, { text: '𝗛𝗶𝗿𝗶𝗻𝗴 bakers ❤️' }, { text: 'বাগান 🍅', author: 'José' }]);
+    const found = (/** @type {string} */ words) => rows(view({ words }).list);
+    expect([found("don't"), found('don’t')]).toEqual([[1], [1]]);
+    expect(found('cooperate')).toEqual([2]);
+    expect([found('hiring'), found('❤'), found('❤️')]).toEqual([[3], [3], [3]]);
+    expect([found('বাগান'), found('JOSÉ'), found('🍅')]).toEqual([[4], [4], [4]]);
+    expect(found('nothing like it')).toEqual([]);
+  });
+
   it('gives every option the length of the list it opens', async () => {
     const { view } = await look(posts, [{ text: 'robots' }, { text: 'gardens' }]);
-    for (const start of [{}, { site: 'x.com' }, { topic: 't2' }, { words: 'rome' }, { favourites: true }, { prompt: 'robots' }, { site: 'x.com', topic: 't2' }]) {
+    expect(view().sites).toEqual([{ value: 'x.com', count: 3 }, { value: 'linkedin.com', count: 1 }]);
+    const filters = [{ site: 'x.com' }, { topic: 't2' }, { author: 'https://x.com/ada' }, { words: 'rome' }, { favourites: true }, { prompt: 'robots' }];
+    for (const start of [{}, ...filters.flatMap((one, i) => filters.slice(i).map((other) => ({ ...one, ...other })))]) {
       const now = view(start);
       for (const [filter, options] of [['topic', now.topics], ['site', now.sites], ['author', now.authors]]) {
         for (const { value, count } of options) expect(view({ ...start, [filter]: value }).list, `${JSON.stringify(start)} ${filter}=${value}`).toHaveLength(count);
@@ -101,18 +129,27 @@ describe('filters', () => {
     }
   });
 
+  it('use the topic the person chose, else the one the model finds, and know posts without one', async () => {
+    const text = 'We are hiring two bakers for our new shop near the station. Early shifts, paid training, start in March.';
+    const { vector } = (await loadEngine(openFile)).readPost(text);
+    const { view, rows } = await look([{ text, vector, topic: 't4' }, { text, vector }, { text, vector, isRead: false }]);
+    expect(view().topics).toEqual([{ value: 'none', count: 1 }, { value: 't2', count: 1 }, { value: 't4', count: 1 }]);
+    expect(['t4', 't2', 'none'].map((topic) => rows(view({ topic }).list))).toEqual([[1], [2], [3]]);
+  });
+
   it('tells people with similar or equal names apart', async () => {
     const { view } = await look([...posts, { text: 'music', site: 'x.com', author: 'Ada Kim', authorUrl: 'https://x.com/other-ada' }]);
     expect(view({ site: 'x.com' }).authors.map(({ value, count }) => [value, count])).toEqual([['https://x.com/ada', 1], ['https://x.com/joada', 1], ['https://x.com/other-ada', 1], ['x.com ada kim', 1]]);
     expect((await look(posts)).view().authors[0]).toEqual({ value: 'https://x.com/ada', count: 2 });
+    expect((await look([{ text: 'nobody knows who' }, { text: 'nor whose', authorUrl: 'https://x.com/ada' }])).view().authors).toEqual([]);
   });
 });
 
 describe('ignore lists', () => {
   it('hide posts, but never a favourite or a kept one', async () => {
-    const { view, rows } = await look([{ text: 'robots', author: 'Bob' }, { text: 'robots', author: 'Bob', favourite: true }, { text: 'robots', author: 'Bob', kept: true }, { text: 'trains' }], [], { ignored: { authors: ['bob'] } });
-    expect(rows(view().list)).toEqual([4, 3, 2]);
-    expect(view().ignored).toBe(1);
+    const { view, rows } = await look([{ text: 'robots', author: 'Bob' }, { text: 'robots', author: 'Bob', favourite: true }, { text: 'robots', author: 'Bob', kept: true }, { text: 'trains' }], [{ text: 'robots', collects: false }], { ignored: { authors: ['bob'] } });
+    expect([rows(view().list), rows(view({ prompt: 'robots' }).list)]).toEqual([[4, 3, 2], [3, 2]]);
+    expect([view().ignored, view({ words: 'trains' }).ignored]).toEqual([1, 0]);
   });
 
   it('do not let an ignored topic hide a match', async () => {

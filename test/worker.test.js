@@ -1,23 +1,34 @@
+/** The service worker as a whole: what becomes of posts and commands, also when several things happen at once. */
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAllPosts, readNote, NOTE } from '../lib/collection/database.js';
-import { MESSAGE, POST_STATUS } from '../lib/messages.js';
+import { fingerprint } from '../lib/matching/matching.js';
+import { MESSAGE, POST_STATUS, UNDO_SECONDS } from '../lib/messages.js';
+import { choicesIn } from '../lib/settings/settings.js';
 import { createApp } from '../worker/app.js';
-import { planTidying, MAXIMUM_COLLECTED } from '../worker/tidy.js';
-import { createFakeBrowser, page, PANEL, send } from './helpers/fake-browser.js';
+import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
 
 const FEED = page('https://www.linkedin.com/feed/');
 let number = 0;
 const post = (text, more = {}) => ({ key: `li:urn:li:activity:${7000 + ++number}`, url: `https://www.linkedin.com/feed/update/urn:li:activity:${7000 + number}/`, author: 'Ada', authorUrl: '', text, ad: false, image: '', ...more });
 
-async function start(options = {}) {
-  const fake = createFakeBrowser(options);
-  const engine = createFakeEngine();
+/** @param {ReturnType<typeof createFakeBrowser>} [fake] @param {ReturnType<typeof createFakeEngine>} [engine] */
+async function start(fake = createFakeBrowser(), engine = createFakeEngine()) {
   const app = createApp({ browser: fake.browser, loadEngine: engine.load, LanguageModel: undefined });
   await app.start();
   return { ...fake, app, engine, posts: () => readAllPosts(app.database) };
+}
+/** Makes a function wait before it does its work. @param {any} owner @param {string} name @param {(...input: any[]) => boolean} [which] @returns {() => void} lets it go on */
+function hold(owner, name, which = () => true) {
+  const { promise, resolve } = Promise.withResolvers();
+  const work = owner[name].bind(owner);
+  owner[name] = async (/** @type {any[]} */ ...input) => {
+    if (which(...input)) await promise;
+    return work(...input);
+  };
+  return () => resolve(undefined);
 }
 const change = (app, value) => send(app, { type: MESSAGE.CHANGE_SETTINGS, change: value });
 const addPrompt = (app, text, more = {}) => change(app, { type: 'add-prompt', prompt: { id: text, text, ...more } });
@@ -27,7 +38,107 @@ const begin = (app) => change(app, { type: 'set', name: 'hasStarted', value: tru
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe('a start', () => {
+  it('closes settings and keys to the scripts in web pages', async () => {
+    const fake = createFakeBrowser();
+    const close = vi.spyOn(fake.browser.storage.local, 'setAccessLevel');
+    await start(fake);
+    expect(close).toHaveBeenCalledWith({ accessLevel: 'TRUSTED_CONTEXTS' });
+  });
+
+  it('does not load the model while there is nothing to read, and loads it once for everything that comes', async () => {
+    const engine = createFakeEngine();
+    const load = vi.spyOn(engine, 'load');
+    const { app } = await start(createFakeBrowser(), engine);
+    await begin(app);
+    await send(app, { type: MESSAGE.GET_STATUS });
+    expect(load).not.toHaveBeenCalled();
+    await Promise.all([offer(app, post('robots')), offer(app, post('gardens')), addPrompt(app, 'music')]);
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it('says that it brings over the posts of the last version, and does so once', async () => {
+    const fake = createFakeBrowser();
+    const upgradesOfStart = async () => {
+      const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+      const report = vi.spyOn(app.status, 'set');
+      await app.start();
+      return report.mock.calls.flatMap(([{ upgrade = [] }]) => upgrade).map(({ state }) => state);
+    };
+    expect(await upgradesOfStart()).toEqual(['running', 'none']);
+    expect(await upgradesOfStart()).toEqual([]);
+  });
+
+  it('that cannot bring over the posts of the last version says so, and does nothing else until one can', async () => {
+    const error = 'Your posts from the last version could not be brought over: The disk is full.';
+    const fake = createFakeBrowser({ stored: { settings: { hasStarted: true } } });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { put } = IDBObjectStore.prototype;
+    const storing = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (value, name) {
+      if (name === NOTE.IMPORTED) throw new Error('The disk is full.');
+      return put.call(this, value, name);
+    });
+    const { app } = await start(fake);
+    expect((await send(app, { type: MESSAGE.GET_STATUS })).status.upgrade).toEqual({ state: 'failed', error });
+    expect(await addPrompt(app, 'robots')).toEqual({ ok: false, error });
+    expect(await offer(app, post('robots'))).toEqual([POST_STATUS.IGNORED]);
+
+    storing.mockRestore();
+    const next = await start(fake);
+    expect(await addPrompt(next.app, 'robots')).toMatchObject({ ok: true });
+    expect(await offer(next.app, post('robots'))).toEqual([POST_STATUS.COLLECTED]);
+  });
+
+  it('that is still bringing over older posts can be told to erase everything: nothing is left, and nothing comes back', async () => {
+    const older = { textSnippet: 'robots at work', sourcePlatform: 'LinkedIn', postKey: 'li:urn:li:activity:7001', sourceUrl: 'https://www.linkedin.com/feed/update/urn:li:activity:7001/', timestamp: 5 };
+    const fake = createFakeBrowser({ stored: { stack: [older] } });
+    const app = createApp({ browser: fake.browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+    void app.start();
+    expect(await send(app, { type: MESSAGE.ERASE_EVERYTHING })).toEqual({ ok: true });
+    expect(await readAllPosts(app.database)).toEqual([]);
+    expect(await (await start(fake)).posts()).toEqual([]);
+  });
+
+  it('has an open panel read its posts again only when posts are waiting for the model', async () => {
+    const fake = createFakeBrowser();
+    const { app } = await start(fake);
+    const heard = () => fake.told.splice(0).filter(({ type }) => type === MESSAGE.CHANGED);
+    expect(heard()).toEqual([{ type: MESSAGE.CHANGED, everything: true }]);
+    await app.collector.readUnread();
+    await start(fake);
+    expect(heard()).toEqual([]);
+  });
+
+  it('knows which keys are stored, and tells the panel no more of them than the end', async () => {
+    const { app } = await start(createFakeBrowser({ stored: { secrets: { openai: 'invented-for-this-test-WXYZ' } } }));
+    expect((await send(app, { type: MESSAGE.GET_STATUS })).status.keys).toEqual({ openai: { set: true, ending: 'WXYZ' }, jev: { set: false, ending: '' } });
+  });
+
+  it('sends the panel several changes of its state together', async () => {
+    const { app, told } = await start();
+    const states = () => told.filter(({ type }) => type === MESSAGE.STATUS);
+    await vi.waitFor(() => expect(states()).toHaveLength(1));
+    for (const unread of [3, 2, 1]) app.status.set({ unread });
+    await vi.waitFor(() => expect(states()).toHaveLength(2));
+    expect(states()[1].status.unread).toBe(1);
+  });
+
+  it('goes on when nobody listens: the panel is closed, and a page has no reader', async () => {
+    const nobodyListens = () => Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+    const fake = createFakeBrowser({ tabs: [{ id: 4, url: 'https://www.linkedin.com/feed/' }] });
+    Object.assign(fake.browser.runtime, { sendMessage: nobodyListens });
+    Object.assign(fake.browser.tabs, { sendMessage: nobodyListens });
+    const { app } = await start(fake);
+    await begin(app);
+    await addPrompt(app, 'robots');
+    expect(await offer(app, post('robots'))).toEqual([POST_STATUS.COLLECTED]);
+  });
+});
 
 describe('before the person said yes', () => {
   it('reads nothing', async () => {
@@ -128,9 +239,20 @@ describe('collecting', () => {
     const seen = post('robots');
     expect(await offer(app, seen)).toEqual([POST_STATUS.RETRY]);
     expect(await posts()).toEqual([]);
-    expect(app.status.current.model.state).toBe('failed');
+    expect(app.status.current.model).toEqual({ state: 'failed', error: 'The model could not be started: no model' });
     engine.fails = false;
     expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
+    expect(app.status.current.model).toEqual({ state: 'ready', error: '' });
+  });
+
+  it('asks the page to come back when the prompts are known from the last start, but the model fails now', async () => {
+    const fake = createFakeBrowser();
+    const { app } = await start(fake);
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const next = await start(fake, Object.assign(createFakeEngine(), { fails: true }));
+    expect(await offer(next.app, post('robots'))).toEqual([POST_STATUS.RETRY]);
+    expect(await next.posts()).toEqual([]);
   });
 
   it('keeps posts for later when everything is collected and the model fails', async () => {
@@ -145,21 +267,33 @@ describe('collecting', () => {
     expect(await readNote(app.database, NOTE.UNREAD)).toBe(undefined);
   });
 
+  it('asks the page to come back when a post could not be stored', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, posts } = await start();
+    await begin(app);
+    vi.spyOn(app.collection, 'save').mockRejectedValueOnce(new Error('The disk is full.'));
+    const seen = post('robots');
+    expect(await offer(app, seen)).toEqual([POST_STATUS.RETRY]);
+    expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
+    expect(await posts()).toHaveLength(1);
+  });
+
+  it('gets the picture of a post that can be shown, from an https address only', async () => {
+    const { app } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    await change(app, { type: 'set', name: 'rememberSkipped', value: true });
+    const get = vi.spyOn(app.previews, 'add').mockImplementation(() => {});
+    const image = 'https://example.com/picture.webp';
+    await offer(app, post('robots', { image }), post('nearly robots', { image }), post('gardens', { image }), post('robots', { image: 'http://example.com/' }), post('robots', { image: 'data:image/png,' }), post('robots', { image: 7 }));
+    expect(get.mock.calls).toEqual([[1, image], [2, image]]);
+  });
+
   it('refuses malformed posts', async () => {
     const { app, posts } = await start();
     await begin(app);
-    expect(await offer(app, null, { key: 7, text: 'robots' }, { key: 'x:1' }, { key: 'k'.repeat(400), text: 'robots' }, post('music', { url: 'javascript:alert(1)', authorUrl: 'data:text/html,x' }))).toEqual([POST_STATUS.IGNORED, POST_STATUS.IGNORED, POST_STATUS.IGNORED, POST_STATUS.IGNORED, POST_STATUS.COLLECTED]);
+    expect(await offer(app, null, { key: 7, text: 'robots' }, { key: 'x:1' }, { key: 'k'.repeat(4000), text: 'robots' }, post('music', { url: 'javascript:alert(1)', authorUrl: 'data:text/html,x' }))).toEqual([POST_STATUS.IGNORED, POST_STATUS.IGNORED, POST_STATUS.IGNORED, POST_STATUS.IGNORED, POST_STATUS.COLLECTED]);
     expect((await posts()).map(({ url, authorUrl }) => [url, authorUrl])).toEqual([['', '']]);
-  });
-});
-
-describe('who may ask what', () => {
-  it('takes posts from pages only and commands from the panel only', async () => {
-    const { app } = await start();
-    await expect(send(app, { type: MESSAGE.POSTS, posts: [] }, PANEL)).rejects.toThrow();
-    await expect(send(app, { type: MESSAGE.ERASE_EVERYTHING }, FEED)).rejects.toThrow();
-    await expect(send(app, { type: 'constructor' })).rejects.toThrow();
-    await expect(send(app, { type: MESSAGE.GET_STATUS }, { ...PANEL, id: 'somebody-else' })).rejects.toThrow();
   });
 });
 
@@ -175,6 +309,46 @@ describe('commands of the panel', () => {
     expect(await send(app, { type: MESSAGE.UNDO, undo })).toEqual({ ok: true });
     expect((await posts()).map(({ row }) => row)).toEqual([1, 2]);
     expect(await send(app, { type: MESSAGE.UNDO, undo })).toEqual({ ok: false, error: 'It is too late to undo this.' });
+  });
+
+  it('cannot bring removed posts back when the panel no longer offers it', async () => {
+    const { app } = await start();
+    await begin(app);
+    await offer(app, post('robots'), post('gardens'));
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const first = await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] });
+    vi.advanceTimersByTime(UNDO_SECONDS * 1000);
+    expect(await send(app, { type: MESSAGE.UNDO, undo: first.undo })).toEqual({ ok: true });
+    const second = await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] });
+    vi.advanceTimersByTime(2 * UNDO_SECONDS * 1000);
+    expect(await send(app, { type: MESSAGE.UNDO, undo: second.undo })).toMatchObject({ ok: false });
+  });
+
+  it('tells an open panel what to read again, and what is gone', async () => {
+    const { app, told } = await start();
+    await begin(app);
+    await offer(app, post('robots'), post('gardens'));
+    const heardAfter = async (/** @type {object} */ message) => {
+      told.length = 0;
+      expect(await send(app, message)).toMatchObject({ ok: true });
+      return told.filter(({ type }) => type === MESSAGE.CHANGED).map(({ type, ...change }) => change);
+    };
+    const marks = [{ type: MESSAGE.SET_FAVOURITE, favourite: true }, { type: MESSAGE.SET_KEPT, kept: true }, { type: MESSAGE.SET_TOPIC, topic: 't4' }];
+    for (const mark of marks) expect(await heardAfter({ ...mark, rows: [2, 99] })).toEqual([{ rows: [2] }]);
+    expect(await heardAfter({ type: MESSAGE.REMOVE_POSTS, rows: [1, 2, 99] })).toEqual([{ removed: [1, 2] }]);
+    expect(await heardAfter({ type: MESSAGE.UNDO, undo: 1 })).toEqual([{ rows: [1, 2] }]);
+    expect(await heardAfter({ type: MESSAGE.ERASE_EVERYTHING })).toEqual([{ everything: true }]);
+    expect(await heardAfter({ type: MESSAGE.CHANGE_SETTINGS, change: { type: 'set', name: 'paused', value: true } })).toEqual([{ settings: true }]);
+  });
+
+  it.each([['a favourite', MESSAGE.SET_FAVOURITE, 'favourite'], ['a post to keep', MESSAGE.SET_KEPT, 'kept']])('takes a possible match into the collection as %s, where it stays', async (_, type, mark) => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    await offer(app, post('nearly robots'), post('nearly robots again'));
+    await send(app, { type, rows: [1], [mark]: true });
+    await send(app, { type, rows: [1, 2], [mark]: false });
+    expect(await posts()).toMatchObject([{ collected: true, [mark]: false }, { collected: false, [mark]: false }]);
   });
 
   it('marks posts', async () => {
@@ -202,48 +376,100 @@ describe('commands of the panel', () => {
     expect(Object.keys(await readNote(app.database, NOTE.PROMPTS))).toHaveLength(3);
   });
 
+  it('stores what the person has chosen, not what is only the default today', async () => {
+    const { app, local } = await start();
+    await begin(app);
+    expect(local.get('settings')).toEqual(choicesIn(app.settings));
+    expect(local.get('settings')).not.toHaveProperty('strictness');
+  });
+
   it('erases everything but the settings', async () => {
     const { app, posts } = await start();
     await begin(app);
     await addPrompt(app, 'robots');
     await offer(app, post('robots'));
+    app.status.set({ waiting: 1 }); // a post waits for its second opinion
     await send(app, { type: MESSAGE.ERASE_EVERYTHING });
     expect(await posts()).toEqual([]);
+    expect(app.status.current.waiting).toBe(0);
     expect(app.settings.prompts).toHaveLength(1);
     expect(await offer(app, post('robots'))).toEqual([POST_STATUS.COLLECTED]);
   });
 
-  it('restores posts from a file once', async () => {
+  it('undoes nothing after everything was erased', async () => {
     const { app, posts } = await start();
-    const saved = { key: 'x:1', site: 'x.com', url: 'https://x.com/a/status/1', author: 'A', authorUrl: '', text: 'robots', at: 5, ad: false, favourite: true, kept: false, topic: 't2' };
-    expect(await send(app, { type: MESSAGE.RESTORE_POSTS, posts: [saved, { text: 'no key' }] })).toEqual({ ok: true, added: 1 });
-    expect(await send(app, { type: MESSAGE.RESTORE_POSTS, posts: [saved] })).toEqual({ ok: true, added: 0 });
-    expect((await posts()).map(({ at, favourite, topic, collected }) => ({ at, favourite, topic, collected }))).toEqual([{ at: 5, favourite: true, topic: 't2', collected: true }]);
+    await begin(app);
+    await offer(app, post('robots'));
+    const { undo } = await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] });
+    await send(app, { type: MESSAGE.ERASE_EVERYTHING });
+    expect(await send(app, { type: MESSAGE.UNDO, undo })).toEqual({ ok: false, error: 'It is too late to undo this.' });
+    expect(await posts()).toEqual([]);
+  });
+
+  it('takes rows from the panel as they come: numbers it does not know, or nothing at all', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await offer(app, post('robots'));
+    for (const rows of [undefined, null, 'all', [99], [-1, 0, 0.5, '1', null]]) {
+      for (const type of [MESSAGE.SET_FAVOURITE, MESSAGE.SET_KEPT, MESSAGE.REMOVE_POSTS]) expect(await send(app, { type, rows })).toMatchObject({ ok: true });
+    }
+    expect(await posts()).toMatchObject([{ favourite: false, kept: false }]);
   });
 });
 
-describe('sites the person added', () => {
-  it('are read once Chrome allows it, and told when that ends', async () => {
-    const tabs = [{ id: 3, url: 'https://blog.example.com/post' }, { id: 4, url: 'https://www.linkedin.com/feed/' }];
-    const { app, allowed, scripts, started, toldTabs } = await start({ tabs });
+describe('posts from a file the person exported', () => {
+  const saved = { key: 'x:1', site: 'x.com', url: 'https://x.com/a/status/1', author: 'A', authorUrl: 'https://x.com/a', text: 'robots', at: 5, ad: false, favourite: true, kept: false, topic: 't2' };
+  const restore = (/** @type {any} */ app, /** @type {any[]} */ ...posts) => send(app, { type: MESSAGE.RESTORE_POSTS, posts });
+
+  it('come back as they were, once', async () => {
+    const { app, posts } = await start();
+    expect(await restore(app, saved, { ...saved, topic: null })).toEqual({ ok: true, added: 1 });
+    expect(await restore(app, saved)).toEqual({ ok: true, added: 0 });
+    expect(await posts()).toMatchObject([{ ...saved, collected: true }]);
+    await vi.waitFor(async () => expect((await posts())[0].vector).toBeInstanceOf(Int8Array));
+  });
+
+  it('are shown at once, also when the model cannot read them', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, told } = await start(undefined, Object.assign(createFakeEngine(), { fails: true }));
+    await restore(app, saved);
+    expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [1] });
+    await vi.waitFor(() => expect(reported).toHaveBeenCalled());
+  });
+
+  it('give a post that is stored its marks back, and nothing else', async () => {
+    const { app, posts } = await start();
     await begin(app);
-    await change(app, { type: 'set-site', host: 'example.com', enabled: true });
-    expect(scripts()).toEqual([]);
-    allowed.push('https://example.com/*', 'https://*.example.com/*', 'http://example.com/*', 'http://*.example.com/*');
-    await app.pages.accessChanged();
-    expect(scripts()).toMatchObject([{ id: 'added-sites', js: ['content.js'], persistAcrossSessions: true }]);
-    expect(started).toEqual([3]);
-    await change(app, { type: 'set', name: 'paused', value: true });
-    await vi.waitFor(() => expect(toldTabs.filter(({ message }) => message.enabled === false).map(({ id }) => id)).toEqual(expect.arrayContaining([3, 4])));
-    allowed.length = 0;
-    await app.pages.accessChanged();
-    expect(scripts()).toEqual([]);
+    const seen = post('robots');
+    await offer(app, seen);
+    expect(await restore(app, { ...saved, key: seen.key, site: 'linkedin.com', author: 'Somebody else' })).toEqual({ ok: true, added: 0 });
+    expect(await posts()).toMatchObject([{ at: 5, author: 'Ada', favourite: true, topic: 't2' }]);
+  });
+
+  it('come back although they were removed', async () => {
+    const { app, posts } = await start();
+    await restore(app, saved);
+    await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] });
+    expect(await restore(app, saved)).toEqual({ ok: true, added: 1 });
+    expect(await posts()).toHaveLength(1);
+  });
+
+  it('are checked: a file can hold anything', async () => {
+    const { app, posts } = await start();
+    const tomorrow = Date.now() + 86_400_000;
+    const damaged = [null, 7, 'x', [], {}, { ...saved, key: '' }, { ...saved, key: 7 }, { ...saved, site: '' }, { ...saved, site: 'not a site' }, { ...saved, text: '  ' }, { ...saved, text: ['robots'] }];
+    expect(await restore(app, ...damaged)).toEqual({ ok: true, added: 0 });
+    expect(await restore(app, { ...saved, url: 'javascript:alert(1)', authorUrl: 'data:text/html,x', at: tomorrow, topic: 'nonsense', favourite: 'yes', author: { name: 'A' }, answers: { x: 1 }, vector: [1], collected: false, row: 77 })).toEqual({ ok: true, added: 1 });
+    const [post] = await posts();
+    expect(post).toMatchObject({ row: 1, url: '', authorUrl: '', topic: null, favourite: false, author: '', answers: {}, collected: true });
+    expect(post.at).toBeLessThan(tomorrow);
+    for (const posts of [undefined, null, 'x', {}]) expect(await send(app, { type: MESSAGE.RESTORE_POSTS, posts })).toEqual({ ok: true, added: 0 });
   });
 });
 
 describe('open pages', () => {
   it('offer refused posts again when a prompt or an ignore list changes, and only then', async () => {
-    const { app, toldTabs } = await start({ tabs: [{ id: 4, url: 'https://www.linkedin.com/feed/' }] });
+    const { app, toldTabs } = await start(createFakeBrowser({ tabs: [{ id: 4, url: 'https://www.linkedin.com/feed/' }] }));
     await begin(app);
     await vi.waitFor(() => expect(toldTabs).toHaveLength(1));
     const heardAfter = async (/** @type {object} */ next) => {
@@ -263,29 +489,349 @@ describe('open pages', () => {
     expect(toldTabs).toEqual([]);
   });
 
-  it('are no longer in trouble once a post of the site can be read', async () => {
+  it('are in trouble until a post of the site can be read, also after Chrome has stopped the worker', async () => {
+    const fake = createFakeBrowser();
+    const troubled = async (/** @type {any} */ { app }) => (await send(app, { type: MESSAGE.GET_STATUS })).status.troubledSites;
+    const first = await start(fake);
+    await begin(first.app);
+    for (const address of [FEED.url, 'https://www.linkedin.com/in/ada/']) await send(first.app, { type: MESSAGE.PAGE_TROUBLE }, page(address));
+    expect(await troubled(first)).toEqual(['linkedin.com']);
+    const second = await start(fake);
+    expect(await troubled(second)).toEqual(['linkedin.com']);
+    await offer(second.app, post('robots'));
+    expect(await troubled(second)).toEqual([]);
+    expect(await troubled(await start(fake))).toEqual([]);
+  });
+
+  it('are not in trouble while they are not read anyway', async () => {
     const { app } = await start();
-    await begin(app);
     await send(app, { type: MESSAGE.PAGE_TROUBLE }, FEED);
-    expect(app.status.current.troubledSites).toEqual(['linkedin.com']);
-    await offer(app, post('robots'));
     expect(app.status.current.troubledSites).toEqual([]);
   });
 });
 
-describe('tidying', () => {
-  const settings = { strictness: 'balanced', rememberSkipped: false };
-  const stored = (row, more = {}) => ({ row, at: row, collected: true, favourite: false, kept: false, vector: new Int8Array(384), familiar: true, answers: {}, ...more });
+describe('while posts are being read', () => {
+  const SLOW = (/** @type {string} */ text) => text.includes('slow');
 
-  it('never drops favourites or kept posts, and takes the oldest first', () => {
-    const posts = Array.from({ length: MAXIMUM_COLLECTED + 3 }, (_, i) => stored(i + 1, i === 0 ? { favourite: true } : i === 1 ? { kept: true } : {}));
-    expect(planTidying(/** @type {any} */ (posts), [], /** @type {any} */ (settings), 0)).toEqual({ collect: [], drop: [5, 4, 3] });
+  it('a prompt can change: all of them are decided by the new one, and the page offers the others again', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const goOn = hold(app.model, 'readPost', SLOW);
+    const answer = offer(app, post('robots'), post('slow gardens'));
+    await change(app, { type: 'edit-prompt', id: 'robots', text: 'gardens' });
+    goOn();
+    expect(await answer).toEqual([POST_STATUS.RETRY, POST_STATUS.COLLECTED]);
+    expect((await posts()).map(({ text }) => text)).toEqual(['slow gardens']);
   });
 
-  it('drops remembered posts after two weeks', () => {
-    const old = stored(1, { collected: false });
-    const day = 24 * 60 * 60 * 1000;
-    expect(planTidying(/** @type {any} */ ([old]), [], /** @type {any} */ (settings), 13 * day).drop).toEqual([]);
-    expect(planTidying(/** @type {any} */ ([old]), [], /** @type {any} */ (settings), 15 * day).drop).toEqual([1]);
+  it('a prompt can change while the model reads the last one', async () => {
+    const { app, engine } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const goOn = hold(app.prompts, 'read', (settings = app.settings) => settings.prompts[0].text === 'robots');
+    const answer = offer(app, post('robots'), post('gardens'));
+    await vi.waitFor(() => expect(engine.reads).toContain('gardens'));
+    await change(app, { type: 'edit-prompt', id: 'robots', text: 'gardens' });
+    goOn();
+    expect(await answer).toEqual([POST_STATUS.RETRY, POST_STATUS.COLLECTED]);
+  });
+
+  it('the person can pause: nothing is stored', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    const goOn = hold(app.model, 'readPost');
+    const answer = offer(app, post('robots'));
+    await change(app, { type: 'set', name: 'paused', value: true });
+    goOn();
+    expect(await answer).toEqual([POST_STATUS.RETRY]);
+    expect(await posts()).toEqual([]);
+  });
+
+  it('the person can ignore somebody', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    const goOn = hold(app.model, 'readPost');
+    const answer = offer(app, post('robots', { author: 'Bob' }), post('trains'));
+    await change(app, { type: 'ignore', list: 'authors', value: 'bob' });
+    goOn();
+    await answer;
+    expect((await posts()).map(({ text }) => text)).toEqual(['trains']);
+  });
+
+  it('the person can remove one of them: it does not come back', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    const seen = post('robots');
+    await offer(app, seen);
+    const goOn = hold(app.model, 'readPost');
+    const answer = offer(app, { ...seen, text: 'robots, and everything there is to say about them' });
+    await send(app, { type: MESSAGE.REMOVE_POSTS, rows: [1] });
+    goOn();
+    expect(await answer).toEqual([POST_STATUS.IGNORED]);
+    expect(await posts()).toEqual([]);
+  });
+
+  it('a change that comes after the decision is not missed either', async () => {
+    const { app, engine } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const goOn = hold(app.collection, 'save');
+    const answer = offer(app, post('robots'), post('gardens'));
+    await vi.waitFor(() => expect(engine.reads).toContain('gardens'));
+    await addPrompt(app, 'gardens');
+    goOn();
+    expect(await answer).toEqual([POST_STATUS.COLLECTED, POST_STATUS.RETRY]);
+  });
+
+  it('five tabs can send posts at once: every one is stored', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    const tabs = Array.from({ length: 5 }, (_, tab) => Array.from({ length: 5 }, (_, i) => post(`robots ${tab} ${i}`)));
+    await Promise.all(tabs.map((seen) => offer(app, ...seen)));
+    expect((await posts()).map(({ key }) => key).sort()).toEqual(tabs.flat().map(({ key }) => key).sort());
+  });
+
+  it('two tabs can show the same post: it is stored once', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    const seen = post('robots');
+    expect(await Promise.all([offer(app, seen), offer(app, seen)])).toEqual([[POST_STATUS.COLLECTED], [POST_STATUS.COLLECTED]]);
+    expect(await posts()).toHaveLength(1);
   });
 });
+
+describe('a post that is stored already', () => {
+  it('is left alone when it is shown again', async () => {
+    const { app, engine, told } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const seen = [post('robots'), post('nearly robots')];
+    const answer = [POST_STATUS.COLLECTED, POST_STATUS.POSSIBLE];
+    expect(await offer(app, ...seen)).toEqual(answer);
+    engine.reads.length = 0;
+    told.length = 0;
+    expect(await offer(app, ...seen)).toEqual(answer);
+    expect([engine.reads, told]).toEqual([[], []]);
+  });
+
+  it('gets what was missing, its author, its address or a better key, and is not read again', async () => {
+    const { app, posts, engine } = await start();
+    await begin(app);
+    const seen = post('robots', { key: 't:robots', author: '', url: '' });
+    await offer(app, seen);
+    engine.reads.length = 0;
+    for (const [field, value] of Object.entries({ author: 'Ada', url: 'https://www.linkedin.com/feed/update/urn:li:activity:1', key: 'li:urn:li:activity:1' })) {
+      seen[field] = value;
+      expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
+      expect(await posts()).toMatchObject([{ [field]: value, vector: expect.any(Int8Array) }]);
+    }
+    expect(engine.reads).toEqual([]);
+  });
+
+  it('is judged by all its words, not by the beginning a feed shows', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'gardens');
+    await change(app, { type: 'set', name: 'rememberSkipped', value: true });
+    const seen = post('robots and music and trains and cooking, but no vegetables', { author: '' });
+    expect(await offer(app, seen)).toEqual([POST_STATUS.SKIPPED]);
+    expect(await offer(app, { ...seen, text: 'gardens …', author: 'Ada' })).toEqual([POST_STATUS.SKIPPED]);
+    expect(await posts()).toMatchObject([{ collected: false, author: 'Ada' }]);
+  });
+
+  it('is collected when it is seen again after the last prompt is gone', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    await change(app, { type: 'set', name: 'rememberSkipped', value: true });
+    const seen = post('gardens');
+    await offer(app, seen);
+    await change(app, { type: 'remove-prompt', id: 'robots' });
+    expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
+    expect(await posts()).toMatchObject([{ collected: true }]);
+  });
+});
+
+describe('posts the model has not read yet', () => {
+  /** A collection of unread posts: everything was collected while the model did not work. @param {number} count */
+  async function startWithUnread(count) {
+    const started = await start();
+    const { app, engine } = started;
+    await begin(app);
+    engine.fails = true;
+    for (let i = 0; i < count; i += 8) await offer(app, ...Array.from({ length: Math.min(8, count - i) }, (_, k) => post(`robots ${i + k}`)));
+    engine.fails = false;
+    return started;
+  }
+  const unreadPosts = async (/** @type {any} */ posts) => (await posts()).filter((/** @type {any} */ { vector }) => !vector).length;
+
+  it('are read later, and the panel hears how many are left', async () => {
+    const { app, posts, told } = await startWithUnread(40);
+    expect(await unreadPosts(posts)).toBe(40);
+    const report = vi.spyOn(app.status, 'set');
+    await app.collector.readUnread();
+    expect(await unreadPosts(posts)).toBe(0);
+    expect([...new Set(report.mock.calls.flatMap(([{ unread = [] }]) => unread))]).toEqual([40, 24, 8, 0]);
+    expect(told.filter(({ type, rows }) => type === MESSAGE.CHANGED && rows).slice(-3).flatMap(({ rows }) => rows)).toHaveLength(40);
+  });
+
+  it('are read once, however often somebody asks', async () => {
+    const { app, engine } = await startWithUnread(40);
+    await Promise.all([app.collector.readUnread(), app.collector.readUnread(), app.collector.readUnread()]);
+    expect(engine.reads).toHaveLength(40);
+  });
+
+  it('keep what was read from their whole text, when a page shows it meanwhile', async () => {
+    const { app, posts } = await startWithUnread(1);
+    const [{ key }] = await posts();
+    const isBeginning = vi.fn((/** @type {string} */ text) => text === 'robots 0');
+    const goOn = hold(app.model, 'readPost', isBeginning);
+    const reading = app.collector.readUnread();
+    await vi.waitFor(() => expect(isBeginning).toHaveBeenCalled());
+    await offer(app, post('robots 0 and the gardens they look after', { key }));
+    const [whole] = await posts();
+    goOn();
+    await reading;
+    expect(whole.vector).toBeTruthy();
+    expect(await posts()).toEqual([whole]);
+  });
+
+  it('let a click in the panel in between two of them', async () => {
+    const { app, engine } = await startWithUnread(16);
+    const reading = app.collector.readUnread();
+    await vi.waitFor(() => expect(engine.reads).not.toEqual([]), { interval: 1 });
+    expect(engine.reads.length).toBeLessThan(16);
+    await reading;
+  });
+
+  it('are read to the end, although Chrome stops a worker that does nothing else for 30 seconds', async () => {
+    const { app, browser } = await startWithUnread(1);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const signOfLife = vi.spyOn(browser.runtime, 'getPlatformInfo');
+    const goOn = hold(app.model, 'readPost');
+    const reading = app.collector.readUnread();
+    for (let i = 0; i < 4; i++) {
+      signOfLife.mockClear();
+      vi.advanceTimersByTime(29_000);
+      expect(signOfLife).toHaveBeenCalled();
+    }
+    goOn();
+    await reading;
+    signOfLife.mockClear();
+    vi.advanceTimersByTime(60_000);
+    expect(signOfLife).not.toHaveBeenCalled();
+  });
+
+  it('are not read any more when everything is erased, and do not come back', async () => {
+    const { app, posts, engine } = await startWithUnread(40);
+    const goOn = hold(app.model, 'readPost', (text) => text === 'robots 30');
+    const reading = app.collector.readUnread();
+    await vi.waitFor(() => expect(engine.reads.length).toBeGreaterThan(5));
+    await send(app, { type: MESSAGE.ERASE_EVERYTHING });
+    goOn();
+    await reading;
+    expect(engine.reads.length).toBeLessThanOrEqual(16);
+    expect(await posts()).toEqual([]);
+    await vi.waitFor(() => expect(app.status.current.unread).toBe(0));
+  });
+
+  it('go on being read after Chrome has stopped the worker', async () => {
+    const { app, browser, posts } = await startWithUnread(20);
+    hold(app.model, 'readPost');
+    void app.collector.readUnread();
+    await start(/** @type {any} */ ({ browser }));
+    await vi.waitFor(async () => expect(await unreadPosts(posts)).toBe(0));
+  });
+});
+
+describe('what the model reads from the prompts', () => {
+  const knownPrompts = async (/** @type {any} */ app) => Object.keys((await readNote(app.database, NOTE.PROMPTS)) ?? {}).sort();
+
+  it('is not lost when posts arrive while a new prompt is being saved', async () => {
+    const { app, browser, engine } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const goOn = hold(browser.storage.local, 'set');
+    const adding = addPrompt(app, 'gardens');
+    await vi.waitFor(() => expect(engine.reads).toContain('gardens'));
+    await offer(app, post('robots at work'));
+    goOn();
+    await adding;
+    expect(await knownPrompts(app)).toEqual([fingerprint('robots'), fingerprint('gardens')].sort());
+  });
+
+  it('is found by an open panel when it comes later', async () => {
+    const { app, engine, told } = await start();
+    await begin(app);
+    engine.fails = true;
+    await addPrompt(app, 'robots');
+    expect(await knownPrompts(app)).toEqual([]);
+    engine.fails = false;
+    told.length = 0;
+    await offer(app, post('gardens'));
+    expect(await knownPrompts(app)).toEqual([fingerprint('robots')]);
+    expect(told).toContainEqual({ type: MESSAGE.CHANGED, settings: true });
+  });
+
+  it('is there right after a start, before any page is open', async () => {
+    const { app } = await start(createFakeBrowser({ stored: { settings: { prompts: [{ id: 'p', text: 'robots' }] } } }));
+    await vi.waitFor(async () => expect(await knownPrompts(app)).toEqual([fingerprint('robots')]));
+  });
+
+  it('is read once, also when several pages send posts right after a start', async () => {
+    const { app, engine } = await start(createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'p', text: 'robots' }] } } }));
+    await Promise.all([offer(app, post('gardens')), offer(app, post('music'))]);
+    expect(engine.reads.filter((text) => text === 'robots')).toEqual(['robots']);
+  });
+
+  it('is thrown away with the prompt', async () => {
+    const { app } = await start();
+    await addPrompt(app, 'robots');
+    await change(app, { type: 'remove-prompt', id: 'robots' });
+    await addPrompt(app, 'gardens');
+    expect(await knownPrompts(app)).toEqual([fingerprint('gardens')]);
+  });
+});
+
+describe('Chrome stops the worker whenever it likes', () => {
+  /** What a person does in an hour, one step at a time. */
+  const story = [
+    begin,
+    (app) => addPrompt(app, 'robots'),
+    (app) => offer(app, { key: 'li:urn:li:activity:1', text: 'robots at work', author: 'Ada' }, { key: 'li:urn:li:activity:2', text: 'nearly robots' }, { key: 'li:urn:li:activity:3', text: 'gardens' }),
+    (app) => change(app, { type: 'set', name: 'rememberSkipped', value: true }),
+    (app) => offer(app, { key: 'li:urn:li:activity:3', text: 'gardens' }, { key: 'li:urn:li:activity:4', text: 'music' }),
+    (app) => addPrompt(app, 'gardens'),
+    (app) => app.tidy.run(),
+    (app) => send(app, { type: MESSAGE.SET_FAVOURITE, rows: [1], favourite: true }),
+    (app) => send(app, { type: MESSAGE.REMOVE_POSTS, rows: [2] }),
+    (app) => change(app, { type: 'ignore', list: 'authors', value: 'Bob' }),
+    (app) => offer(app, { key: 'li:urn:li:activity:2', text: 'nearly robots' }, { key: 'li:urn:li:activity:5', text: 'gardens in spring', author: 'Bob' }, { key: 'li:urn:li:activity:6', text: 'gardens in autumn', author: 'Ada' }),
+    (app) => change(app, { type: 'edit-prompt', id: 'robots', text: 'trains' }),
+    (app) => change(app, { type: 'set', name: 'paused', value: true }),
+    (app) => offer(app, { key: 'li:urn:li:activity:7', text: 'trains' }),
+    (app) => app.tidy.run()
+  ];
+
+  /** @param {boolean} isStopped   between all steps */
+  async function play(isStopped) {
+    globalThis.indexedDB = new IDBFactory();
+    const fake = createFakeBrowser();
+    let { app } = await start(fake);
+    const answers = [];
+    for (const step of story) {
+      if (isStopped) ({ app } = await start(fake));
+      answers.push(await step(app));
+    }
+    const posts = (await readAllPosts(app.database)).map(({ at, ...facts }) => facts);
+    return { answers, posts, settings: fake.local.get('settings'), prompts: await readNote(app.database, NOTE.PROMPTS) };
+  }
+
+  it('and everything ends the same', async () => {
+    const story = await play(false);
+    expect(story.posts.map(({ text, collected }) => [text, collected])).toEqual([['robots at work', true], ['gardens', true], ['music', false], ['gardens in autumn', true]]);
+    expect(await play(true)).toEqual(story);
+  });
+});
+

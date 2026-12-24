@@ -33,6 +33,8 @@ export class Store {
     /** @type {VectorTable} */
     this.table = /** @type {any} */ (undefined);
     this.settings = defaultSettings();
+    /** settings.ignored, compiled. It remembers what it found out about a post, so it is only replaced by other lists. */
+    this.rules = compileIgnoreRules(this.settings.ignored);
     /** @type {Record<string, { vector: Int8Array, familiar: boolean }>} what the model read from the prompts, by fingerprint */
     this.readings = {};
     /** @type {Status|undefined} undefined until the worker has answered */
@@ -86,6 +88,7 @@ export class Store {
 
   /** @param {{ rows?: number[], removed?: number[], settings?: boolean, everything?: boolean }} message */
   async follow({ rows = [], removed = [], settings, everything }) {
+    if (this.state === 'failed') return; // the person reads why, until they open the panel again
     if (settings || everything) await this.readSettings();
     if (everything) await this.readEverything();
     if (rows.length) {
@@ -106,7 +109,9 @@ export class Store {
 
   async readSettings() {
     const stored = await this.browser.storage.local.get(SETTINGS_KEY);
+    const before = JSON.stringify(this.settings.ignored);
     this.settings = readSettings(stored[SETTINGS_KEY]);
+    if (JSON.stringify(this.settings.ignored) !== before) this.rules = compileIgnoreRules(this.settings.ignored);
     this.readings = (await readNote(this.requireDatabase(), NOTE.PROMPTS)) ?? {};
   }
 
@@ -154,7 +159,7 @@ export class Store {
         prompts,
         knowsPrompts: active.filter((prompt) => prompt.collects).every((prompt) => prompts.some(({ id }) => id === prompt.id)),
         settings: this.settings,
-        rules: compileIgnoreRules(this.settings.ignored)
+        rules: this.rules
       });
       this.arranged = undefined;
     }

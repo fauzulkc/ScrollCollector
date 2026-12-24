@@ -4,6 +4,7 @@
  */
 import { NOTE, readNote } from '../lib/collection/database.js';
 import { fingerprint } from '../lib/matching/matching.js';
+import { MESSAGE } from '../lib/messages.js';
 
 /** @typedef {import('../lib/matching/matching.js').ReadPrompt} ReadPrompt */
 /** @typedef {import('../lib/settings/settings.js').Settings} Settings */
@@ -19,13 +20,15 @@ export function createPrompts(app) {
   async function complete(settings) {
     readings ??= (await readNote(app.database, NOTE.PROMPTS)) ?? {};
     const known = /** @type {NonNullable<typeof readings>} */ (readings);
+    if (settings.prompts.every(({ text }) => known[fingerprint(text)])) return;
     /** @type {typeof known} */
     const needed = {};
-    for (const { text } of settings.prompts) needed[fingerprint(text)] = known[fingerprint(text)] ?? (await app.model.readPrompt(text));
-    const changed = Object.keys(needed).length !== Object.keys(known).length || Object.keys(needed).some((name) => !known[name]);
-    if (!changed) return;
+    // A change is read before it is saved. Until then the current prompts are needed as well.
+    for (const { text } of [...app.settings.prompts, ...settings.prompts]) needed[fingerprint(text)] ??= known[fingerprint(text)] ?? (await app.model.readPrompt(text));
     await app.collection.setNote(NOTE.PROMPTS, needed);
     readings = needed;
+    // The panel hears of a change when it is saved. Everything else that is read late it learns here.
+    if (settings === app.settings) app.tell({ type: MESSAGE.CHANGED, settings: true });
   }
 
   return {

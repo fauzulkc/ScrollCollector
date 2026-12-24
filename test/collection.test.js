@@ -1,0 +1,294 @@
+/** The collection on the disk: a post is stored once, completed when more of it is seen, and stays away once it is removed. */
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Collection, hasGrown, MAXIMUM_REMOVED, newPost } from '../lib/collection/collection.js';
+import { answerOf, NOTE, openDatabase, readAllPosts, readNote, readPosts, readPreview, transact } from '../lib/collection/database.js';
+import { contentKeyOf } from '../lib/identity.js';
+import { MAXIMUM_TEXT } from '../lib/text.js';
+
+const LONG = 'We are hiring two bakers for our new shop near the station. Early shifts, paid training.';
+const VECTOR = new Int8Array(384).fill(1);
+
+/** @param {object} [fields] @returns {any} a post as the worker stores it */
+function post(fields = {}) {
+  const whole = { key: 'x:1', site: 'x.com', url: '', author: 'Ada', authorUrl: '', text: 'robots', at: 1, ad: false, collected: true, favourite: false, kept: false, topic: null, vector: VECTOR, familiar: true, answers: {}, ...fields };
+  return { ...whole, contentKey: contentKeyOf(whole.text, whole.author) };
+}
+/** @type {IDBDatabase} */
+let database;
+/** @type {Collection} */
+let collection;
+beforeEach(async () => {
+  globalThis.indexedDB = new IDBFactory();
+  database = await openDatabase();
+  collection = new Collection(database);
+});
+const all = () => readAllPosts(database);
+const keys = async () => (await all()).map(({ key }) => key);
+const looked = async (/** @type {any} */ seen) => (await collection.look([seen]))[0];
+
+describe('a post as a page gives it', () => {
+  it('has its words exactly as they are written', () => {
+    const text = '𝗪𝗲 𝗮𝗿𝗲 𝗵𝗶𝗿𝗶𝗻𝗴 🥐\n\nＴｗｏ bakers:  early shifts\n• paid training';
+    expect(newPost({ key: 'x:1', text: `\n${text} ` }, 'x.com')).toMatchObject({ text });
+  });
+
+  it('keeps the part of its address that leads to one reply of the page', () => {
+    const seen = { key: 'u:https://example.com/t/5?page=2#post-7', url: 'https://example.com/t/5/?page=2&utm_source=feed#post-7', text: 'robots' };
+    expect(newPost(seen, 'example.com')).toMatchObject({ key: seen.key, url: 'https://example.com/t/5?page=2#post-7' });
+  });
+
+  it('is cut where the page gives far too much', () => {
+    const endless = 'x'.repeat(100_000);
+    const address = `https://example.com/${endless}`;
+    const { text, author, url, authorUrl } = /** @type {any} */ (newPost({ key: 'x:1', text: endless, author: endless, url: address, authorUrl: address }, 'x.com'));
+    expect([text.length, author.length, url, authorUrl]).toEqual([MAXIMUM_TEXT, 200, '', '']);
+    expect(newPost({ key: `u:${address}`, text: 'robots' }, 'example.com')).toBe(null);
+  });
+});
+
+describe('saving', () => {
+  it('stores new posts in order and gives their rows', async () => {
+    expect(await collection.save([post(), post({ key: 'x:2', text: 'gardens' })])).toEqual([1, 2]);
+    expect(await all()).toEqual([{ ...post(), row: 1 }, { ...post({ key: 'x:2', text: 'gardens' }), row: 2 }]);
+    expect(await readPosts(database, [2, 99])).toMatchObject([{ key: 'x:2' }]);
+    expect(await collection.count()).toBe(2);
+  });
+
+  it('stores two sightings of one post in the same batch once, with everything both show', async () => {
+    expect(await collection.save([post({ author: '' }), post({ text: LONG }), post({ key: 'x:2' })])).toEqual([1, 1, 2]);
+    expect(await all()).toMatchObject([{ text: LONG, author: 'Ada' }, { key: 'x:2' }]);
+  });
+
+  it('completes a stored post and keeps what the person chose', async () => {
+    const answers = { abc: { probability: 0.9, by: 'browser', at: 1 } };
+    await collection.save([post({ author: '', collected: false, favourite: true, kept: true, topic: 't2', answers })]);
+    await collection.save([post({ at: 99, url: 'https://x.com/ada/status/1', authorUrl: 'https://x.com/ada', ad: true })]);
+    expect(await all()).toMatchObject([{ at: 1, url: 'https://x.com/ada/status/1', author: 'Ada', authorUrl: 'https://x.com/ada', ad: true, collected: true, favourite: true, kept: true, topic: 't2', answers }]);
+    await collection.save([post({ author: 'Somebody else', url: 'https://x.com/other/status/1', collected: false })]);
+    expect(await all()).toMatchObject([{ author: 'Ada', url: 'https://x.com/ada/status/1', collected: true }]);
+  });
+
+  it('replaces the words only by clearly longer ones, together with everything that was read from them', async () => {
+    const answers = { abc: { probability: 0.9, by: 'browser', at: 1 } };
+    await collection.save([post({ answers })]);
+    await collection.save([post({ text: 'robots 12 likes', vector: null })]);
+    expect(await all()).toMatchObject([{ text: 'robots', vector: VECTOR, answers }]);
+    await collection.save([post({ text: LONG, vector: null, familiar: false })]);
+    expect(await all()).toMatchObject([{ text: LONG, vector: null, familiar: false, answers: {} }]);
+    await collection.save([post()]);
+    expect(await all()).toMatchObject([{ text: LONG }]);
+    expect([hasGrown({ text: '' }, { text: 'x'.repeat(19) }), hasGrown({ text: '' }, { text: 'x'.repeat(20) })]).toEqual([false, true]);
+  });
+
+  it('does not take the words of a page of another site that only shows the post', async () => {
+    await collection.save([post()]);
+    await collection.save([post({ site: 'example.com', text: `${LONG} And what I think about it.` })]);
+    expect(await all()).toMatchObject([{ site: 'x.com', text: 'robots' }]);
+  });
+
+  it('notes that posts wait for the model', async () => {
+    await collection.save([post()]);
+    expect(await readNote(database, NOTE.UNREAD)).toBe(undefined);
+    await collection.save([post({ key: 'x:2', vector: null })]);
+    expect(await readNote(database, NOTE.UNREAD)).toBe(true);
+  });
+});
+
+describe('a post under two keys', () => {
+  const weak = post({ key: 't:abc', site: 'linkedin.com' });
+  const strong = post({ key: 'li:urn:li:activity:7', site: 'linkedin.com', url: 'https://www.linkedin.com/feed/update/urn:li:activity:7' });
+
+  it('is stored once, under the better one, whichever comes first', async () => {
+    await collection.save([weak]);
+    await collection.save([strong]);
+    expect(await all()).toMatchObject([{ key: strong.key, url: strong.url }]);
+    await collection.save([weak, post({ key: 'li:card:xyz', site: 'linkedin.com' })]);
+    expect(await all()).toMatchObject([{ key: strong.key, url: strong.url }]);
+    expect(await looked(weak)).toMatchObject({ stored: { key: strong.key }, removed: false });
+  });
+
+  it('is recognised by its second number on LinkedIn', async () => {
+    await collection.save([strong]);
+    await collection.save([{ ...strong, key: 'li:urn:li:share:8' }]);
+    expect(await keys()).toEqual([strong.key]);
+  });
+
+  it('is still recognised after its author was filled in', async () => {
+    await collection.save([post({ key: 't:abc', author: '' })]);
+    await collection.save([post({ key: 't:abc' })]);
+    await collection.save([post({ key: 'x:7' })]);
+    expect(await all()).toMatchObject([{ key: 'x:7', author: 'Ada' }]);
+  });
+
+  it('is never another post with the same words: a person may write them again', async () => {
+    await collection.save([post({ key: 'x:1' }), post({ key: 'x:2' }), post({ key: 't:abc', author: 'Bob' })]);
+    expect(await keys()).toEqual(['x:1', 'x:2', 't:abc']);
+  });
+});
+
+describe('removing', () => {
+  const picture = new Blob(['picture'], { type: 'image/webp' });
+
+  it('takes a post and its picture away, and a page that still shows it does not bring it back', async () => {
+    await collection.save([post(), post({ key: 'x:2' })]);
+    await collection.setPreview(1, picture);
+    await collection.remove([1, 99]);
+    expect(await keys()).toEqual(['x:2']);
+    expect(await readPreview(database, 1)).toBe(undefined);
+    expect(await looked(post())).toEqual({ stored: undefined, removed: true });
+    expect(await collection.save([post(), post({ key: 'x:3' })])).toEqual([null, 3]);
+    expect(await keys()).toEqual(['x:2', 'x:3']);
+  });
+
+  it('counts for the post under its other keys too', async () => {
+    await collection.save([post({ key: 'li:urn:li:activity:7' }), post({ key: 't:abc', text: 'gardens' })]);
+    await collection.remove([1, 2]);
+    for (const seen of [post({ key: 'li:urn:li:share:8' }), post({ key: 'li:card:xyz' }), post({ key: 'x:9', text: 'gardens' })]) expect((await looked(seen)).removed, seen.key).toBe(true);
+    for (const seen of [post({ key: 'li:urn:li:activity:9' }), post({ key: 't:def', text: 'music' }), post({ key: 't:abd', text: 'gardens', author: 'Bob' })]) expect((await looked(seen)).removed, seen.key).toBe(false);
+  });
+
+  it('can be taken back completely', async () => {
+    await collection.save([post({ favourite: true }), post({ key: 'x:2' })]);
+    await collection.setPreview(1, picture);
+    const before = await all();
+    const removed = await collection.remove([1, 2]);
+    expect(await collection.restore(removed)).toEqual([1, 2]);
+    expect(await all()).toEqual(before);
+    expect(await readPreview(database, 1)).toBeInstanceOf(Blob);
+    expect((await looked(post())).removed).toBe(false);
+    expect(await collection.restore(removed), 'a second time').toEqual([]);
+  });
+
+  it('taken back, a post the model has not read is not forgotten', async () => {
+    await collection.save([post({ vector: null })]);
+    const removed = await collection.remove([1]);
+    expect(await collection.unread()).toEqual([]);
+    expect(await readNote(database, NOTE.UNREAD)).toBe(undefined);
+    await collection.restore(removed);
+    expect(await readNote(database, NOTE.UNREAD)).toBe(true);
+  });
+
+  it('is overruled when the person brings the post back from a file', async () => {
+    await collection.save([post()]);
+    await collection.remove([1]);
+    expect(await collection.save([post()], { evenRemoved: true })).toEqual([2]);
+    expect(await looked(post())).toMatchObject({ stored: { row: 2 }, removed: false });
+  });
+
+  it('is remembered for the newest ones only', async () => {
+    await transact(database, ['removed'], 'readwrite', (transaction) => {
+      for (let i = 0; i < MAXIMUM_REMOVED; i++) transaction.objectStore('removed').put({ key: `old:${i}`, contentKey: `old:${i}`, at: i });
+    });
+    await collection.save([post()]);
+    await collection.remove([1]);
+    const [count, oldest] = await transact(database, ['removed'], 'readonly', (transaction) => Promise.all([answerOf(transaction.objectStore('removed').count()), answerOf(transaction.objectStore('removed').get('old:0'))]));
+    expect([count, oldest]).toEqual([MAXIMUM_REMOVED, undefined]);
+    expect((await looked(post())).removed).toBe(true);
+  });
+});
+
+describe('making room', () => {
+  it('drops posts without remembering them', async () => {
+    await collection.save([post(), post({ key: 'x:2' })]);
+    expect(await collection.drop([1, 99])).toEqual([1]);
+    expect(await looked(post())).toEqual({ stored: undefined, removed: false });
+  });
+
+  it('spares a post that the person has marked in the meantime', async () => {
+    await collection.save([post(), post({ key: 'x:2' }), post({ key: 'x:3' })]);
+    await collection.change([1], () => ({ favourite: true }));
+    await collection.change([2], () => ({ kept: true }));
+    expect(await collection.drop([1, 2, 3])).toEqual([3]);
+    expect(await keys()).toEqual(['x:1', 'x:2']);
+  });
+});
+
+describe('changing and erasing', () => {
+  it('changes only the fields and posts it is asked to', async () => {
+    await collection.save([post(), post({ key: 'x:2' })]);
+    expect(await collection.change([2, 99], ({ text }) => ({ text: `${text}!` }))).toEqual([2]);
+    expect(await all()).toEqual([{ ...post(), row: 1 }, { ...post({ key: 'x:2' }), row: 2, text: 'robots!' }]);
+  });
+
+  it('erases posts, pictures and what was removed; the next post gets a new number', async () => {
+    await collection.save([post(), post({ key: 'x:2' })]);
+    await collection.setPreview(1, new Blob(['picture']));
+    await collection.remove([2]);
+    await collection.erase();
+    expect([await all(), await readPreview(database, 1), (await looked(post({ key: 'x:2' }))).removed]).toEqual([[], undefined, false]);
+    expect(await collection.save([post()])).toEqual([3]);
+  });
+
+  it('stores a picture only for a post that is still there', async () => {
+    await collection.save([post()]);
+    expect([await collection.setPreview(1, new Blob(['a'])), await collection.setPreview(2, new Blob(['b']))]).toEqual([true, false]);
+    expect(await readPreview(database, 2)).toBe(undefined);
+  });
+});
+
+describe('another model', () => {
+  it('reads every post again and knows nothing about the prompts, but keeps second opinions', async () => {
+    const answers = { abc: { probability: 0.9, by: 'browser', at: 1 } };
+    expect(await collection.useModel('first')).toBe(true);
+    expect(await collection.unread()).toEqual([]);
+    await collection.save([post({ answers }), post({ key: 'x:2' })]);
+    await collection.setNote(NOTE.PROMPTS, { abc: {} });
+
+    expect(await collection.useModel('first'), 'the same one').toBe(false);
+    expect((await all()).every(({ vector }) => vector !== null)).toBe(true);
+
+    expect(await collection.useModel('second')).toBe(true);
+    expect(await all()).toMatchObject([{ vector: null, answers }, { vector: null }]);
+    expect(await readNote(database, NOTE.PROMPTS)).toBe(undefined);
+    expect((await collection.unread()).map(({ row }) => row), 'newest first').toEqual([2, 1]);
+    expect(await collection.useModel('second'), 'still waiting').toBe(true);
+  });
+});
+
+it('a newer version of the extension can open the collection while an old panel still has it open', async () => {
+  const opening = indexedDB.open('scrollcollector', 99);
+  await new Promise((resolve, reject) => {
+    opening.onsuccess = resolve;
+    opening.onblocked = () => reject(new Error('blocked'));
+  });
+  opening.result.close();
+});
+
+describe('when something goes wrong', () => {
+  it('a batch is stored completely or not at all', async () => {
+    await collection.save([post()]);
+    const impossible = { ...post({ key: 'x:3' }), answers: { abc: () => {} } };
+    await expect(collection.save([post({ text: LONG }), post({ key: 'x:2', vector: null }), impossible])).rejects.toThrow();
+    expect(await all()).toEqual([{ ...post(), row: 1 }]);
+    expect(await readNote(database, NOTE.UNREAD)).toBe(undefined);
+  });
+
+  it.each([
+    ['refuses a part of it', (/** @type {IDBObjectStore} */ posts) => answerOf(posts.add({ ...post(), row: 1 }))],
+    ['has no room for it in the end', (/** @type {IDBObjectStore} */ posts) => posts.transaction.abort()]
+  ])('a change is not reported as done when the browser %s', async (_, work) => {
+    await collection.save([post()]);
+    await expect(transact(database, ['posts'], 'readwrite', (transaction) => work(transaction.objectStore('posts')))).rejects.toThrow();
+  });
+
+  it('a change that fails half way changes nothing', async () => {
+    await collection.save([post(), post({ key: 'x:2' })]);
+    await expect(collection.change([1, 2], ({ row }) => {
+      if (row === 2) throw new Error('no');
+      return { favourite: true };
+    })).rejects.toThrow('no');
+    expect((await all()).some(({ favourite }) => favourite)).toBe(false);
+  });
+
+  it('a removal that fails keeps the post', async () => {
+    await collection.save([post()]);
+    const failing = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    await expect(collection.remove([1])).rejects.toThrow('disk full');
+    failing.mockRestore();
+    expect(await looked(post())).toMatchObject({ stored: { row: 1 }, removed: false });
+  });
+});

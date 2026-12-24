@@ -1,0 +1,194 @@
+/** What tidying does to a collection: which posts a prompt brings in, which ones make room, and which ones never go. */
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NOTE, readAllPosts, readNote, transact } from '../lib/collection/database.js';
+import { fingerprint } from '../lib/matching/matching.js';
+import { MESSAGE, POST_STATUS } from '../lib/messages.js';
+import { defaultSettings } from '../lib/settings/settings.js';
+import { createApp } from '../worker/app.js';
+import { MAXIMUM_COLLECTED, MAXIMUM_UNCOLLECTED, planTidying, UNCOLLECTED_DAYS } from '../worker/tidy.js';
+import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
+import { createFakeEngine } from './helpers/fake-engine.js';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = 1000 * DAY;
+const model = await createFakeEngine().load();
+/** Thousands of posts say the same here, so every text is read once. @type {Map<string, object>} */
+const readings = new Map();
+const read = (/** @type {string} */ text) => readings.get(text) ?? readings.set(text, model.readPost(text)).get(text);
+/** @param {string} text @param {object} [fields] @returns {any} */
+const prompt = (text, fields = {}) => ({ id: text, name: '', text, enabled: true, collects: true, fingerprint: fingerprint(text), ...read(text), ...fields });
+/** A collected post of yesterday; a higher row was seen later. @param {number} row @param {string} text @param {object} [fields] @returns {any} */
+const post = (row, text, fields = {}) => ({ row, key: `x:${row}`, contentKey: `${row}`, site: 'x.com', url: '', author: '', authorUrl: '', text, at: NOW - DAY + row, ad: false, collected: true, favourite: false, kept: false, topic: null, answers: {}, ...read(text), ...fields });
+/** @param {any[]} posts @param {any[]} [prompts] */
+const plan = (posts, prompts = []) => planTidying(posts, prompts, defaultSettings(), NOW);
+const uncollected = { collected: false };
+const rowsOf = (/** @type {number[]} */ rows) => [...rows].sort((a, b) => a - b);
+
+describe('the plan', () => {
+  it('collects what a prompt matches by now, and only that', () => {
+    const posts = [post(1, 'robots', uncollected), post(2, 'nearly robots', uncollected), post(3, 'gardens', uncollected), post(4, 'foreign robots', uncollected)];
+    expect(plan(posts, [prompt('robots')])).toEqual({ collect: [1], drop: [] });
+  });
+
+  it('believes a second opinion', () => {
+    const answers = (/** @type {number} */ probability) => ({ [fingerprint('robots')]: { probability, by: 'browser', at: 1 } });
+    const posts = [post(1, 'nearly robots', { ...uncollected, answers: answers(0.9) }), post(2, 'robots', { ...uncollected, answers: answers(0.1) })];
+    expect(plan(posts, [prompt('robots')])).toEqual({ collect: [1], drop: [] });
+  });
+
+  it('forgets what was never collected after two weeks', () => {
+    const [young, old] = [{ ...uncollected, at: NOW - (UNCOLLECTED_DAYS - 1) * DAY }, { ...uncollected, at: NOW - (UNCOLLECTED_DAYS + 1) * DAY }];
+    const posts = [post(1, 'nearly robots', young), post(2, 'nearly robots', old), post(3, 'gardens', young), post(4, 'gardens', old), post(5, 'robots', { at: NOW - 400 * DAY })];
+    const { collect, drop } = plan(posts, [prompt('robots')]);
+    expect([collect, rowsOf(drop)]).toEqual([[], [2, 4]]);
+  });
+
+  it('forgets the oldest of too many uncollected posts', () => {
+    const posts = Array.from({ length: MAXIMUM_UNCOLLECTED + 2 }, (_, i) => post(i + 1, 'nearly robots', uncollected));
+    expect(rowsOf(plan(posts, [prompt('robots')]).drop)).toEqual([1, 2]);
+  });
+
+  it('makes room exactly: first the oldest that no prompt matches any more, then the oldest', () => {
+    const listed = Array.from({ length: MAXIMUM_COLLECTED }, (_, i) => post(i + 1, 'robots'));
+    const earlier = [post(20_001, 'gardens'), post(20_002, 'gardens')];
+    expect(rowsOf(plan([...listed, earlier[0]], [prompt('robots')]).drop)).toEqual([20_001]);
+    expect(rowsOf(plan([...listed.slice(1), ...earlier], [prompt('robots')]).drop)).toEqual([20_001]);
+    expect(rowsOf(plan([...listed, post(10_001, 'robots'), ...earlier], [prompt('robots')]).drop)).toEqual([1, 20_001, 20_002]);
+    expect(rowsOf(plan([...listed, ...earlier]).drop), 'nothing is out of date while no prompt collects').toEqual([1, 2]);
+  });
+
+  it('makes room as exactly when there are too many uncollected posts as well', () => {
+    const posts = Array.from({ length: MAXIMUM_COLLECTED + 5 }, (_, i) => post(i + 1, 'robots'));
+    const others = Array.from({ length: MAXIMUM_UNCOLLECTED + 5 }, (_, i) => post(20_001 + i, 'nearly robots', uncollected));
+    expect(rowsOf(plan([...posts, ...others], [prompt('robots')]).drop)).toEqual([1, 2, 3, 4, 5, 20_001, 20_002, 20_003, 20_004, 20_005]);
+  });
+
+  it('goes by the day a post was seen, not by when it was brought back from a file', () => {
+    const posts = Array.from({ length: MAXIMUM_COLLECTED }, (_, i) => post(i + 1, 'robots'));
+    expect(plan([...posts, post(10_001, 'robots', { at: 5 })]).drop).toEqual([10_001]);
+  });
+
+  it('never drops a favourite or a post the person kept, however old it is and whatever it says', () => {
+    const marked = [post(1, 'gardens', { favourite: true }), post(2, 'gardens', { kept: true })];
+    const posts = Array.from({ length: MAXIMUM_COLLECTED }, (_, i) => post(i + 3, 'robots'));
+    expect(rowsOf(plan([...marked, ...posts], [prompt('robots')]).drop)).toEqual([3, 4]);
+  });
+
+  it('does not take a post the model has not read for one that matches nothing', () => {
+    const waiting = { vector: null, familiar: false };
+    expect(plan([post(1, 'gardens', { ...waiting, ...uncollected })], [prompt('robots')])).toEqual({ collect: [], drop: [] });
+    const posts = Array.from({ length: MAXIMUM_COLLECTED - 1 }, (_, i) => post(i + 1, 'robots'));
+    expect(plan([...posts, post(10_000, 'gardens', waiting), post(10_001, 'gardens')], [prompt('robots')]).drop).toEqual([10_001]);
+  });
+});
+
+describe('in the worker', () => {
+  const FEED = page('https://www.linkedin.com/feed/');
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory();
+  });
+
+  async function start() {
+    const { browser, told } = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
+    const app = createApp({ browser, loadEngine: createFakeEngine().load, LanguageModel: undefined });
+    await app.start();
+    await vi.waitFor(async () => expect(await readNote(app.database, NOTE.TIDIED)).toBeTruthy()); // what every start does
+    const posts = async () => (await readAllPosts(app.database)).map(({ text, collected }) => `${text}${collected ? '' : '?'}`);
+    const change = (/** @type {object} */ value) => send(app, { type: MESSAGE.CHANGE_SETTINGS, change: value });
+    let number = 0;
+    const offer = async (/** @type {string[]} */ ...texts) => (await send(app, { type: MESSAGE.POSTS, posts: texts.map((text) => ({ key: `li:urn:li:activity:${++number}`, text })) }, FEED)).results;
+    return { app, posts, change, offer, told };
+  }
+
+  it('a new prompt finds posts that were seen before', async () => {
+    const { posts, change, offer, told } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    expect(await offer('gardens', 'music')).toEqual([POST_STATUS.SKIPPED, POST_STATUS.SKIPPED]);
+    await change({ type: 'add-prompt', prompt: { id: 'gardens', text: 'gardens' } });
+    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [1], removed: [] }));
+    expect(await posts()).toEqual(['gardens', 'music?']);
+  });
+
+  it('trying out another strictness or another prompt loses no possible match', async () => {
+    const { app, posts, change, offer } = await start();
+    expect(await offer('nearly robots')).toEqual([POST_STATUS.POSSIBLE]);
+    await change({ type: 'edit-prompt', id: 'robots', text: 'trains' });
+    await app.tidy.run();
+    await change({ type: 'edit-prompt', id: 'robots', text: 'robots' });
+    await app.tidy.run();
+    expect(await posts()).toEqual(['nearly robots?']);
+  });
+
+  it('posts that match nothing go when remembering them is switched off; possible matches stay', async () => {
+    const { posts, change, offer, told } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens', 'nearly robots', 'robots');
+    expect(await posts()).toEqual(['gardens?', 'nearly robots?', 'robots']);
+    await change({ type: 'set', name: 'rememberSkipped', value: false });
+    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, removed: [1] }));
+    expect(await posts()).toEqual(['nearly robots?', 'robots']);
+  });
+
+  it('a prompt that is added while it runs is not missed', async () => {
+    const { app, posts, change, offer } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    await offer('gardens');
+    const { promise: gate, resolve: open } = Promise.withResolvers();
+    const setNote = app.collection.setNote.bind(app.collection);
+    app.collection.setNote = async (name, value) => {
+      if (name === NOTE.TIDIED) await gate;
+      await setNote(name, value);
+    };
+    const first = app.tidy.run();
+    await change({ type: 'add-prompt', prompt: { id: 'gardens', text: 'gardens' } });
+    open(undefined);
+    await first;
+    await vi.waitFor(async () => expect(await posts()).toEqual(['gardens']));
+  });
+
+  it('is done at a start when the last time was half a day ago, not whenever Chrome wakes the worker', async () => {
+    const { app } = await start();
+    for (const [hours, isDue] of /** @type {const} */ ([[1, false], [11, false], [13, true]])) {
+      const last = Date.now() - (hours * DAY) / 24;
+      await app.collection.setNote(NOTE.TIDIED, last);
+      await app.tidy.whenDue();
+      expect((await readNote(app.database, NOTE.TIDIED)) !== last, `after ${hours} hours`).toBe(isDue);
+    }
+  });
+
+  it('changes nothing while the model cannot read the prompts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { browser } = createFakeBrowser({ stored: { settings: { hasStarted: true, prompts: [{ id: 'robots', text: 'robots' }] } } });
+    const engine = createFakeEngine();
+    engine.fails = true;
+    const app = createApp({ browser, loadEngine: engine.load, LanguageModel: undefined });
+    await app.start();
+    await app.collection.save([post(1, 'nearly robots', { ...uncollected, at: 1 })].map(({ row, ...fields }) => fields));
+    await app.tidy.run();
+    expect(await readAllPosts(app.database)).toHaveLength(1);
+    expect(await readNote(app.database, NOTE.TIDIED)).toBe(undefined);
+  });
+
+  it('a full collection makes room, but is not read again for every few posts', async () => {
+    const { app, change, offer, told } = await start();
+    await change({ type: 'set', name: 'rememberSkipped', value: true });
+    const full = MAXIMUM_COLLECTED + MAXIMUM_UNCOLLECTED;
+    await transact(app.database, ['posts'], 'readwrite', (transaction) => {
+      for (let i = 1; i <= full; i++) transaction.objectStore('posts').add(post(i, 'robots', { at: Date.now() - DAY + i, collected: i > MAXIMUM_UNCOLLECTED, ...(i > MAXIMUM_UNCOLLECTED ? {} : read('gardens')) }));
+    });
+    const reading = vi.spyOn(IDBObjectStore.prototype, 'getAll');
+    const scroll = () => offer(...Array.from({ length: 8 }, () => 'gardens'));
+    for (let i = 0; i < 24; i++) await scroll();
+    expect(reading).not.toHaveBeenCalled();
+    await scroll();
+    await vi.waitFor(() => expect(told).toContainEqual({ type: MESSAGE.CHANGED, rows: [], removed: expect.objectContaining({ length: 200 }) }));
+    expect(await app.collection.count()).toBe(full);
+    reading.mockClear();
+    await scroll();
+    await app.tidy.whenFull(0);
+    expect(reading).not.toHaveBeenCalled();
+    reading.mockRestore();
+  });
+});

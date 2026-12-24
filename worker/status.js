@@ -6,9 +6,12 @@ import { describeKeys } from '../lib/settings/secrets.js';
 
 /** Several changes within this time are sent together. */
 const TOGETHER = 100;
+/** In chrome.storage.session: a page says only once that it is in trouble, and Chrome may stop the worker right after. */
+const TROUBLED_KEY = 'troubledSites';
 
 /** @param {import('./app.js').App} app */
 export function createStatus(app) {
+  const { local, session } = app.environment.browser.storage;
   /** @type {Status} */
   const current = {
     model: { state: 'resting', error: '' },
@@ -33,10 +36,22 @@ export function createStatus(app) {
         app.tell({ type: MESSAGE.STATUS, status: current });
       }, TOGETHER);
     },
+    /** What the worker knew before Chrome stopped it. */
+    async recall() {
+      const { [TROUBLED_KEY]: troubledSites = [] } = /** @type {{ troubledSites?: string[] }} */ (await session.get(TROUBLED_KEY));
+      current.troubledSites = troubledSites;
+    },
     /** Reads what can change without the worker noticing. */
     async refresh() {
-      status.set({ keys: await describeKeys(app.environment.browser.storage.local) });
+      status.set({ keys: await describeKeys(local) });
       await app.opinions.refresh();
+    },
+    /** Whether the posts of a site can be read. @param {string} site @param {boolean} isTroubled */
+    noteTrouble(site, isTroubled) {
+      if (current.troubledSites.includes(site) === isTroubled) return;
+      const troubledSites = isTroubled ? [...current.troubledSites, site] : current.troubledSites.filter((other) => other !== site);
+      status.set({ troubledSites });
+      app.inBackground(session.set({ [TROUBLED_KEY]: troubledSites }));
     },
     handlers: {
       async [MESSAGE.GET_STATUS]() {
