@@ -1,0 +1,4 @@
+/* What an update changed (panel/WhatChanged.jsx) */
+.news { flex: none; max-height: 70vh; overflow-y: auto; padding: 12px; border-bottom: 1px solid var(--line); background: var(--accent-ground); }
+.news ul { display: grid; gap: 8px; margin: 8px 0 12px; padding-left: 16px; list-style: disc; }
+.news li .button { margin-left: 4px; padding-block: 1px; }
