@@ -30,7 +30,7 @@ choose that one.
 | `npm run build` | writes the extension to `dist/ext`; `npm run build -- dist/other` to another folder below `dist/` |
 | `npm run typecheck` | checks the types of the extension, then those of the scripts |
 | `npm test` | runs the unit tests |
-| `npm run test:browser` | runs the browser tests on `dist/ext`, so build first. They need Chrome for Testing, once: `npx playwright install --no-shell chromium` (on a new Linux also `npx playwright install-deps chromium`) |
+| `npm run test:browser` | runs the browser tests on `dist/ext`, so build first. They need Chrome for Testing, once: `npx playwright install --no-shell chromium` (on a new Linux also `npx playwright install-deps chromium`). One of them needs [a build of 0.11.0](#the-update-from-0110) |
 | `npm run check:pages` | opens public pages with `dist/ext` and prints what is read there. By hand, before a release |
 | `npm run perf` | measures the budgets of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for `dist/ext` and says how each was measured |
 | `npm run pictures` | makes the pictures for the README and the store in `docs/images`, from invented posts |
@@ -41,6 +41,22 @@ One test file: `npm test -- test/scripts.test.js`, `npm run test:browser -- test
 
 For every push and pull request, GitHub checks the types, runs both kinds of tests, builds, and checks the build
 (`.github/workflows/check.yml`).
+
+## The update from 0.11.0
+
+One browser test starts with the real 0.11.0, puts this version into its folder and looks whether everything came over.
+Build that version beside this folder, once:
+
+```bash
+git worktree add ../scrollcollector-0.11.0 v0.11.0
+cd ../scrollcollector-0.11.0
+npm ci --ignore-scripts
+npm run build:ext -- --no-models
+cd -
+```
+
+The test does not need the model of that version. `OLDER_EXTENSION=<folder> npm run test:browser` takes the build from
+another place. Without a build the test is left out and says so; on GitHub, where the check builds 0.11.0 first, it fails.
 
 ## Fit, compare and measure
 
@@ -56,12 +72,10 @@ node eval/matching/fit-topics.mjs
 
 They write `lib/matching/calibration.js` and `lib/matching/topic-layer.js`. With `--report` they only print what they find.
 
-To compare with version 0.11.0, put it beside this folder, once:
+To compare with version 0.11.0, add its model to [the build beside this folder](#the-update-from-0110), once:
 
 ```bash
-git worktree add ../scrollcollector-0.11.0 v0.11.0
 cd ../scrollcollector-0.11.0
-npm ci
 npm run fetch:models
 npm run build:ext
 cd -
@@ -89,7 +103,7 @@ measured on Linux and in WSL.
 2. `npm version <version> --no-git-tag-version` writes the version into `package.json` and `package-lock.json`. The manifest
    takes it from there.
 3. Everything in the table that checks something passes: `npm run typecheck`, `npm test`, `npm run build`,
-   `npm run test:browser`, `npm run check:pages` and `npm run perf`. When the
+   `npm run test:browser` with [a build of 0.11.0](#the-update-from-0110), `npm run check:pages` and `npm run perf`. When the
    panel looks different, `npm run pictures` makes its pictures again.
 4. The owner approves the words of [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/STORE-LISTING.md](docs/STORE-LISTING.md) and
    writes the day into the line "Last updated" of the policy. `npm run release:check` refuses one without a date.

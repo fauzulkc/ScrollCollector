@@ -8,7 +8,7 @@ import path from 'node:path';
 import { chromium } from '@playwright/test';
 
 /** EXTENSION=dist/other tests another build. */
-const BUILT = path.resolve(import.meta.dirname, '../../..', process.env.EXTENSION ?? 'dist/ext');
+export const BUILT = path.resolve(import.meta.dirname, '../../..', process.env.EXTENSION ?? 'dist/ext');
 
 /**
  * @param {{ extension?: string, allow?: string[], profile?: string, headless?: boolean, viewport?: { width: number, height: number }, scale?: number }} [options]

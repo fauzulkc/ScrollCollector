@@ -10,7 +10,7 @@ What became of every test of 0.11.0 is in [TEST-LEDGER.md](TEST-LEDGER.md).
 |---|---|---|---|
 | Types | `npm run typecheck` | the modules fit together | behaviour |
 | Unit | `npm test` | rules, storage, worker, panel logic, reading copies of pages without layout | layout, Chrome, the real model |
-| Browser | `npm run build && npm run test:browser` | the built extension in Chrome for Testing: worker, real packed model, panel, pages served from copies, the update from 0.11.0 | that a site still looks like its copy; Chrome's permission question; Chrome's built-in model |
+| Browser | `npm run build && npm run test:browser` | the built extension in Chrome for Testing: worker, real packed model, panel, pages served from copies, the update from 0.11.0 ([needs a build of that version](../BUILD.md#the-update-from-0110)) | that a site still looks like its copy; Chrome's permission question; Chrome's built-in model |
 | Package | `npm run release:check` | the files in the package, its permissions, its size | |
 | Live pages | `npm run check:pages` | public pages as they are today | sites that need an account |
 | Speed and memory | `npm run perf` | the budgets in ARCHITECTURE section 2, on a quiet machine | |
@@ -49,6 +49,6 @@ run that has fewer tests or slower medians needs a reason.
 |---|---|
 | `npm run typecheck` | clean |
 | `npm test` | 1,259 of 1,259 |
-| `npm run test:browser` | 95 of 95, none skipped (the update test uses the build of 0.11.0 on this computer; on GitHub it is skipped) |
+| `npm run test:browser` | 95 of 95, none skipped (the update test uses the build of 0.11.0 on this computer; on GitHub it was skipped until 2026-12-25, now the check builds 0.11.0 itself) |
 | `npm run release:check` | 16 files, 24.7 MB, nothing to complain about |
 | `npm run perf` | every budget kept on a quiet computer; with other programs using three of twelve processors, saving 8 posts takes 18 to 27 ms instead of 13 |

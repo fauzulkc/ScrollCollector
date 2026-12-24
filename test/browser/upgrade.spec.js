@@ -1,6 +1,6 @@
 /**
  * The update as a person has it: an older version leaves its data in the browser's profile, then the new build starts
- * there. The first test uses the released 0.11.0 and is skipped where its build is missing.
+ * there. The first test uses the released 0.11.0: BUILD.md says how to build it, under "The update from 0.11.0".
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,10 +9,10 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { DEFAULT_SITES } from '../../lib/sites.js';
 import { byHand, configurationV3, itemV3, siteV3, storedV3, tagV3 } from '../fixtures/stored-v3.js';
-import { startExtension } from './helpers/extension.js';
+import { BUILT, startExtension } from './helpers/extension.js';
 
-const OLDER = path.join(os.homedir(), 'scratch/worktrees/0.11.0/dist/ext');
-const NEWER = path.resolve(import.meta.dirname, '../..', process.env.EXTENSION ?? 'dist/ext');
+/** OLDER_EXTENSION=folder takes the build of 0.11.0 from elsewhere. */
+const OLDER = path.resolve(import.meta.dirname, '../..', process.env.OLDER_EXTENSION ?? '../scrollcollector-0.11.0/dist/ext');
 
 const PAGES = {
   'https://www.linkedin.com/feed/': fs.readFileSync(path.resolve(import.meta.dirname, '../fixtures/linkedin-feed.html'), 'utf8'),
@@ -82,7 +82,12 @@ const collectionIn = (panel) => panel.evaluate(async () => {
 });
 
 test('everything from 0.11.0 is there once', async () => {
-  test.skip(!fs.existsSync(OLDER), 'the build of 0.11.0 is not on this computer');
+  if (!fs.existsSync(path.join(OLDER, 'manifest.json'))) {
+    const problem = `There is no build of 0.11.0 in ${OLDER}. BUILD.md says how to make it, under "The update from 0.11.0".`;
+    if (process.env.CI) throw new Error(problem);
+    console.warn(`The update from the real 0.11.0 is NOT tested. ${problem}`);
+    test.skip();
+  }
   test.slow();
   install(OLDER);
   const older = await start();
@@ -98,7 +103,8 @@ test('everything from 0.11.0 is there once', async () => {
 
   await tell('SITE_ADDED', { domain: 'https://www.harbour-news.example/' });
   for (const address of Object.keys(PAGES)) await (await older.context.newPage()).goto(address);
-  await expect.poll(async () => (await inStorage()).stack.length, { timeout: 30_000 }).toBe(9);
+  // With its model 0.11.0 needs a second or two for every post, and more on a busy computer.
+  await expect.poll(async () => (await inStorage()).stack.length, { timeout: 90_000 }).toBe(9);
   const untouched = await inStorage();
   const [ferry, , advertisement] = untouched.stack;
 
@@ -132,7 +138,7 @@ test('everything from 0.11.0 is there once', async () => {
     expect(changed.stack[2]).toMatchObject(byHand('Culture'));
   });
 
-  install(NEWER);
+  install(BUILT);
   const newer = await startNewer();
   expect(newer.upgrade).toEqual({ state: 'done', error: '' });
   const { posts, imported, stored } = await collectionIn(newer.panel);
@@ -174,7 +180,7 @@ test('everything from 0.11.0 is there once', async () => {
 
 test('the access of older versions to every website can be given back, and the default sites stay', async () => {
   await leaveBehind(storedV3());
-  install(NEWER);
+  install(BUILT);
   const { context, worker, panel, openPanel, stop } = await startNewer();
   const mayRead = (from, address) => from.evaluate((origin) => chrome.permissions.contains({ origins: [origin] }), address);
   expect(await mayRead(panel, 'https://bank.example/*')).toBe(true);
@@ -201,7 +207,7 @@ const manyItems = () => Array.from({ length: 2000 }, (_, i) => itemV3({ timestam
 
 test('2,000 posts are brought over in a few seconds', async () => {
   await leaveBehind(storedV3({ stack: manyItems() }));
-  install(NEWER);
+  install(BUILT);
   const { panel, worker, stop } = await startNewer();
   const { posts, imported } = await collectionIn(panel);
   const milliseconds = imported.at - (await worker.evaluate(() => performance.timeOrigin));
@@ -214,7 +220,7 @@ test('2,000 posts are brought over in a few seconds', async () => {
 test('every post is there once when the browser was killed again and again in the middle', async () => {
   const stack = manyItems();
   await leaveBehind(storedV3({ stack }));
-  install(NEWER);
+  install(BUILT);
   for (let milliseconds = 0; milliseconds < 800; milliseconds += 100) {
     const { context } = await start();
     await wait(milliseconds);

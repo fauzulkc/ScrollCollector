@@ -1,8 +1,9 @@
 /** What a person has right after installing the extension. What each page of the panel does is tested beside it. */
 import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { loadEngine } from '../../lib/engine/engine.js';
-import { startExtension } from './helpers/extension.js';
+import { BUILT, startExtension } from './helpers/extension.js';
 
 const PROMPT = 'restaurants and good food';
 
@@ -40,7 +41,7 @@ test('the model in the package reads a prompt, and does so again after Chrome ha
   const panel = await extension.openPanel();
   const read = () => panel.evaluate((text) => chrome.runtime.sendMessage({ type: 'READ_PROMPT', text }), PROMPT);
   const first = await read();
-  const engine = await loadEngine(async (file) => new Response(fs.readFileSync(file)));
+  const engine = await loadEngine(async (file) => new Response(fs.readFileSync(path.join(BUILT, file))));
   expect(first, 'the same as in Node, where all other tests of the model run').toMatchObject({ ok: true, familiar: true, vector: [...engine.readPrompt(PROMPT).vector] });
 
   const session = await extension.context.newCDPSession(panel);
