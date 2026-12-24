@@ -49,6 +49,12 @@ describe('the plan', () => {
     expect([collect, rowsOf(drop)]).toEqual([[], [2, 4]]);
   });
 
+  it('gives possible matches their two weeks again when they were brought back from a file', () => {
+    const posts = [post(1, 'nearly robots', { ...uncollected, at: NOW - 400 * DAY })];
+    const droppedAfter = (/** @type {number} */ days) => planTidying(posts, [prompt('robots')], defaultSettings(), NOW, NOW - days * DAY).drop.length;
+    expect([droppedAfter(0), droppedAfter(UNCOLLECTED_DAYS - 1), droppedAfter(UNCOLLECTED_DAYS + 1)]).toEqual([0, 0, 1]);
+  });
+
   it('forgets the oldest of too many uncollected posts', () => {
     const posts = Array.from({ length: MAXIMUM_UNCOLLECTED + 2 }, (_, i) => post(i + 1, 'nearly robots', uncollected));
     expect(rowsOf(plan(posts, [prompt('robots')]).drop)).toEqual([1, 2]);

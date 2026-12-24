@@ -1,4 +1,5 @@
 /** What the person does to posts in the panel. */
+import { NOTE } from '../lib/collection/database.js';
 import { eraseOlderData } from '../lib/collection/older-data.js';
 import { asRestored } from '../lib/export/restore.js';
 import { MAXIMUM_RESTORED, MESSAGE, UNDO_SECONDS } from '../lib/messages.js';
@@ -91,6 +92,8 @@ export function createPostCommands(app) {
     async [MESSAGE.RESTORE_POSTS]({ posts }) {
       const part = ++parts;
       const restored = (Array.isArray(posts) ? posts.slice(0, MAXIMUM_RESTORED) : []).map(asRestored).filter((post) => post !== null);
+      // Written first: what somebody has just brought back must not be gone at the next tidying.
+      if (restored.some(({ collected }) => !collected)) await app.collection.setNote(NOTE.RESTORED, Date.now());
       const known = await app.collection.look(restored);
       const rows = await app.collection.save(restored, { evenRemoved: true });
       app.tell({ type: MESSAGE.CHANGED, rows });

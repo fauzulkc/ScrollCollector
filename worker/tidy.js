@@ -30,9 +30,10 @@ const placeIn = (post, collecting, settings) => placeOf(post, post.vector !== nu
  * @param {ReadPrompt[]} collecting
  * @param {Settings} settings
  * @param {number} now
+ * @param {number} [restored]   when possible matches were last brought back from a file
  * @returns {{ collect: Post[], drop: Post[] }}
  */
-export function planTidying(posts, collecting, settings, now) {
+export function planTidying(posts, collecting, settings, now, restored = 0) {
   /** @type {Post[][]} */
   const [collect, drop, earlier, listed] = [[], [], [], []];
   let collected = 0;
@@ -40,7 +41,7 @@ export function planTidying(posts, collecting, settings, now) {
   for (const post of posts.toSorted((a, b) => b.at - a.at || b.row - a.row)) {
     const place = placeIn(post, collecting, settings);
     if (!post.collected && place !== PLACE.LIST) {
-      if (now - post.at > UNCOLLECTED_DAYS * DAY || ++uncollected > MAXIMUM_UNCOLLECTED) drop.push(post);
+      if (now - Math.max(post.at, restored) > UNCOLLECTED_DAYS * DAY || ++uncollected > MAXIMUM_UNCOLLECTED) drop.push(post);
       continue;
     }
     collected++;
@@ -82,9 +83,9 @@ export function createTidy(app) {
     const prompts = await app.prompts.readAll(settings).catch(() => null);
     if (!prompts) return; // without the model nobody can say what matches
     const collecting = prompts.filter((prompt) => prompt.collects);
-    const asked = await readNote(app.database, NOTE.FORGETTING);
+    const [asked, restored] = await Promise.all([readNote(app.database, NOTE.FORGETTING), readNote(app.database, NOTE.RESTORED)]);
     const posts = await readAllPosts(app.database);
-    const { collect, drop } = planTidying(posts, collecting.filter(({ enabled }) => enabled), settings, Date.now());
+    const { collect, drop } = planTidying(posts, collecting.filter(({ enabled }) => enabled), settings, Date.now(), restored);
     // A possible match of a prompt that is switched off is one all the same.
     if (asked && !settings.rememberSkipped) drop.push(...posts.filter((post) => !post.collected && post.vector && placeIn(post, collecting, settings) === PLACE.NOWHERE));
     const removed = await app.collection.drop(drop);

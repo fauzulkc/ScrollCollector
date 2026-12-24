@@ -81,9 +81,10 @@ keeps the number of its colour for as long as it is there, wherever it stands in
 **Collected or not.** `collected: true` once a post matched a collecting prompt, or while no prompt collects, or
 when the person marked it. Possible matches are stored with `collected: false`. A post that matches nothing is
 not stored, unless `rememberSkipped` is on. `worker/tidy.js` promotes posts a new prompt matches, forgets
-uncollected ones after 14 days or beyond the newest 2,000, and keeps the collection within 10,000 (`limits.js`): posts
-that no prompt matches any more go first, then the oldest, never a favourite or a kept one. It runs twice a day, when a
-full collection has grown, and a second after a change, so that the panel shows the change first.
+uncollected ones after 14 days (counted anew when a file brings some back) or beyond the newest 2,000, and keeps the
+collection within 10,000 (`limits.js`): posts that no prompt matches any more go first, then the oldest, never a
+favourite or a kept one. It runs twice a day, when a full collection has grown, and a second after a change, so that the
+panel shows the change first.
 
 **The same post.** Its key is its address on its site (`lib/identity.js`). Without one it is known by its author and the
 first 400 characters of its words, and two texts are the same when one is the beginning of the other. Once its address is

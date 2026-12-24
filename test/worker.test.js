@@ -637,6 +637,14 @@ describe('posts from a file the person exported', () => {
     expect((await posts()).find(({ key }) => key === 'x:1')).toMatchObject({ collected: true });
   });
 
+  it('are not gone at the next tidying, however old the possible matches among them are', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await restore(app, { ...saved, text: 'nearly robots', favourite: false, collected: false, at: 1_700_000_000_000 });
+    await app.tidy.run();
+    expect(await posts()).toMatchObject([{ collected: false, at: 1_700_000_000_000 }]);
+  });
+
   it('have a date, however the file writes it', async () => {
     const { app, posts } = await start();
     const before = Date.now();
