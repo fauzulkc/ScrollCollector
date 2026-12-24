@@ -1,6 +1,7 @@
 /** Medium. In a list a story is its title and its subtitle; on its own page it is the whole text. */
 import { identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
+import { partsOf } from './parts.js';
 
 const PREVIEW = '[data-testid="post-preview"]';
 const PARAGRAPH = '.pw-post-body-paragraph, [data-selectable-paragraph]';
@@ -13,7 +14,7 @@ export const medium = {
 
   read(post, page) {
     // Below a story stand previews of others.
-    const own = (/** @type {string} */ selector) => Array.from(post.querySelectorAll(selector)).filter((part) => part.closest(`article, ${PREVIEW}`) === post);
+    const own = (/** @type {string} */ selector) => partsOf(post, selector).filter((part) => part.closest(`article, ${PREVIEW}`) === post);
     const isWhole = own(PARAGRAPH).length > 0;
     const identity = isWhole ? identityOfUrl(page.href) : addressIn(own('a[href], [data-href]'), page);
     // The headings between the paragraphs of a story are not its title.

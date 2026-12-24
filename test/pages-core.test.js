@@ -65,10 +65,10 @@ describe('Hacker News, Medium and GitHub', () => {
     return siteFor(location.hostname);
   }
 
-  /** @param {string} name */
-  function openFixture(name) {
+  /** @param {string} name @param {(html: string) => string} [change]   how the page differs for this visitor */
+  function openFixture(name, change = (html) => html) {
     const { file, address, posts } = PAGES.find((page) => page.file === `${name}.html`);
-    return { site: open(address, fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8')), posts };
+    return { site: open(address, change(fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8'))), posts };
   }
 
   /** @param {import('../content/site.js').PageSite} site */
@@ -89,6 +89,71 @@ describe('Hacker News, Medium and GitHub', () => {
     expect(siteFor('github.com').hosts).toEqual(['github.com']);
     expect(siteFor('github.blog').hosts).toEqual([]);
     expect(siteFor('blog.github.com').hosts).toEqual([]);
+  });
+
+  describe('GitHub: only what everybody can read, and only in the words of its author', () => {
+    const OF_A_REPOSITORY = ['github-repository', 'github-issues', 'github-issue', 'github-pull', 'github-discussion', 'github-release', 'github-releases'];
+    const label = (/** @type {string} */ words) => `<span class="Label Label--secondary v-align-middle mr-1">${words}</span>`;
+    const isPublic = (/** @type {boolean} */ isIt) => (/** @type {string} */ html) => html.replace('<head>', `<head><meta name="octolytics-dimension-repository_nwo" content="moonpull/tide-tables"><meta name="octolytics-dimension-repository_public" content="${isIt}">`);
+    const isLabelled = (/** @type {string} */ words) => (/** @type {string} */ html) => html.replace('<main', `<header><a href="/moonpull/tide-tables">tide-tables</a>${label(words)}</header><main`);
+    const isSignedIn = (/** @type {string} */ html) => html.replace('<head>', '<head><meta name="user-login" content="larkspur-dev">').replace('<body', '<body class="logged-in"');
+
+    test.each(OF_A_REPOSITORY)('%s: nothing of a private repository', (name) => {
+      for (const change of [isPublic(false), isLabelled('Private'), isLabelled('Internal'), isLabelled('Private archive')]) expect(read(openFixture(name, change).site)).toEqual([]);
+      for (const change of [isPublic(true), isLabelled('Public'), isLabelled('Public archive')]) expect(read(openFixture(name, change).site)).toMatchObject(openFixture(name).posts);
+    });
+
+    test.each(OF_A_REPOSITORY.slice(1))('%s: with an account, only when the page says that everybody can read it', (name) => {
+      const { site, posts } = openFixture(name, (html) => isSignedIn(isPublic(true)(html)));
+      expect(read(site)).toMatchObject(posts);
+      expect(read(openFixture(name, isSignedIn).site)).toEqual([]);
+      const isOfAnother = (/** @type {string} */ html) => isPublic(true)(html).replace('content="moonpull/tide-tables"', 'content="moonpull/moon-tables"');
+      expect(read(openFixture(name, (html) => isSignedIn(isOfAnother(html))).site)).toEqual([]);
+    });
+
+    test('a list of many repositories: not the private ones, and with an account no issues, because nothing says whose they are', () => {
+      const [repository] = GITHUB.find(({ file }) => file === 'github-search.html').posts;
+      expect(read(openFixture('github-search', isSignedIn).site)).toMatchObject([repository]);
+      const mark = (/** @type {string} */ sign) => (/** @type {string} */ html) => html.replace('</div></h3>\n  <div class="Content__h"><span class="search-match">Predicts', `${sign}$&`);
+      for (const sign of [label('Private'), '<span class="label__v prc-Label-Label-qG">Private</span>', '<svg class="octicon octicon-lock"></svg>']) {
+        expect(read(openFixture('github-search', (html) => isSignedIn(mark(sign)(html))).site), sign).toEqual([]);
+      }
+      expect(read(openFixture('github-search', (html) => isSignedIn(mark(label('Public archive'))(html))).site)).toMatchObject([repository]);
+    });
+
+    test('no release that is still a draft, in the list or on its own page', () => {
+      const draft = `<section id="release-draft" aria-labelledby="hd-0"><h2 class="sr-only" id="hd-0">3.0.0</h2><div class="Box"><div class="Box-body"><div class="d-flex"><span class="f1 text-bold d-inline"><a href="/moonpull/tide-tables/releases/tag/untagged-9c0ffee0a1b2c3d4e5f6" class="Link--primary Link">3.0.0: DRAFT</a></span><span class="Label Label--warning Label--large">Draft</span></div>
+        <div class="markdown-body my-3"><p>DRAFT We are selling the project.</p></div></div></div></section>`;
+      const { site, posts } = openFixture('github-releases', (html) => html.replace('<section id="release-v2.1.0"', `${draft}$&`));
+      expect(read(site)).toMatchObject(posts);
+      const { origin } = new URL(posts[0].url);
+      const own = document.querySelector('#release-draft').innerHTML.replace(/<a [^>]*>(.*?)<\/a>/, '<h1 class="d-inline">$1</h1>');
+      for (const address of ['untagged-9c0ffee0a1b2c3d4e5f6', 'v3.0.0']) expect(read(open(`${origin}/moonpull/tide-tables/releases/tag/${address}`, `<main>${own}</main>`)), address).toEqual([]);
+    });
+
+    test.each([
+      ['github-issue', '[data-testid="issue-body-viewer"]'],
+      ['github-pull', '[id^="pullrequest-"] .edit-comment-hide'],
+      ['github-discussion', '[id^="discussion-"] .edit-comment-hide:has(.markdown-body)']
+    ])('%s: while somebody changes it there is no post, whoever has answered it', (name, own) => {
+      const PREVIEW = '<div class="comment-body markdown-body js-preview-body"><p>DRAFT that nobody may see</p></div>';
+      for (const editor of ['<fieldset><textarea>DRAFT</textarea></fieldset>', `<form><textarea>DRAFT</textarea>${PREVIEW}</form>`]) {
+        const { site, posts } = openFixture(name);
+        expect(read(site)).toMatchObject(posts);
+        const body = document.querySelector(own);
+        body.insertAdjacentHTML('afterend', editor);
+        body.style.display = 'none';
+        expect(read(site)).toEqual([]);
+        body.remove();
+        expect(read(site)).toEqual([]);
+      }
+    });
+
+    test('a headline in the words of a post is not its title', () => {
+      const { site } = openFixture('github-issue', (html) => html.replace('<p dir="auto">Since', '<h1>Not the title</h1><p dir="auto">Since'));
+      document.querySelector('[data-testid="issue-header"]').innerHTML = '<input value="High tide is two hours late">';
+      expect(read(site)).toEqual([]);
+    });
   });
 
   test('pictures: the one of a repository and the one of a story, not those of their authors', () => {

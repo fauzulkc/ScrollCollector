@@ -339,7 +339,8 @@ export const GITHUB = [
     posts: [
       TIDE_TABLES,
       onGitHub('moonpull/tide-tables/issues/18', 'larkspur-dev', 'High tide is one hour late in October\n\nSince the clocks changed every table is wrong by exactly one hour.'),
-      onGitHub('moonpull/tide-tables/issues/19', 'petrel', 'Add the tide of my village')
+      onGitHub('moonpull/tide-tables/issues/19', 'petrel', 'Add the tide of my village'),
+      onGitHub('moonpull/tide-tables/discussions/24', 'moonpull', 'Which harbour do you miss?\n\nName one harbour that has no tide table yet.')
     ]
   },
   {
@@ -351,6 +352,21 @@ export const GITHUB = [
     file: 'github-issue.html',
     address: 'https://github.com/moonpull/tide-tables/issues/18',
     posts: [onGitHub('moonpull/tide-tables/issues/18', 'larkspur-dev', 'High tide is one hour late in October\n\nSince the clocks changed every table is wrong by exactly one hour.\n\nwrong: Port Eller\nright: everywhere without summer time')]
+  },
+  {
+    file: 'github-pull.html',
+    address: 'https://github.com/moonpull/tide-tables/pull/21',
+    posts: [onGitHub('moonpull/tide-tables/pull/21', 'petrel', 'Round neap tides up, never down\n\nA boat that waits ten minutes too long is late. One that leaves ten minutes too early is aground.')]
+  },
+  {
+    file: 'github-discussion.html',
+    address: 'https://github.com/moonpull/tide-tables/discussions/24',
+    posts: [onGitHub('moonpull/tide-tables/discussions/24', 'moonpull', 'Which harbour do you miss?\n\nName one harbour that has no table yet. I will measure the first three myself.')]
+  },
+  {
+    file: 'github-release.html',
+    address: 'https://github.com/moonpull/tide-tables/releases/tag/v2.1.0',
+    posts: [onGitHub('moonpull/tide-tables/releases/tag/v2.1.0', 'moonpull', 'moonpull/tide-tables 2.1.0: neap tides\n\nWhat\'s changed\n\nNeap tides are no longer rounded\nThe table can be printed on one page')]
   },
   {
     file: 'github-releases.html',

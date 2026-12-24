@@ -358,7 +358,13 @@ describe('what is on a page beside its posts', () => {
     expect(postsIn().map(({ author, text }) => `${author}: ${text}`)).toEqual(['ada: THE GATE IS OPEN!\n\nBring biscuits.', `ben: ${PARAGRAPH}`, 'cleo: Who has the key?\n\nNobody knows.']);
   });
 
-  test.each(['preview', 'wmd-preview', 'wikiPreview', 'Composer_preview__3fa'])('what a page calls "%s", where somebody writes', (name) => {
+  test('the preview of a well-known editor is no post, although its field is not there', () => {
+    const thread = `${replyOf({ author: 'ada', text: 'Who has the key?' })}${replyOf({ author: 'ben', text: 'I do.' })}`;
+    open('https://board.example/t/7', `<main><h1>Gates</h1><div>${thread}</div><div class="wmd-preview">${replyOf({ author: 'me', text: 'DRAFT of an answer' })}</div></main>`);
+    expect(postsIn().map(({ author }) => author)).toEqual(['ada', 'ben']);
+  });
+
+  test.each(['preview', 'wikiPreview', 'Composer_preview__3fa'])('what a page calls "%s", where somebody writes', (name) => {
     const thread = `${replyOf({ author: 'ada', text: 'Who has the key?' })}${replyOf({ author: 'ben', text: 'I do.' })}`;
     const preview = `<div class="${name}">${replyOf({ author: 'me', text: 'DRAFT of an answer' })}</div>`;
     open('https://board.example/t/7', `<main><h1>Gates</h1><div>${thread}</div>${preview}<textarea></textarea></main>`);

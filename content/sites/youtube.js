@@ -4,6 +4,7 @@
  */
 import { identityOfPage, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
+import { partsOf } from './parts.js';
 
 /** @typedef {import('../site.js').PostParts} PostParts */
 
@@ -74,7 +75,7 @@ function readShortsPage(panel, page) {
 
 /** The name of a channel that answers below its own video stands in a badge. @param {Element} post @returns {PostParts|null} */
 function readWritten(post) {
-  const link = /** @type {HTMLAnchorElement|null} */ (post.querySelector('a[href*="lc="], a[href*="/post/"]'));
+  const [link] = /** @type {HTMLAnchorElement[]} */ (partsOf(post, 'a[href*="lc="], a[href*="/post/"]'));
   const text = textOf(shownIn(post, '#content-text, #home-content-text'));
   const identity = link && identityOfPage(link.href);
   if (!identity || !text) return null;

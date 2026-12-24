@@ -7,7 +7,8 @@
 import { hasGrown } from '../lib/collection/collection.js';
 import { isSameText, isWeakKey } from '../lib/identity.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
-import { isDraft, noteDraft } from './text.js';
+import { isTyped } from './closed.js';
+import { watchEditors } from './editors.js';
 
 /** @typedef {import('./site.js').PageSite} PageSite */
 /** @typedef {import('./site.js').PostParts} PostParts */
@@ -20,12 +21,6 @@ const NEW_COPY = 'scrollcollector:new-copy';
 const CHANGES_WAIT = 80;
 /** Milliseconds from a post that was seen until it is sent, together with those that followed. */
 const SENDING_WAIT = 200;
-/** Milliseconds after a key in which a page may still be drawing what was typed somewhere else. */
-const DRAWING_WAIT = 2_000;
-/** What a page shows after a key in one of these is what it has found, and no copy of a draft. */
-const FINDS = 'select, [role="search"] *, input:is([type="search"], [role="searchbox"], [role="combobox"], [aria-autocomplete], [name="q"], [name*="search" i], [id*="search" i], [class*="search" i], [placeholder*="search" i], [name*="filter" i], [placeholder*="filter" i])';
-/** The date of a post that leads to its own page. */
-const DATED_LINK = 'a[href] time, time a[href]';
 /** Milliseconds of looking and of reading, after which the page gets a turn. */
 const LONGEST_WORK = 4;
 /** Milliseconds until posts are offered again that could not be taken; the last wait repeats. */
@@ -55,12 +50,14 @@ export function watch(site) {
   let isReading = false;
   let hasRead = false;
   let looksTroubled = false;
-  let writtenAt = -Infinity;
   let handling = 0;
   let working = 0;
 
+  const editors = watchEditors(site.posts);
+  // Also while nothing is read: what was written then must be known when reading goes on.
   const mutations = new MutationObserver((records) => {
-    noteDrafts(records);
+    editors.noteChanges(records);
+    if (!isReading) return;
     for (const { target, addedNodes } of records) {
       noteChange(target);
       for (const node of addedNodes) if (node instanceof Element) added.add(node);
@@ -81,35 +78,6 @@ export function watch(site) {
     const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
     if (element) changed.add(element);
     handling ||= setTimeout(handleChanges, CHANGES_WAIT);
-  }
-
-  /**
-   * What a page changes while somebody is writing shows what they write, as a preview does; and so does what it puts in
-   * the place of that later. A post that comes in at that time does not.
-   * @param {MutationRecord[]} records
-   */
-  function noteDrafts(records) {
-    const isWriting = performance.now() - writtenAt < DRAWING_WAIT;
-    const redrawn = new Set(records.filter(({ removedNodes }) => Array.from(removedNodes).some(isDraft)).map(({ target }) => target));
-    for (const { type, target, addedNodes } of records) {
-      if (!isWriting && !redrawn.has(target)) continue;
-      if (type === 'characterData') noteDraft(target);
-      for (const node of addedNodes) if (!isPost(node)) noteDraft(node);
-    }
-  }
-
-  /** @param {Node} node */
-  function isPost(node) {
-    const selector = site.posts || DATED_LINK;
-    return node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null);
-  }
-
-  /** Remembers when something was typed, and nothing of it. @param {Event} event */
-  function noteKey(event) {
-    const [field] = event.composedPath();
-    // A box that is ticked reports itself, too, but not as something typed.
-    const isTyped = event instanceof InputEvent || !(field instanceof HTMLInputElement);
-    if (isTyped && field instanceof Element && !field.matches(FINDS)) writtenAt = performance.now();
   }
 
   function handleChanges() {
@@ -164,7 +132,7 @@ export function watch(site) {
   /** Pages hold anything, a broken address for example. It must not keep the other posts from being read. @param {Element} post */
   function readPost(post) {
     try {
-      return site.read(post, location);
+      return isTyped(post) ? null : site.read(post, location);
     } catch {
       return null;
     }
@@ -211,13 +179,11 @@ export function watch(site) {
     if (life.signal.aborted || isWanted === isReading) return;
     isReading = isWanted;
     if (!isReading) return pause();
-    mutations.observe(document, { childList: true, subtree: true, characterData: true });
     added.add(document.documentElement);
     handleChanges();
   }
 
   function pause() {
-    mutations.disconnect();
     visibility.disconnect();
     clearTimeout(handling);
     clearTimeout(working);
@@ -229,15 +195,21 @@ export function watch(site) {
 
   function stop() {
     life.abort();
+    mutations.disconnect();
     clearInterval(troubleCheck);
     pause();
   }
 
+  editors.noteFields(document.documentElement);
+  mutations.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['contenteditable'] });
   document.dispatchEvent(new Event(NEW_COPY));
   document.addEventListener(NEW_COPY, stop, { signal: life.signal });
+  document.addEventListener('click', editors.noteClick, { signal: life.signal, capture: true, passive: true });
   // "See more" may only uncover what is in the page already, which changes nothing in it.
   document.addEventListener('click', ({ target }) => isReading && noteChange(target), { signal: life.signal, capture: true, passive: true });
-  document.addEventListener('input', noteKey, { signal: life.signal, capture: true, passive: true });
+  // Some kinds of fields send only the first of these.
+  for (const type of ['beforeinput', 'input']) document.addEventListener(type, editors.noteKey, { signal: life.signal, capture: true, passive: true });
+  for (const type of ['blur', 'focus']) addEventListener(type, editors.noteFocus, { signal: life.signal });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return sender.send();
     see();
