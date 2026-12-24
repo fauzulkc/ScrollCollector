@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { siteFor } from '../content/sites/index.js';
 import { textOf } from '../content/text.js';
-import { watch } from '../content/watcher.js';
+import { watch as watchPage } from '../content/watcher.js';
 import { identityOfUrl } from '../lib/identity.js';
 import { MESSAGE } from '../lib/messages.js';
 import { GITHUB, HACKER_NEWS, MEDIUM } from './fixtures/pages/expected.js';
@@ -255,9 +255,14 @@ describe('when a post is sent', () => {
     document.documentElement.innerHTML = '<main></main>';
   });
 
+  /** Ends the copies of the reader that are still there. @type {(() => void)[]} */
+  const ends = [];
+  const watch = (/** @type {import('../content/site.js').PageSite} */ site) => ends.push(watchPage(site));
+
   afterEach(() => {
     hide(false);
-    document.dispatchEvent(new Event('scrollcollector:new-copy'));
+    for (const end of ends.splice(0)) end();
+    globalThis[Symbol.for('stops the page reader')]?.();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -582,31 +587,54 @@ describe('when a post is sent', () => {
     });
   });
 
-  test('by the newest copy of the reader alone', async () => {
-    watch(site);
-    await wait(100);
-    watch(site);
-    await wait(100);
-    scrollTo(add('one'));
-    const post = add('two');
-    await wait(1000);
-    scrollTo(post);
-    await wait(1000);
-    expect(sent()).toEqual(['one', 'two']);
+  test('by the newest copy of the reader alone, when Chrome starts it again in an open page', async () => {
+    window.happyDOM.setURL('https://x.com/ada');
+    const tweet = (/** @type {number} */ number) => {
+      document.querySelector('main').insertAdjacentHTML('beforeend', `<article data-testid="tweet"><div data-testid="User-Name"><a href="/ada"><span>Ada Quill</span></a><a href="/ada/status/${number}"><time datetime="2026-11-03T09:14:00Z">3 Nov</time></a></div><div data-testid="tweetText">Letter ${number}</div></article>`);
+      return document.querySelector('main').lastElementChild;
+    };
+    for (const number of [1, 2, 3]) {
+      vi.resetModules();
+      await import('../content/main.js');
+      await wait(100);
+      const post = tweet(number);
+      await wait(1000);
+      scrollTo(post);
+      await wait(1000);
+    }
+    const numbers = messages.flatMap(({ posts = [] }) => posts.map(({ text }) => text));
+    expect(numbers.filter((text) => text === 'Letter 3')).toEqual(['Letter 3']);
   });
 
-  test('never by a copy that has lost its extension', async () => {
+  test('whatever events a page sends, and whatever it calls its elements', async () => {
     watch(site);
     await wait(100);
+    for (const name of ['new-copy', 'stop', 'meeting']) for (const target of [window, document]) target.dispatchEvent(new CustomEvent(`scrollcollector:${name}`, { bubbles: true }));
+    scrollTo(add('one'));
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('never by a copy that has lost its extension: it stops when something happens in the page', async () => {
+    const read = vi.fn(site.read);
+    watch({ ...site, read });
+    scrollTo(add('one'));
+    await wait(1000);
     chrome.runtime.id = undefined;
     chrome.runtime.sendMessage = vi.fn(async () => {
       throw new Error('Extension context invalidated.');
     });
-    scrollTo(add('one'));
-    await wait(1000);
+    read.mockClear();
     scrollTo(add('two'));
     await wait(1_000_000);
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    // Not even if it had the extension again.
+    chrome.runtime.id = 'scrollcollector';
+    scrollTo(add('three'));
+    hide(true);
+    hide(false);
+    await wait(1_000_000);
+    expect(read).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
   });
 
   test('a page full of posts that cannot be read says so once; one whose posts can be read never does', async () => {

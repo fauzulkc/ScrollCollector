@@ -20,7 +20,9 @@ export function manifestOf({ version }) {
     background: { service_worker: `worker-${version}.js`, type: 'module' },
     content_scripts: [
       { matches: pages, js: ['content.js'], run_at: 'document_idle' },
-      { matches: linkedin, js: ['linkedin-bridge.js'], run_at: 'document_start', world: 'MAIN' }
+      // In this order: the second tells the first a name that nobody else hears.
+      { matches: linkedin, js: ['linkedin-page.js'], run_at: 'document_start', world: 'MAIN' },
+      { matches: linkedin, js: ['linkedin-name.js'], run_at: 'document_start' }
     ],
     permissions: ['storage', 'unlimitedStorage', 'sidePanel', 'scripting'],
     host_permissions: [...pages, ...images],

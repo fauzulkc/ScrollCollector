@@ -3,14 +3,9 @@
  * it, whose parts have readable class names. A job listing is a post, too; its author is the company.
  */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
+import { sharedName } from '../linkedin-bridge.js';
 import { textOf } from '../text.js';
 import { partsOf, pictureAt, sectionsOf, withQuote } from './parts.js';
-
-/** The names are the bridge's. Importing them would run it here, too, so only the type check compares them. */
-/** @type {typeof import('../linkedin-bridge.js').WHICH_POST} */
-const WHICH_POST = 'scrollcollector:which-post';
-/** @type {typeof import('../linkedin-bridge.js').THIS_POST} */
-const THIS_POST = 'scrollcollector:this-post';
 
 const CARD = '[role="listitem"][componentkey^="update-card"]';
 const JOB = '.job-card-container, [data-testid="JobsHomeFeedModuleListCollection"] a[componentkey][href*="/jobs/"], a[componentkey][href*="currentJobId="]';
@@ -83,15 +78,18 @@ function numberAround(post) {
   return POST_NUMBER.exec(`${holder?.getAttribute('data-urn')} ${holder?.getAttribute('data-id')}`)?.[0] ?? '';
 }
 
-/** Cards of the new feed do not: content/linkedin-bridge.js looks it up, and answers at once. @param {Element} post */
+/** Cards of the new feed do not: the helper in the page looks it up, and answers at once. @param {Element} post */
 function numberFromPage(post) {
+  const name = sharedName();
+  if (!name) return '';
   let number = '';
+  // The question comes by here, too. It has no detail.
   const listen = (/** @type {Event} */ event) => {
-    number = POST_NUMBER.exec(String(/** @type {CustomEvent} */ (event).detail))?.[0] ?? '';
+    number ||= POST_NUMBER.exec(String(/** @type {CustomEvent} */ (event).detail))?.[0] ?? '';
   };
-  post.addEventListener(THIS_POST, listen);
-  post.dispatchEvent(new CustomEvent(WHICH_POST));
-  post.removeEventListener(THIS_POST, listen);
+  post.addEventListener(name, listen);
+  post.dispatchEvent(new CustomEvent(name));
+  post.removeEventListener(name, listen);
   return number;
 }
 

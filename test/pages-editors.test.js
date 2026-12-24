@@ -49,8 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  chrome.runtime.id = undefined;
-  document.dispatchEvent(new Event('scrollcollector:new-copy'));
+  globalThis[Symbol.for('stops the page reader')]?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

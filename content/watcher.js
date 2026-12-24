@@ -23,8 +23,6 @@ import { noticeTransparent } from './text.js';
  */
 /** @typedef {{ parts: PostParts, element: WeakRef<Element>, status: string }} Sent   '' until the answer is there */
 
-/** A copy that starts says so on the document, and an older one in the same page stops. They share nothing else. */
-const NEW_COPY = 'scrollcollector:new-copy';
 /** Milliseconds from the first change of a page until it is handled, together with those that followed. */
 const CHANGES_WAIT = 80;
 /** Milliseconds from a post that was seen until it is sent, together with those that followed. */
@@ -41,7 +39,7 @@ const TROUBLE_WAIT = 10_000;
 /** Shares of a post at which the browser reports it. They are close enough to notice half a window of a very long one. */
 const SHARES = Array.from({ length: 30 }, (_, step) => 0.5 * 0.8 ** step);
 
-/** @param {PageSite} site */
+/** @param {PageSite} site @returns {() => void} ends it */
 export function watch(site) {
   const life = new AbortController();
   const sender = createSender(isShowing, stop);
@@ -63,25 +61,34 @@ export function watch(site) {
   let handling = 0;
   let working = 0;
 
+  /**
+   * What is done when something happens in the page. After an update a copy of the old version is left over in it: it
+   * has lost its extension for good, and stops at the first thing that happens.
+   * @template {unknown[]} Values
+   * @param {(...values: Values) => void} handle
+   * @returns {(...values: Values) => void}
+   */
+  const unlessLeftOver = (handle) => (...values) => (chrome.runtime?.id ? handle(...values) : stop());
+
   const editors = watchEditors(site.posts);
   // Also while nothing is read: what was written then must be known when reading goes on.
-  const mutations = new MutationObserver((records) => {
+  const mutations = new MutationObserver(unlessLeftOver((records) => {
     editors.noteChanges(records);
     if (!isReading) return;
     for (const { target, addedNodes } of records) {
       noteChange(target);
       for (const node of addedNodes) if (node instanceof Element) added.add(node);
     }
-  });
-  const visibility = new IntersectionObserver((entries) => {
+  }));
+  const visibility = new IntersectionObserver(unlessLeftOver((entries) => {
     for (const { target, isIntersecting, intersectionRatio, intersectionRect } of entries) {
       const post = /** @type {Element} */ (posts.get(target));
       if (isIntersecting && (intersectionRatio >= 0.5 || intersectionRect.height >= innerHeight / 2)) onScreen.add(post);
       else onScreen.delete(post);
     }
     see();
-  }, { threshold: SHARES });
-  const troubleCheck = setInterval(checkForTrouble, TROUBLE_WAIT);
+  }), { threshold: SHARES });
+  const troubleCheck = setInterval(unlessLeftOver(checkForTrouble), TROUBLE_WAIT);
 
   /** @param {EventTarget|null} target */
   function noteChange(target) {
@@ -224,28 +231,32 @@ export function watch(site) {
 
   function stop() {
     life.abort();
+    isReading = false;
     mutations.disconnect();
     clearInterval(troubleCheck);
     pause();
   }
 
+  /** @param {EventTarget} target @param {string[]} types @param {(event: any) => void} handle @param {{ capture?: boolean }} [how] */
+  function listen(target, types, handle, { capture = true } = {}) {
+    for (const type of types) target.addEventListener(type, unlessLeftOver(handle), { signal: life.signal, capture, passive: true });
+  }
+
   editors.noteFields(document.documentElement);
   mutations.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['contenteditable'] });
-  document.dispatchEvent(new Event(NEW_COPY));
-  document.addEventListener(NEW_COPY, stop, { signal: life.signal });
-  document.addEventListener('click', editors.noteClick, { signal: life.signal, capture: true, passive: true });
+  listen(document, ['click'], editors.noteClick);
   // "See more" may only uncover what is in the page already, which changes nothing in it.
-  document.addEventListener('click', ({ target }) => isReading && noteChange(target), { signal: life.signal, capture: true, passive: true });
-  document.addEventListener('pointerover', lookThere, { signal: life.signal, capture: true, passive: true });
-  document.addEventListener('focusin', lookThere, { signal: life.signal, capture: true, passive: true });
+  listen(document, ['click'], ({ target }) => isReading && noteChange(target));
+  listen(document, ['pointerover', 'focusin'], lookThere);
   // Some kinds of fields send only the first of these.
-  for (const type of ['beforeinput', 'input']) document.addEventListener(type, editors.noteKey, { signal: life.signal, capture: true, passive: true });
-  for (const type of ['blur', 'focus']) addEventListener(type, editors.noteFocus, { signal: life.signal });
-  document.addEventListener('visibilitychange', () => {
+  listen(document, ['beforeinput', 'input'], editors.noteKey);
+  // Of the window itself, not of what is in it.
+  listen(window, ['blur', 'focus'], editors.noteFocus, { capture: false });
+  listen(document, ['visibilitychange'], () => {
     if (document.hidden) return sender.send();
     see();
     sender.retry();
-  }, { signal: life.signal });
+  });
   chrome.runtime.onMessage.addListener(({ type, enabled, offerAgain }) => {
     if (type !== MESSAGE.PAGE_STATE) return;
     setReading(enabled);
@@ -253,6 +264,7 @@ export function watch(site) {
   });
   // Without an answer the page is read: the worker refuses the posts of a page that is not wanted.
   ask({ type: MESSAGE.PAGE_READY }, stop).then((answer) => setReading(answer?.enabled ?? true));
+  return stop;
 }
 
 /**
