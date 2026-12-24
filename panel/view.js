@@ -8,6 +8,7 @@
 import { BAND, judgeAll, PLACE, placeOf } from '../lib/matching/matching.js';
 import { computeTopics } from '../lib/matching/topics.js';
 import { foldForSearch, foldText } from '../lib/text.js';
+import { siteName } from './format.js';
 
 /** @typedef {import('../lib/collection/database.js').Post} Post */
 /** @typedef {import('../lib/matching/matching.js').ReadPrompt} ReadPrompt */
@@ -96,7 +97,7 @@ function authorKeys(posts) {
  * @property {string|null} site
  * @property {string|null} author      key
  * @property {boolean} favourites      only favourites
- * @property {string} words            every word must occur, in any order, in text, author or site
+ * @property {string} words            every word must occur, in any order, in text, author, or name or address of the site
  * @property {'strongest'|'newest'} order   under a prompt; without one the list is always newest first
  */
 
@@ -177,10 +178,9 @@ export function arrange({ posts, prompts, judged, topics, places, authors, newes
       else if (!chosen && place === PLACE.EARLIER) view.earlier.push(i);
     }
   }
-  if (chosen) {
+  if (chosen && choices.order === 'strongest') {
     // The sort is stable, so equally strong posts stay newest first.
-    if (choices.order === 'strongest') view.list.sort((a, b) => chosen.strengths[b] - chosen.strengths[a]);
-    view.possible.sort((a, b) => chosen.strengths[b] - chosen.strengths[a]);
+    for (const positions of [view.list, view.possible]) positions.sort((a, b) => chosen.strengths[b] - chosen.strengths[a]);
   }
   view.topics = optionsOf(topicCounts);
   view.sites = optionsOf(siteCounts);
@@ -198,7 +198,7 @@ const searchTexts = new WeakMap();
 function hasWords(post, words) {
   let text = searchTexts.get(post);
   if (text === undefined) {
-    text = foldForSearch(`${post.author} ${post.site} ${post.text}`);
+    text = foldForSearch(`${post.author} ${siteName(post.site)} ${post.site} ${post.text}`);
     searchTexts.set(post, text);
   }
   return words.every((word) => /** @type {string} */ (text).includes(word));

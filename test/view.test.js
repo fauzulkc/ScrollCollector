@@ -58,9 +58,9 @@ describe('with prompts', () => {
     expect(view({ prompt: 'robots' }).earlier).toEqual([]);
   });
 
-  it('lists the strongest possible match of a chosen prompt first', async () => {
+  it('lists the possible matches of a chosen prompt in the same order', async () => {
     const { view, rows } = await look([{ text: 'one', answers: unsure(0.6) }, { text: 'two', answers: unsure(0.4) }], [{ text: 'robots' }]);
-    expect([rows(view().possible), rows(view({ prompt: 'robots' }).possible)]).toEqual([[2, 1], [1, 2]]);
+    expect([rows(view().possible), rows(view({ prompt: 'robots' }).possible), rows(view({ prompt: 'robots', order: 'newest' }).possible)]).toEqual([[2, 1], [1, 2], [2, 1]]);
   });
 
   it('shows what a prompt that only sorts matches, although it does not collect', async () => {
@@ -102,6 +102,12 @@ describe('filters', () => {
     expect(rows(view({ words: '  rome   ROBOTS ' }).list)).toEqual([2]);
     expect(rows(view({ words: 'kim linkedin' }).list)).toEqual([2]);
     expect(rows(view({ words: 'rome', site: 'x.com' }).list)).toEqual([3]);
+  });
+
+  it('finds a site by the name on its cards and by its address', async () => {
+    const { view, rows } = await look([...posts, { text: 'a new compiler', site: 'news.ycombinator.com' }]);
+    expect(['Hacker News', 'compiler hacker', 'ycombinator', 'news.ycombinator.com'].map((words) => rows(view({ words }).list))).toEqual([[5], [5], [5], [5]]);
+    expect(['LinkedIn', 'linkedin.com'].map((words) => rows(view({ words }).list))).toEqual([[2], [2]]);
   });
 
   it('finds words however a post or a keyboard writes them', async () => {
