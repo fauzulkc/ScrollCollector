@@ -119,9 +119,19 @@ describe('sites', () => {
     for (const host of ['x.com', 'www.linkedin.com']) expect(refusal({ type: 'remove-site', host })).toBe('This site can be switched off but not removed.');
   });
 
-  it('can be one blog of a site that is switched off', () => {
-    const settings = changed({ type: 'set-site', host: 'ada.medium.com', enabled: true }, settingsWith({ sites: [{ host: 'medium.com', enabled: false }] }));
-    expect([isOn(settings, 'medium.com'), isOn(settings, 'ada.medium.com')]).toEqual([false, true]);
+  it('can be one blog or one part of a site that is switched off', () => {
+    for (const [part, whole] of [['ada.medium.com', 'medium.com'], ['music.youtube.com', 'youtube.com']]) {
+      const settings = changed({ type: 'set-site', host: part, enabled: true }, settingsWith({ sites: [{ host: whole, enabled: false }] }));
+      expect([isOn(settings, whole), isOn(settings, part)], part).toEqual([false, true]);
+    }
+  });
+
+  it('keep a switch of their own when an older version listed another door of the same site', () => {
+    const before = settingsWith({ sites: [{ host: 'm.facebook.com', enabled: true }] });
+    const after = changed({ type: 'set-site', host: 'm.facebook.com', enabled: false }, before);
+    expect([isOn(after, 'm.facebook.com'), isOn(after, 'facebook.com')]).toEqual([false, true]);
+    expect(isOn(changed({ type: 'set-site', host: 'facebook.com', enabled: false }, before), 'm.facebook.com')).toBe(true);
+    expect(added(changed({ type: 'remove-site', host: 'm.facebook.com' }, before))).toEqual([]);
   });
 
   it('are refused when no website can have that name', () => {
@@ -144,6 +154,9 @@ describe('ignore lists', () => {
     const settings = settingsWith({ ignored: { authors: ['Bob Example'], sites: ['facebook.com'], links: ['https://example.com/blog'] } });
     expect(changed({ type: 'stop-ignoring', list: 'authors', value: 'bob  example' }, settings).ignored.authors).toEqual([]);
     expect(changed({ type: 'stop-ignoring', list: 'sites', value: 'm.facebook.com' }, settings).ignored.sites).toEqual([]);
+    const kitchen = settingsWith({ ignored: { ...defaultSettings().ignored, authors: ['Ada’s Kitchen'] } });
+    expect(changed({ type: 'ignore', list: 'authors', value: "Ada's Kitchen" }, kitchen).ignored.authors).toEqual(['Ada’s Kitchen']);
+    expect(changed({ type: 'stop-ignoring', list: 'authors', value: "ada's kitchen" }, kitchen).ignored.authors).toEqual([]);
     expect(changed({ type: 'stop-ignoring', list: 'links', value: 'example.com/blog/' }, settings).ignored.links).toEqual([]);
   });
 

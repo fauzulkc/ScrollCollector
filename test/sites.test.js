@@ -15,7 +15,8 @@ describe('a host name', () => {
     ['blog.example.co.uk', 'blog.example.co.uk'],
     ['example.com/r/robots', 'example.com'],
     ['twitter.com', 'x.com'],
-    ['https://mobile.twitter.com/home', 'x.com'],
+    ['https://mobile.twitter.com/home', 'mobile.x.com'],
+    ['help.twitter.com', 'help.x.com'],
     ['nottwitter.com', 'nottwitter.com'],
     ['localhost:3000', 'localhost']
   ])('%s is read as "%s"', (typed, host) => {
@@ -46,9 +47,13 @@ describe('the site of a post', () => {
     expect(['blog.example.com', 'ycombinator.com', 'notfacebook.com', 'facebook.com.example.com', ''].map(siteOf)).toEqual(['blog.example.com', 'ycombinator.com', 'notfacebook.com', 'facebook.com.example.com', '']);
   });
 
-  it('is what a person means by one of its hosts, except for a blog on Medium', () => {
-    expect(['https://m.facebook.com/ada', 'uk.linkedin.com', 'www.medium.com', 'ada.medium.com', 'blog.example.com', 'reddit'].map(siteMeantBy))
-      .toEqual(['facebook.com', 'linkedin.com', 'medium.com', 'ada.medium.com', 'blog.example.com', '']);
+  it('is what a person means by another door to it, but not by a part of it', () => {
+    const meant = (/** @type {string[]} */ ...hosts) => hosts.map(siteMeantBy);
+    expect(meant('https://m.facebook.com/ada', 'pt-br.facebook.com', 'en-gb.m.facebook.com', 'uk.linkedin.com', 'mobile.twitter.com', 'youtube.com', 'https://news.ycombinator.com/item?id=1'))
+      .toEqual(['facebook.com', 'facebook.com', 'facebook.com', 'linkedin.com', 'x.com', 'youtube.com', 'news.ycombinator.com']);
+    const parts = ['music.youtube.com', 'gist.github.com', 'news.linkedin.com', 'business.facebook.com', 'de-de.business.facebook.com', 'ada.medium.com', 'al.medium.com', 'medium.com', 'blog.example.com', 'm.example.com'];
+    expect(meant(...parts)).toEqual(parts);
+    expect(meant('https://help.twitter.com/en', 'www.medium.com', 'reddit')).toEqual(['help.x.com', 'medium.com', '']);
   });
 });
 

@@ -1,7 +1,7 @@
 /** What a card shows besides the post itself: why it is in the list, its topic, and what of it can be ignored. Pure. */
 import { BAND, collectingPrompts, strengthLabel } from '../../lib/matching/matching.js';
 import { topicName } from '../../lib/matching/topics.js';
-import { foldText } from '../../lib/text.js';
+import { foldForSearch } from '../../lib/text.js';
 import { promptColour, promptName, siteName } from '../format.js';
 import { matchesOf } from '../view.js';
 import { insideSentence } from './people.js';
@@ -80,5 +80,5 @@ function ignorablesOf(post, topic, { ignored }) {
     ['topics', topic ?? '', `everything with the topic ${topicName(topic)}`],
     ['links', post.url, 'this post, by its address']
   ]);
-  return entries.filter(([, value]) => value).map(([list, value, name]) => ({ list, value, name, isIgnored: ignored[list].some((entry) => foldText(entry) === foldText(value)) }));
+  return entries.filter(([, value]) => value).map(([list, value, name]) => ({ list, value, name, isIgnored: ignored[list].some((entry) => foldForSearch(entry) === foldForSearch(value)) }));
 }

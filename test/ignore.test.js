@@ -16,6 +16,8 @@ it('nothing is ignored without a list', () => {
 describe('ignored authors', () => {
   it('are found however their name is written', () => {
     for (const name of ['Ada Example', 'ada  example', '𝗔𝗱𝗮 𝗘𝘅𝗮𝗺𝗽𝗹𝗲']) expect(reason({ authors: [name] }), name).toBe('author');
+    // What nobody sees in a name, and the apostrophe of another keyboard.
+    for (const [typed, shown] of [["Ada's Kitchen", 'Ada’s Kitchen'], ['Ada Example', 'Ada\u200b Example\u200e']]) expect(reason({ authors: [typed] }, { author: shown }), shown).toBe('author');
   });
 
   it('are not other people with a similar name, or posts without a known author', () => {
@@ -38,6 +40,14 @@ describe('ignored sites', () => {
     expect(reason({ sites: ['ada.medium.com'] }, story)).toBe('site');
     expect(reason({ sites: ['bob.medium.com'] }, story)).toBe('');
     expect(reason({ sites: ['ada.medium.com'] }, { ...story, url: '' })).toBe('');
+  });
+
+  it('can be a part of any known site, and then leave the rest of it alone', () => {
+    const video = { key: 'yt:dQw4w9WgXcQ', site: 'youtube.com', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', authorUrl: 'https://www.youtube.com/@ada' };
+    for (const site of ['music.youtube.com', 'gist.github.com', 'help.x.com']) expect(reason({ sites: [site] }, video), site).toBe('');
+    for (const link of ['https://music.youtube.com/', 'https://studio.youtube.com']) expect(reason({ links: [link] }, video), link).toBe('');
+    // A link to the same video on another part of the site is a link to that video.
+    expect(reason({ links: ['https://music.youtube.com/watch?v=dQw4w9WgXcQ'] }, video)).toBe('link');
   });
 });
 
