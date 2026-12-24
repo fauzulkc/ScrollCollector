@@ -10,6 +10,7 @@ date, never written over.
 | **ENG-1** · lenses data model | DEC-6 | **shipped in 0.11.0** (tag `v0.11.0`, origin/main `dad4faa`): merged leg 842/842 unit, 42/42 e2e (🧭 CEO's run) |
 | **ENG-2** · thumbnail fetch, shrink and byte cap | DEC-7 | trial built: `0ea9017` + `b13a446` on `feat/image-previews`, synced to `D:\code\ScrollCollector-previews-dev`; M1/M2 await the owner's feed |
 | **ENG-3** · meet the System 1 tag gates honestly | DEC-9 | parked 2026-10-11: probe + pre-registered genre cues failed; gates stay red (see Record) |
+| **ENG-4** · the best on-device model for matching prompts | DEC-3, DEC-6 | pre-registered 2026-12-24; choosing on `eval/sets/dev`, exam frozen |
 
 ---
 
@@ -419,3 +420,30 @@ false-friend posts carry genre labels (News / Personal Opinion / Blog) that are 
   post text)". The record is not reset (DB unchanged). Unit 1080/1080 five runs, test.mjs 18/0, e2e 42/42, CfT render +
   Copy capture checked (my runs). **When the owner pastes it, Engineering re-derives the pick from the pasted cells by
   hand before recording the cap.**
+
+---
+
+## ENG-4 · The best on-device model for matching prompts (owner, 2026-12-24)
+
+**Asked for:** "maybe even update the models, less RAM, faster queries ... ensure the models are automatically selected and
+the best model is selected for on-device query." Decided by the 🧭 CEO seat's session under that instruction. This goal
+reopens the *model and matcher* question ENG-3 closed for one model family; DEC-9's tag gates and its no-claim bind stand.
+
+### PRE-REGISTERED 2026-12-24 13:14 +0600, before any model was scored on either new set
+- **Data.** `eval/sets/dev` for every choice, fit and calibration. `eval/sets/exam` (frozen, `exam/SHA256.json`) is
+  scored **once**, by the final candidate and by the released 0.11.0 System 1 (MiniLM q8 and its shipped calibration).
+- **Traffic.** Every prompt is scored against **every** post of its split, so precision is measured at a feed-like rate of
+  irrelevant posts. Pairs without a label are presumed `no`, except those a judge marks after pooling: for each prompt the
+  union of the top 15 posts of every system being compared is judged `yes` / `no` / `borderline` by a reader who does not
+  know which system proposed them; `borderline` is excluded.
+- **Numbers reported for every system:** mean average precision over prompts (ranking quality, the "best match first"
+  view); recall and precision pooled over pairs at the deployed threshold; recall at 90 % precision; the same per
+  language and for prompts of up to 4 words; model file bytes; milliseconds per post on one thread.
+- **Candidates must** have a licence that allows bundling (DEC-11), a model file of at most 36 MB as shipped, and take
+  at most 25 ms for a 40-token post on one thread of the reference machine.
+- **Choice on `dev`:** the highest mean average precision, prompts cross-validated for anything fitted (no prompt is
+  scored by a parameter fitted on it). A difference under 0.01 is a tie; the smaller file wins a tie.
+- **Adoption on `exam`:** adopt the candidate iff mean average precision rises by at least **0.03** over 0.11.0 **and**
+  pooled recall at the deployed threshold rises by at least **0.10** **and** pooled precision there is at least **0.85**
+  and falls by no more than 0.05. Otherwise 0.11.0's model stays and the result is recorded as it is.
+- **The threshold and calibration are fitted on `dev` only** and frozen (committed) before the exam is opened.
