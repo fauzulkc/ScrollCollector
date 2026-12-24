@@ -6,7 +6,7 @@ import { MESSAGE } from '../../lib/messages.js';
 /** How long nothing is typed before the model is asked, in milliseconds. */
 const PAUSE = 300;
 
-/** @typedef {{ text: string, vector: Int8Array, familiar: boolean }} TextReading */
+/** @typedef {import('../../lib/engine/engine.js').Reading & { text: string }} TextReading */
 
 /**
  * @param {import('../store.js').Store} store
@@ -22,8 +22,8 @@ export function useReading(store, text) {
     if (known) return setReading({ text, ...known });
     let isWanted = true;
     const pause = setTimeout(async () => {
-      const { ok, vector, familiar } = await store.ask(MESSAGE.READ_PROMPT, { text });
-      if (isWanted) setReading(ok ? { text, vector: Int8Array.from(vector), familiar } : 'failed');
+      const { ok, vector, familiar, knowsLongWord } = await store.ask(MESSAGE.READ_PROMPT, { text });
+      if (isWanted) setReading(ok ? { text, vector: Int8Array.from(vector), familiar, knowsLongWord } : 'failed');
     }, PAUSE);
     return () => {
       isWanted = false;

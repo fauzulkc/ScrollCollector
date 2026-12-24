@@ -109,6 +109,11 @@ describe('texts the model cannot say anything about', () => {
     for (const text of ['রান্না', 'বাগানে সবজি চাষের খবর', '足球', 'สูตรอาหาร', 'AI সম্পর্কে নতুন খবর']) expect(engine.readPrompt(text).familiar, text).toBe(false);
   });
 
+  it('says of a prompt whether its vocabulary, which is English, knows one of the longer words', () => {
+    for (const text of ['tiramisu recipe', 'Find me posts about remote work', 'hotels in München']) expect(engine.readPrompt(text).knowsLongWord, text).toBe(true);
+    for (const text of ['receitas de bacalhau', 'posts about lediga jobb', 'la vie en rose', '1984']) expect(engine.readPrompt(text).knowsLongWord, text).toBe(false);
+  });
+
   it('makes the same of a wish in whatever words somebody asks for it', () => {
     const plain = engine.readPrompt('night trains');
     for (const text of ['Find me posts about night trains.', '🚂 Night trains 🚂', '“Night trains”, etc.', '- 𝗡𝗶𝗴𝗵𝘁 𝘁𝗿𝗮𝗶𝗻𝘀']) expect(engine.readPrompt(text), text).toEqual(plain);

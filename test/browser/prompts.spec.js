@@ -158,7 +158,9 @@ test('the numbers tell what words find before they are saved, and stay true afte
   await newPrompt(panel).pressSequentially(DESIGN, { delay: 15 });
   await expect(panel.getByText('14 of your 88 posts match, 9 more possibly')).toBeVisible();
   await expect(panel.getByRole('list', { name: 'The strongest of them' }).getByRole('listitem')).toHaveText([0, 1, 2].map((i) => `Match ${i} of “${DESIGN}”`));
-  expect(await panel.evaluate(() => window.asked.map(({ text }) => text))).toEqual([DESIGN]);
+  const asked = await panel.evaluate(() => window.asked.map(({ text }) => text));
+  expect(asked.at(-1)).toBe(DESIGN);
+  expect(asked.length, 'questions, where a slow computer may pause between two keys').toBeLessThan(DESIGN.length / 3);
   await panel.getByRole('button', { name: 'Add prompt' }).click();
   await expect(panel.getByRole('button', { name: `14 posts match, 9 more possibly. Open the posts of “${DESIGN}”` })).toBeVisible();
 
@@ -198,8 +200,8 @@ test('half-written words are there again after another page and after the panel 
 
 // A tester wrote prompts in German, French and Hindi, found next to nothing, and was not told why.
 test('a prompt in another language says that the model reads English best, an English one with a foreign name does not', async ({ extension, open }) => {
-  const foreign = ['einfache Rezepte für die ganze Familie', 'offres d’emploi pour les ingénieurs logiciels', 'घर से काम', 'remote работа'];
-  const english = ['restaurants in München', 'Bundesliga results', 'jobs at Deutsche Bahn', 'remote jobs', 'news about Ursula von der Leyen', 'pierogi recipes', 'Champions League final'];
+  const foreign = ['einfache Rezepte für die ganze Familie', 'offres d’emploi pour les ingénieurs logiciels', 'receitas de bacalhau', 'Recettes de poulet', 'घर से काम', 'remote работа'];
+  const english = ['restaurants in München', 'Bundesliga results', 'jobs at Deutsche Bahn', 'remote jobs', 'news about Ursula von der Leyen', 'pierogi recipe', 'how to make tiramisu', 'nurse internship', 'Champions League final'];
   const panel = await open({ prompts: [...english, ...foreign].map((text) => ({ id: text, text })), posts: manyPosts(12) });
   const noted = panel.locator('.prompts-list > li').filter({ hasText: 'The model reads English best. In other languages it finds few matches.' }).locator('h3');
   await expect(noted).toHaveText(foreign);
@@ -225,6 +227,15 @@ test('words such as “but not” get a hint that leads to the ignore lists, and
   await expect(panel.getByRole('heading', { name: 'Ignored' })).toBeVisible();
   await panel.getByRole('tab', { name: 'Prompts' }).click();
   await expect(newPrompt(panel)).toHaveValue('remote jobs but not in sales');
+
+  const hint = panel.getByText('The model also looks for what comes after “no”.');
+  await newPrompt(panel).fill('remote jobs no sales');
+  await expect(hint).toBeVisible();
+  // In Portuguese it is “in the”.
+  await newPrompt(panel).fill('Segurança no trabalho');
+  await expect(hint).toHaveCount(0);
+  await panel.waitForTimeout(300); // time in which it would come back
+  await expect(hint).toHaveCount(0);
 });
 
 test('the dot of a prompt stands beside the first line of its name, also when that is one long word', async ({ open }) => {

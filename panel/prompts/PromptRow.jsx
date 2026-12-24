@@ -6,7 +6,7 @@ import { IconButton, Switch } from '../ui.jsx';
 import { NO_CHOICES } from '../view.js';
 import { NEW } from './drafts.js';
 import { editButtonId, fieldId } from './focus.js';
-import { useIsForeign } from './language.js';
+import { useLanguage } from './language.js';
 import { removePrompt, switchPrompt } from './undoable.js';
 import { calledPrompt, foundText } from './words.js';
 
@@ -26,7 +26,7 @@ export function PromptRow({ store, prompt, at, finds, show, focusLater, onEdit, 
   const { prompts } = store.settings;
   const called = calledPrompt(prompt);
   const reading = store.readings[fingerprint(text)];
-  const isForeign = useIsForeign(store, reading && { text, familiar: reading.familiar });
+  const isForeign = useLanguage(store, reading && { ...reading, text }) === 'other';
   const focusRow = () => focusLater(editButtonId(id));
 
   /** @param {number} to @param {string} button */

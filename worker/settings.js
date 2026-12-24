@@ -44,8 +44,8 @@ export function createSettingsCommands(app) {
     },
     async [MESSAGE.READ_PROMPT]({ text }) {
       app.model.tryAgain();
-      const { vector, familiar } = await app.model.readPrompt(String(text ?? '').slice(0, 1000));
-      return { vector: [...vector], familiar };
+      const { vector, ...facts } = await app.model.readPrompt(String(text ?? '').slice(0, 1000));
+      return { vector: [...vector], ...facts };
     }
   };
 }

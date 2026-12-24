@@ -34,7 +34,7 @@ export class Store {
     this.settings = defaultSettings();
     /** settings.ignored, compiled. It remembers what it found out about a post, so it is only replaced by other lists. */
     this.rules = compileIgnoreRules(this.settings.ignored);
-    /** @type {Record<string, { vector: Int8Array, familiar: boolean }>} what the model read from the prompts, by fingerprint */
+    /** @type {Record<string, import('../lib/engine/engine.js').Reading>} what the model read from the prompts, by fingerprint */
     this.readings = {};
     /** @type {Status|undefined} undefined until the worker has answered */
     this.status = undefined;

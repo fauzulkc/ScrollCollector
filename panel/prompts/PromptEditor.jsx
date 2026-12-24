@@ -9,7 +9,7 @@ import { EMPTY } from './drafts.js';
 import { exclusionIn } from './exclusions.js';
 import { findsOf } from './finds.js';
 import { fieldId } from './focus.js';
-import { useIsForeign } from './language.js';
+import { useLanguage } from './language.js';
 import { useReading } from './reading.js';
 import { calledPrompt, foundText } from './words.js';
 
@@ -113,8 +113,8 @@ function Preview({ store, id, text, show }) {
   const { posts, study } = store;
   const answer = useReading(store, text);
   const reading = answer === 'failed' ? undefined : answer;
-  const isForeign = useIsForeign(store, reading);
-  const exclusion = reading && !isForeign ? exclusionIn(reading.text) : '';
+  const language = useLanguage(store, reading);
+  const exclusion = reading && language !== 'other' ? exclusionIn(reading.text, language === 'english') : '';
   const finds = useMemo(() => {
     if (!reading) return;
     try {
@@ -140,7 +140,7 @@ function Preview({ store, id, text, show }) {
     <div class="prompt-preview">
       <div role="status" aria-atomic="false">
         <p class="prompt-found">{found}</p>
-        {isForeign && <p>The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.</p>}
+        {language === 'other' && <p>The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.</p>}
         {exclusion && <p class="quiet">The model also looks for what comes after “{exclusion}”. To keep something out, use the <button type="button" class="prompt-link" onClick={() => show('settings')}>ignore lists in Settings</button>.</p>}
       </div>
       <ol class="prompt-examples" aria-label="The strongest of them">
