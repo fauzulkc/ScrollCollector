@@ -209,6 +209,19 @@ describe('collecting', () => {
     expect((await posts()).map(({ text, author }) => [text, author])).toEqual([['robots are everywhere now, and this is the whole story', 'Ada']]);
   });
 
+  it('reads what an author has corrected, and compares that with the prompts', async () => {
+    const { app, posts } = await start();
+    await begin(app);
+    await addPrompt(app, 'robots');
+    const first = post('robots at the fair on Saturday');
+    expect(await offer(app, first)).toEqual([POST_STATUS.COLLECTED]);
+    await addPrompt(app, 'gardens');
+    await offer(app, { ...first, text: 'gardens at the fair on Sunday' });
+    const [stored] = await posts();
+    expect(stored.text).toBe('gardens at the fair on Sunday');
+    expect(Array.from(stored.vector)).toEqual(Array.from((await createFakeEngine().load()).readPost(stored.text).vector));
+  });
+
   it('finds a post again under a better key, but keeps two posts with the same words apart', async () => {
     const { app, posts } = await start();
     await begin(app);

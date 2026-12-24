@@ -37,6 +37,11 @@ export function withQuote(words, quoted, author) {
   return [words, quote].filter(Boolean).join('\n\n');
 }
 
+/** Whether a person reads `part` after `other`, or as something in it. @param {Element} part @param {Element} other */
+export function isBelow(part, other) {
+  return Boolean(other.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
 /** The address of a picture, or of the still of a video. @param {Element|null|undefined} picture */
 export function pictureAt(picture) {
   return picture?.getAttribute('poster') ?? picture?.getAttribute('src') ?? '';

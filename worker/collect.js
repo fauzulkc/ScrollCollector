@@ -2,7 +2,7 @@
  * From a post on a page to a post in the collection: check it, read it with the model, compare it with the prompts,
  * store it. Nothing here depends on how large the collection is.
  */
-import { hasGrown, newPost } from '../lib/collection/collection.js';
+import { hasNewWords, newPost } from '../lib/collection/collection.js';
 import { isWeakKey } from '../lib/identity.js';
 import { BAND, bestBand, collectingPrompts } from '../lib/matching/matching.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
@@ -51,7 +51,7 @@ export function createCollector(app) {
         continue;
       }
       // Words that were read before are not read again.
-      if (stored && !hasGrown(stored, post)) Object.assign(post, { text: stored.text, vector: stored.vector, familiar: stored.familiar, answers: stored.answers });
+      if (stored && !hasNewWords(stored, post)) Object.assign(post, { text: stored.text, vector: stored.vector, familiar: stored.familiar, answers: stored.answers });
       wanted.push({ position, post, isStored: stored !== undefined });
     }
     if (!wanted.length) return results;
@@ -123,7 +123,7 @@ export function createCollector(app) {
           app.status.set({ unread: waiting.length - from });
           const readings = new Map();
           for (const { row, text } of waiting.slice(from, from + READ_TOGETHER)) readings.set(row, { text, reading: await app.model.readPost(text) });
-          // A text that has grown since was read when it was stored.
+          // A text that is new since then was read when it was stored.
           const rows = await app.collection.change([...readings.keys()], (post) => (post.text === readings.get(post.row).text ? readings.get(post.row).reading : {}));
           app.tell({ type: MESSAGE.CHANGED, rows });
         }
@@ -169,5 +169,5 @@ export function createCollector(app) {
 
 /** @param {Post} stored @param {NewPost} seen */
 function addsSomething(stored, seen) {
-  return hasGrown(stored, seen) || (!stored.author && seen.author !== '') || (!stored.url && seen.url !== '') || (isWeakKey(stored.key) && !isWeakKey(seen.key));
+  return hasNewWords(stored, seen) || (!stored.author && seen.author !== '') || (!stored.url && seen.url !== '') || (isWeakKey(stored.key) && !isWeakKey(seen.key));
 }

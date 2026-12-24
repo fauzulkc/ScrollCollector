@@ -1,14 +1,18 @@
 /** Instagram. The author of a post is an account; what they wrote stands after the name of that account, below the picture. */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
-import { countPosts, pictureAt } from './parts.js';
+import { countPosts, isBelow, pictureAt } from './parts.js';
 
 /** Pictures of accounts are in folders of their own, which end in -19. */
 const PICTURE = 'img[src*="/v/t"]:not([src*="-19/"]), video[poster]';
 /** The line that says who likes a post. In some languages it begins with a name, as the caption does. */
 const LIKES = 'a[href*="/liked_by/"]';
-/** Instagram marks an ad in no other way than with a word, where other posts have their age. */
-const AD = new Set(['Sponsored', 'Gesponsert', 'Sponsorisé', 'Sponsorisée', 'Publicidad', 'Patrocinado', 'Sponsorizzato', 'Gesponsord', 'Sponsrad',
+/**
+ * Instagram marks an ad in no other way than with a word, where other posts have their age. In 2026 it is trying out
+ * "Ad" in place of "Sponsored".
+ */
+const AD = new Set(['Ad', 'Anzeige', 'Publicité', 'Annonce', 'Anuncio', 'Anúncio', 'Annuncio', 'Inserzione', 'Advertentie', 'Annons', 'Annonse', 'Mainos',
+  'Reklama', 'Reklam', 'Iklan', 'Quảng cáo', 'โฆษณา', 'विज्ञापन', 'বিজ্ঞাপন', 'إعلان', 'מודעה', '广告', '廣告', 'Sponsored', 'Gesponsert', 'Sponsorisé', 'Sponsorisée', 'Publicidad', 'Patrocinado', 'Sponsorizzato', 'Gesponsord', 'Sponsrad',
   'Sponsrat', 'Sponset', 'Sponsoreret', 'Sponsoroitu', 'Sponsorowane', 'Sponzorováno', 'Sponzorované', 'Hirdetés', 'Sponsorizat', 'Χορηγούμενη',
   'Реклама', 'Sponsorlu', 'Bersponsor', 'Disponsori', 'Được tài trợ', 'ได้รับการสนับสนุน', 'प्रायोजित', 'স্পনসর্ড', 'ممول', 'ממומן', '広告', '광고', '贊助']);
 
@@ -28,7 +32,7 @@ export const instagram = {
       author,
       authorUrl: author && `https://www.instagram.com/${author}/`,
       text,
-      ad: Array.from(post.querySelectorAll('span')).some((label) => AD.has(label.textContent.trim())),
+      ad: isAd(post, names),
       image: pictureAt(post.querySelector(PICTURE))
     };
   },
@@ -39,6 +43,12 @@ export const instagram = {
 /** @param {HTMLAnchorElement} link */
 function isAccountName(link) {
   return new URL(link.href).pathname.replace(/\/$/, '') === `/${textOf(link)}`;
+}
+
+/** The mark of an ad is above the caption, which begins with the author's name once more. @param {Element} post @param {Element[]} names */
+function isAd(post, names) {
+  const caption = names.slice(1).find((name) => textOf(name) === textOf(names[0]));
+  return Array.from(post.querySelectorAll('span')).some((label) => AD.has(label.textContent.trim()) && !(caption && isBelow(label, caption)));
 }
 
 /**

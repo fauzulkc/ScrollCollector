@@ -1,7 +1,7 @@
 /** Facebook. Its class names change every week; what is used here are the names it gives to the parts of a post. */
 import { identityOfText, identityOfUrl } from '../../lib/identity.js';
 import { textOf } from '../text.js';
-import { partsOf, pictureAt, sectionsOf, withQuote } from './parts.js';
+import { isBelow, partsOf, pictureAt, sectionsOf, withQuote } from './parts.js';
 
 const POST = '[aria-posinset]:not([role]), [role="article"]';
 const NAME = '[data-ad-rendering-role="profile_name"], :is(h2, h3, h4):has(a[href])';
@@ -35,7 +35,7 @@ export const facebook = {
       author,
       authorUrl: addressOfPerson(person),
       text,
-      ad: Boolean(post.querySelector(AD)),
+      ad: partsOf(post, AD, `${COMMENT}, ${WORDS}`).length > 0,
       image: pictureAt(partsOf(post, PICTURE, COMMENT)[0])
     };
   },
@@ -47,11 +47,6 @@ export const facebook = {
     return marks.size >= 3 && !/^\/(?:watch|reel)/.test(root.location.pathname);
   }
 };
-
-/** Whether a person reads `part` after `other`, or as something in it. @param {Element} part @param {Element} other */
-function isBelow(part, other) {
-  return Boolean(other.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING);
-}
 
 /** At the top of a post in a group can stand the name of the group. Then the person who wrote it follows, above the words. @param {Element} post @param {Section|undefined} section */
 function personIn(post, section) {

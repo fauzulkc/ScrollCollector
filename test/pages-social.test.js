@@ -123,6 +123,17 @@ describe('X', () => {
     ]);
   });
 
+  test.each(['x.html', 'x-classic.html'])('%s: a post whose name is still missing is read when it is complete', (file) => {
+    const all = postsOf(file);
+    const post = document.querySelectorAll(x.posts)[1];
+    const name = post.querySelector('[id$="-author"], [data-testid="User-Name"]');
+    const [place, whole] = [document.createComment(''), name.cloneNode(true)];
+    name.replaceChildren(place);
+    expect(x.read(post, location)).toBe(null);
+    name.replaceWith(whole);
+    expect(read(x)).toEqual(all);
+  });
+
   test('the page of one post and an answer to it', () => {
     expect(postsOf('x-post.html')).toEqual([
       by('2001000000000000101', 'ninaokafor', 'Nina Okafor',
@@ -175,6 +186,16 @@ describe('Facebook', () => {
     ]);
   });
 
+  test('a link about ads in the words or in a comment does not make a post an ad', () => {
+    const link = '<a href="https://www.facebook.com/ads/about/">How to report an ad</a>';
+    for (const file of ['facebook.html', 'facebook-classic.html']) {
+      const before = postsOf(file).map(({ ad }) => ad);
+      for (const words of document.querySelectorAll('[data-ad-rendering-role="story_message"], [data-ad-preview="message"], [data-ad-comet-preview="message"]')) words.insertAdjacentHTML('beforeend', ` ${link}`);
+      for (const post of document.querySelectorAll('[aria-posinset], [role="article"]')) post.insertAdjacentHTML('beforeend', `<div role="article"><a href="/hal.ito.12">Hal Ito</a><div dir="auto">${link}</div></div>`);
+      expect(read(facebook).map(({ ad }) => ad), file).toEqual(before);
+    }
+  });
+
   test('an opened post has the key it has in the feed, and only this post has its address; comments and a post that is being written are left out', () => {
     expect(postsOf('facebook-post.html')).toEqual([
       by('harbourstreetbakery/posts/pfbid02HarbourLoaf1', 'harbourstreetbakery', 'Harbour Street Bakery', 'Comments are open: which loaf should come back in January?',
@@ -205,6 +226,18 @@ describe('Instagram', () => {
       by('', 'slowtravel.rail', train, 't45.1600-4/404_train.jpg', { ...identityOfText(train, 'slowtravel.rail'), ad: true }),
       by('reel/DAbC800lmn', 'anna.on.ice', 'First jump after the plaster came off. Following doctor\'s orders, mostly.', 't51.71878-15/405_rink.jpg')
     ]);
+  });
+
+  test('the word that marks an ad counts at the top of a post only, not in the caption or a comment', () => {
+    const ads = () => read(instagram).map(({ ad }) => ad);
+    expect(postsOf('instagram.html').map(({ ad }) => ad)).toEqual([false, false, true, false]);
+    const label = Array.from(document.querySelectorAll('span')).find((span) => span.textContent.trim() === 'Sponsored' && !span.querySelector('span'));
+    for (const word of ['Ad', 'Anzeige', 'Anuncio', 'বিজ্ঞাপন']) {
+      label.textContent = word;
+      expect(ads(), word).toEqual([false, false, true, false]);
+    }
+    for (const post of document.querySelectorAll('article')) post.insertAdjacentHTML('beforeend', '<div><a href="/hal.ito/">hal.ito</a> <span>Ad</span> <span>Sponsored</span></div>');
+    expect(ads()).toEqual([false, false, true, false]);
   });
 
   test('the page of one post, with a caption and without', () => {

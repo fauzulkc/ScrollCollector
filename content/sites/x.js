@@ -19,12 +19,14 @@ export const x = {
     const own = (/** @type {string} */ selector) => partsOf(post, selector, QUOTE)[0];
     const quote = post.querySelector(QUOTE);
     const text = withQuote(textOf(own(WORDS)), textOf(quotedWords(quote)), textOf(quotedName(quote)));
-    if (!text) return null;
     const name = own(NAME);
     const author = textOf(name);
     const profile = /** @type {HTMLAnchorElement|null|undefined} */ (name?.closest('a[href]') ?? name?.querySelector('a[href]'));
+    const address = addressOf(post, profile);
+    // Every post here has an author and an address. Without both, the page is not done with it yet.
+    if (!text || (!author && !address)) return null;
     return {
-      ...addressOf(post, profile) ?? identityOfText(text, author),
+      ...address ?? identityOfText(text, author),
       author,
       authorUrl: profile?.href ?? '',
       text,

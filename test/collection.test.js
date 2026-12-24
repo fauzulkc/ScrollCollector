@@ -101,6 +101,21 @@ describe('saving', () => {
     expect([hasGrown({ text: '' }, { text: 'x'.repeat(19) }), hasGrown({ text: '' }, { text: 'x'.repeat(20) })]).toEqual([false, true]);
   });
 
+  it('takes what an author has corrected, but keeps what was taken back', async () => {
+    const seen = (/** @type {string} */ text, /** @type {number} */ at) => post({ text, at, vector: null });
+    const words = async () => (await all()).map(({ text, at }) => [text, at]);
+    const corrected = 'Meet us at the fair on Sunday at two, stall nine near the pond.';
+    await collection.save([seen('Meet us at the fair on Saturday at ten, stall number four near the gate.', 5)]);
+    await collection.save([seen(corrected, 6)]);
+    expect(await words()).toEqual([[corrected, 5]]);
+    await collection.save([seen('The fair is cancelled.', 7)]);
+    await collection.save([seen('Meet us at the fair on Sunday at two, stall nine near the…', 8)]);
+    expect(await words()).toEqual([[corrected, 5]]);
+    // A file that was saved before the correction does not undo it.
+    await collection.save([seen('Meet us at the fair on Saturday at ten, stall number four near the gate.', 4)], { evenRemoved: true });
+    expect(await words()).toEqual([[corrected, 4]]);
+  });
+
   it('does not take the words of a page of another site that only shows the post', async () => {
     await collection.save([post()]);
     await collection.save([post({ site: 'example.com', text: `${LONG} And what I think about it.` })]);

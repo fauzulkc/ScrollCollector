@@ -127,7 +127,7 @@ export class Card extends Component {
               {post.url
                 ? <a ref={this.link} class="site" href={post.url} target="_blank" rel="noreferrer" title={`Open the post on ${post.site} (Ctrl+Enter)`} tabIndex={tabIndex}><span>{site}</span><Icon name="external" size={11} /></a>
                 : <span class="site"><span>{site}</span></span>}
-              <time dateTime={new Date(post.at).toISOString()} title={fullDate(post.at)}>{time}</time>
+              <time dateTime={new Date(post.at).toISOString()} title={`Collected ${fullDate(post.at)}`}>{time}</time>
               {post.ad && <span class="promoted">Promoted</span>}
             </div>
           </div>
