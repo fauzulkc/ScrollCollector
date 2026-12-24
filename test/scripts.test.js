@@ -1,16 +1,22 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MODEL } from '../lib/engine/model.js';
 import { zip } from '../scripts/build.mjs';
-import { auditProblems, problemsOf, readCheckout } from '../scripts/check-release.mjs';
-import { packageOf } from '../scripts/package.mjs';
+import { auditProblems, dateProblems, problemsOf, readCheckout } from '../scripts/check-release.mjs';
+import { commitOf, packageOf } from '../scripts/package.mjs';
 
 /** @typedef {import('../scripts/build.mjs').Files} Files */
 /** @typedef {import('../scripts/check-release.mjs').Checkout} Checkout */
 
-/** What this checkout builds, with a short model and notices that are complete. @type {Checkout} */
+/** What this checkout builds, with a short model, notices that are complete, and a privacy policy that has its date. @type {Checkout} */
 let checkout;
+/** The privacy policy as it is. */
+let policy = '';
 /** The file of the worker. */
 let worker = '';
 
@@ -19,7 +25,12 @@ beforeAll(async () => {
   worker = JSON.parse(String(checkout.files.get('manifest.json'))).background.service_worker;
   checkout.files.set(MODEL.file, Buffer.from('a short stand-in for the model'));
   checkout.files.set('THIRD_PARTY_NOTICES.md', Buffer.from(checkout.parts.map(({ name, version, licenceText }) => `| ${name} | ${version} | ${licenceText} |\n`).join('')));
+  ({ policy } = checkout);
+  checkout.policy = dated('28 December 2026');
 });
+
+/** The privacy policy after somebody wrote this into its line "Last updated". @param {string} day */
+const dated = (day) => policy.replace(/(?<=^_Last updated: ).*(?=_$)/m, day);
 
 /** The built files after a change. @param {(files: Files) => unknown} change @returns {Files} */
 function changed(change) {
@@ -95,6 +106,14 @@ describe('the release check', () => {
     expect(auditProblems({ message: 'request to https://registry.npmjs.org failed' })).toEqual([expect.stringMatching(/^npm could not say .* request to https:\/\/registry\.npmjs\.org failed$/)]);
   });
 
+  it.each(['28 December 2026', 'December 28, 2026', '2026-12-28'])('accepts a privacy policy of %s', (day) => {
+    expect(dateProblems({ ...checkout, policy: dated(day) })).toEqual([]);
+  });
+
+  it.each(['[date of publishing]', '', 'soon'])('refuses a privacy policy with “%s” for its date', (day) => {
+    expect(dateProblems({ ...checkout, policy: dated(day) })).toEqual([expect.stringMatching(/^docs\/PRIVACY\.md has no date\. .*“Last updated”/)]);
+  });
+
   it('knows the limits of the store', async () => {
     const manifest = { name: 'n'.repeat(76), description: 'd'.repeat(133), icons: { 16: 'icons/other.png' } };
     expect(await problemsOfBuild(changed((files) => files.set('manifest.json', Buffer.from(JSON.stringify(manifest)))))).toEqual([
@@ -123,6 +142,56 @@ describe('the packager', () => {
 
   it('gives the same bytes for the same files, whatever their order', () => {
     expect(zip(new Map([...checkout.files].reverse())).equals(zip(checkout.files))).toBe(true);
+  });
+
+  it('wants a privacy policy with a date', async () => {
+    await expect(packageOf(checkout.files, { ...checkout, policy: dated('[date of publishing]') })).rejects.toThrow('docs/PRIVACY.md has no date');
+  });
+
+  describe('names the commit it packs', () => {
+    let folder = '';
+    /** @param {...string} words */
+    const git = (...words) => execFileSync('git', ['-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', '-c', 'commit.gpgsign=false', ...words], { cwd: folder, encoding: 'utf8', stdio: 'pipe' }).trim();
+    /** @param {string} name @param {string} text */
+    const write = (name, text) => {
+      fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+      fs.writeFileSync(path.join(folder, name), text);
+    };
+
+    beforeEach(() => {
+      folder = fs.mkdtempSync(path.join(os.tmpdir(), 'scrollcollector-commit-'));
+      git('init', '--quiet');
+      write('panel.js', 'one');
+      write('.gitignore', 'dist/\n');
+      git('add', '.');
+      git('commit', '--quiet', '--message', 'first');
+      write('dist/ext/panel.js', 'git does not look at this');
+    });
+    afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+    it('when nothing has changed since', async () => {
+      expect(await commitOf(folder)).toBe(git('rev-parse', 'HEAD'));
+    });
+
+    it.each(/** @type {[string, () => unknown, string][]} */ ([
+      ['a changed file', () => write('panel.js', 'two'), 'panel.js'],
+      ['a change that is only staged', () => [write('panel.js', 'two'), git('add', '.')], 'panel.js'],
+      ['a new file', () => write('panel/notes.js', ''), 'panel/'],
+      ['a new file that git was told not to mention', () => [git('config', 'status.showUntrackedFiles', 'no'), write('notes.js', '')], 'notes.js'],
+      ['a deleted file', () => fs.rmSync(path.join(folder, 'panel.js')), 'panel.js']
+    ]))('and refuses %s', async (_, change, name) => {
+      change();
+      await expect(commitOf(folder)).rejects.toThrow(new RegExp(`^Nothing was packaged\\. .*in no commit[^]*${name}`));
+    });
+
+    it('and refuses a folder whose commit nobody can know', async () => {
+      const unknown = /^Nothing was packaged\. .*from which commit/;
+      await expect(commitOf(path.join(folder, 'dist')), 'the repository around it is another one').rejects.toThrow(unknown);
+      fs.rmSync(path.join(folder, '.git'), { recursive: true });
+      await expect(commitOf(folder), 'no repository, like the sources from a zip').rejects.toThrow(unknown);
+      git('init', '--quiet');
+      await expect(commitOf(folder), 'no commit yet').rejects.toThrow(unknown);
+    });
   });
 });
 

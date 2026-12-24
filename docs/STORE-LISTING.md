@@ -4,7 +4,7 @@
 description, a reason for every permission, the single purpose, and the answers about data. It changes in the same commit
 as `scripts/manifest.mjs`, `lib/sites.js` or anything that sends something. Nothing here is submitted by a seat (DEC-2).
 
-**State (2026-12-24, version 0.12.0): for the owner's read before upload.** Description, single purpose, data answers and
+**State (2026-12-25, version 0.12.0): for the owner's read before upload.** Description, single purpose, data answers and
 `docs/PRIVACY.md` are drafts in plain words. No sentence here may say how accurate matching or topics are (DEC-9).
 
 ## Package
@@ -47,40 +47,60 @@ the content security policy runs the packaged WebAssembly only. The optional clo
 ## Permissions
 | Permission | Reason |
 |---|---|
-| storage | Keeps the user's prompts, settings and collection in the browser. Locked to the extension's own pages (`setAccessLevel`), so no script in a web page can read it. |
-| unlimitedStorage | A collection of up to 10,000 posts with small pictures can outgrow Chrome's default limit; Chrome could then delete it. Everything stays on the device. |
+| storage | Keeps the user's prompts and settings, and the key of a cloud service if they enter one, in the browser. Locked to the extension's own pages (`setAccessLevel`), so no script in a web page can read it. |
+| unlimitedStorage | Without it Chrome may clear the collection when the disk is full, and `chrome.storage.local` ends at 10 MB; settings are kept there, and for 30 days after an update the list of 0.11.0. Everything stays on the device. |
 | sidePanel | The collection is shown in Chrome's side panel, beside the page the user is scrolling. |
 | scripting | Starts the page reader on a site the user has added and allowed (`chrome.scripting.registerContentScripts`), and in tabs that were already open when the extension was installed or updated. |
 | Sites: LinkedIn, X, YouTube, Facebook, Instagram, Medium, GitHub, Hacker News | The posts are read on these pages. This is what the extension is for. Each site can be switched off in the panel. On LinkedIn a second small script runs in the page's own context, because LinkedIn keeps the address of a post only in the page's own data; it reads that address when asked, changes nothing and sends nothing. |
-| Sites: the picture servers of those eight sites | Fetches the post's preview image from the site's own image server when the post is collected, once, without cookies or referrer. The list is `images` in `lib/sites.js`. |
-| Optional: any site (`optional_host_permissions`) | Never granted at installation. Used only when the user adds a site, switches on "every website", or switches on a cloud service: Chrome then asks the user about exactly that address. |
+| Sites: the picture servers of those eight sites | Fetches the picture of a post from the site's own server when the post is collected, or kept as a possible match: once, without cookies or referrer. The list is `images` in `lib/sites.js`. |
+| Optional: any site (`optional_host_permissions`) | Never granted at installation. When the user adds a site or chooses a cloud service, Chrome asks about exactly that address. When the user switches on "Every website", after a warning in the panel, Chrome asks about all websites. |
 
 Not requested any more since 0.12.0: access to all websites, `tabs`, `favicon`, `alarms`, `offscreen`, `idle`.
 
+**People who come from 0.11.0** have allowed every website, and Chrome keeps that after the update until they press "Give it
+back" in the settings. So Chrome does not ask them again when they switch on "Every website"; about a single address it
+still does. Until they switch it on, only the sites on their list are read.
+
 ## Data use (Privacy practices tab)
-The store asks for this also when data is handled only on the user's device (User Data FAQ, question 3; read 2026-12-24).
+The store asks for this also when data is handled only on the user's device ([User Data FAQ][faq], question 3). Google names
+the boxes on [this page][boxes] and gives examples in question 4 of the FAQ (read 2026-12-25). What stands beside the boxes in
+the dashboard is not public, so compare it when you fill in the form. "Added sites" are those the user adds, and every
+website while the user has switched that on.
 
 | Data type | Tick? | What and why |
 |---|---|---|
-| Website content | **Yes** | Text, address, author and picture of posts that were on the user's screen on sites they switched on. Kept in the browser to build the collection. |
-| Web history | **Yes** (to be safe) | Each collected post keeps its own address. No other browsing is recorded. |
+| Personally identifiable information | **Yes** (to be safe) | Names and profile addresses of the people who wrote the stored posts. The user is asked for nothing about themselves. |
+| Health information | **Yes** | A post can speak of somebody's health, and on an added site the page can be a letter from a clinic. |
+| Financial and payment information | **Yes** | A post can speak of somebody's money, and on an added site the page can be that of a bank. |
 | Authentication information | **Yes** (to be safe) | Only if the user enters the key of a cloud service. Kept in the browser, sent only to that service, never shown again in full. |
-| Personally identifiable information | **Yes** (to be safe) | Names of the authors of collected posts. Nothing about the user. |
-| Personal communications | No | Feeds and articles only. Nothing the user types is read. |
-| Health, Financial and payment, Location, User activity | No | None of these is read. |
+| Personal communications | **Yes** | On an added site, what looks like a post can be a message or a mail; private messages on the eight sites are not read. |
+| Location | No | Not asked for and not worked out. |
+| Web history | **Yes** (to be safe) | Each stored post keeps its address and when it was first seen. On an added site that can be the address of the page, with the words of a search in it. No other browsing is recorded. |
+| User activity | No | No click, scrolling or typing is recorded. The page reader notices which posts are on the screen, to take only those. |
+| Website content | **Yes** | Text, address, author and picture of posts that were on the user's screen on sites they switched on. Kept in the browser to build the collection. |
+
+From January 2027 the form has two more boxes ([announcement][news]): "I do not collect any user data", which is not true
+here, and "Other user data", for what is sent from the device and fits no other box, which is nothing here. A public address
+of the privacy policy is needed from then on in any case.
+
+[faq]: https://developer.chrome.com/docs/webstore/program-policies/user-data-faq
+[boxes]: https://developer.chrome.com/docs/webstore/troubleshooting
+[news]: https://developer.chrome.com/blog/cws-updates-dec-2026
 
 The three certifications are true: no data is sold or transferred outside the approved use cases, none is used for
 anything but the single purpose, none is used for creditworthiness or lending.
 
 **Before anything is read,** the panel says what is read, what is kept and what may leave the device, and the user presses
-Start (program policy "Disclosure Requirements"; FAQ question 10: the disclosure must be in the product, not only in the
-privacy policy). After an update that changes this, the panel says what has changed.
+Start ([Disclosure Requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements); FAQ
+question 10: it must be said in the product, not only in the privacy policy). After an update that changes this, the panel
+says what has changed.
 
 **What leaves the device:** pictures are fetched from the site's own servers, as above. Beyond that nothing, unless the user
-switches on one cloud service and enters its key. Then the user's prompt and the text of posts that may match and were
-collected from then on go to that one service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets); e-mail
-addresses and phone numbers are blanked where they are recognised; the author's name only if the user says so; at most a number per day the user
-sets. Services are never chained, stored posts are never sent, and there are no reports to anyone (DEC-5).
+switches on one cloud service and enters its key. Then the user's prompt and the text of posts that may match go to that one
+service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets): only posts collected from then on, and at most a
+number per day the user sets. E-mail addresses and phone numbers are taken out of the text where they are recognised. The
+author's name goes along only if the user says so; names in the words of a post stay there. Services are never chained,
+posts that were stored before are never sent, and there are no reports to anyone (DEC-5).
 
 **Privacy policy address:** the owner hosts `docs/PRIVACY.md` publicly and pastes the address.
 

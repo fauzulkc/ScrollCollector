@@ -15,6 +15,8 @@ const FOLDER = path.join(ROOT, 'docs/images');
 const STORE = { width: 1280, height: 800 };
 /** A side panel of the usual width. */
 const PANEL = { width: 400, height: 760 };
+/** The time on the panel's clock. By the real one "2 h" would be "yesterday" in a picture made at night. */
+const NOW = new Date('2026-12-21T17:00');
 
 const PROMPTS = [
   { id: 'jobs', name: 'Design jobs', text: 'remote jobs for designers' },
@@ -40,6 +42,7 @@ const POSTS = [
 
 const extension = await startExtension({ viewport: PANEL, scale: 2 });
 try {
+  await extension.context.clock.setFixedTime(NOW);
   const panel = await extension.openPanel();
   await extension.change(panel, { type: 'set', name: 'hasStarted', value: true }, ...PROMPTS.map((prompt) => ({ type: 'add-prompt', prompt })));
   await collect(panel);
@@ -66,8 +69,7 @@ try {
 
 /** Puts the posts into the collection as a file does that is restored, so that the model reads them; then their pictures. @param {import('@playwright/test').Page} panel */
 async function collect(panel) {
-  const now = Date.now();
-  const posts = POSTS.map(([hours, site, author, text], i) => ({ key: `u:https://${site}/${i}`, site, url: `https://${site}/${i}`, author, authorUrl: `https://${site}/${encodeURIComponent(author)}`, text, at: now - hours * 3_600_000, collected: true, favourite: i === 2 }));
+  const posts = POSTS.map(([hours, site, author, text], i) => ({ key: `u:https://${site}/${i}`, site, url: `https://${site}/${i}`, author, authorUrl: `https://${site}/${encodeURIComponent(author)}`, text, at: NOW.getTime() - hours * 3_600_000, collected: true, favourite: i === 2 }));
   const answer = await panel.evaluate((message) => chrome.runtime.sendMessage(message), { type: MESSAGE.RESTORE_POSTS, posts });
   if (!answer.ok) throw new Error(answer.error);
   await panel.getByRole('button', { name: /^Bread [1-9]/ }).waitFor();
