@@ -57,10 +57,11 @@ built-in model.
   you took back in Chrome, and nothing for sites you added.
 - **A cloud service, only if you switch one on.** For a second opinion on posts that may match you can choose OpenAI or
   Jev (by TypeSafe). Then your prompt and the text of such a post are sent to the one service you chose, under your own
-  key. Only posts you scroll past after switching it on are sent, each within ten minutes or not at all, and at most as many
-  a day as you allow. E-mail addresses, phone numbers and the author's name are taken out of the text first, where they are
-  recognised; the name is sent only if you say so. What the service does with it is in that service's own privacy policy.
-  Your key is kept in your browser and sent only to that service, at the address in the settings.
+  key. Only posts you scroll past after switching it on are sent, never those that were stored before, and at most as many a
+  day as you allow. E-mail addresses and phone numbers are taken out of the text first, where they are recognised. The
+  author's name is sent only if you say so; names in the words of a post stay there. What the service does with it is in
+  that service's own privacy policy. Your key is kept in your browser and sent only to that service, at the address in the
+  settings.
 - **Chrome's built-in model, only if you press Download.** Chrome then downloads the model from Google. Your posts are not
   part of that.
 

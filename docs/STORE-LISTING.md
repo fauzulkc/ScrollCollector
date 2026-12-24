@@ -97,10 +97,10 @@ says what has changed.
 
 **What leaves the device:** pictures are fetched from the site's own servers, as above. Beyond that nothing, unless the user
 switches on one cloud service and enters its key. Then the user's prompt and the text of posts that may match go to that one
-service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets): only posts collected from then on, not later
-than ten minutes after they were collected, and at most a number per day the user sets. E-mail addresses, phone numbers and
-the author's name are taken out of the text where they are recognised; the name goes along only if the user says so.
-Services are never chained, stored posts are never sent, and there are no reports to anyone (DEC-5).
+service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets): only posts collected from then on, and at most a
+number per day the user sets. E-mail addresses and phone numbers are taken out of the text where they are recognised. The
+author's name goes along only if the user says so; names in the words of a post stay there. Services are never chained,
+posts that were stored before are never sent, and there are no reports to anyone (DEC-5).
 
 **Privacy policy address:** the owner hosts `docs/PRIVACY.md` publicly and pastes the address.
 
