@@ -313,7 +313,7 @@ test.describe('a collection of 10,000 posts', () => {
   });
 
   test('answers every key at once', async () => {
-    const times = await panel.evaluate(async () => {
+    const series = () => panel.evaluate(async () => {
       const field = document.querySelector('input[type=search]');
       field.focus();
       const text = 'garden wait ferry';
@@ -328,10 +328,13 @@ test.describe('a collection of 10,000 posts', () => {
       }
       return found;
     });
+    // A key makes the same work every time. The shortest time is the one that other programs have disturbed least.
+    const times = await series();
+    for (let i = 1; i < 5; i++) (await series()).forEach((time, key) => { times[key] = Math.min(times[key], time); });
     await panel.getByRole('searchbox').press('Escape');
     console.log(`one key: ${times.map((time) => time.toFixed(1)).join(' ')} ms`);
-    // The budget is 16 ms; a shared computer gets more.
-    expect(middle(times)).toBeLessThan(40);
+    // The budget is 16 ms; a shared computer gets twice as much.
+    expect(middle(times)).toBeLessThan(32);
   });
 
   test('applies a changed prompt at once', async () => {
