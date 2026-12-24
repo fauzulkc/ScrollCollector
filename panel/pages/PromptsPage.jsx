@@ -25,7 +25,7 @@ export function PromptsPage({ store, show }) {
   };
   /** @param {string} id @param {import('../prompts/drafts.js').Draft} draft @param {import('../../lib/settings/settings.js').Prompt} [prompt] */
   const editorOf = (id, draft, prompt) => (
-    <PromptEditor store={store} id={id} prompt={prompt} draft={draft} keep={(next) => keep(id, next)} reopen={() => write(id, draft)} close={() => {
+    <PromptEditor store={store} id={id} prompt={prompt} draft={draft} show={show} keep={(next) => keep(id, next)} reopen={() => write(id, draft)} close={() => {
       keep(id);
       focusLater(editButtonId(id), fieldId(id));
     }} />

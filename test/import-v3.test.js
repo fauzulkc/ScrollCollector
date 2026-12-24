@@ -31,8 +31,8 @@ describe('settings', () => {
   });
 
   it('keep the prompt, switched on or off', () => {
-    expect(from({ matchPrompt: 'boats for sale', isMatchPromptEnabled: true }).prompts).toEqual([{ id: 'main', name: '', text: 'boats for sale', enabled: true, collects: true }]);
-    expect(from({ matchPrompt: 'boats for sale', isMatchPromptEnabled: false }).prompts).toEqual([{ id: 'main', name: '', text: 'boats for sale', enabled: false, collects: true }]);
+    expect(from({ matchPrompt: 'boats for sale', isMatchPromptEnabled: true }).prompts).toEqual([{ id: 'main', name: '', text: 'boats for sale', enabled: true, collects: true, colour: 0 }]);
+    expect(from({ matchPrompt: 'boats for sale', isMatchPromptEnabled: false }).prompts).toEqual([{ id: 'main', name: '', text: 'boats for sale', enabled: false, collects: true, colour: 0 }]);
     expect(from({ matchPrompt: '', isMatchPromptEnabled: true }).prompts).toEqual([]);
   });
 
@@ -43,10 +43,10 @@ describe('settings', () => {
       tagV3('Trams', { id: 't_3', isEnabled: false })
     ];
     expect(from({ matchPrompt: 'harbours', isMatchPromptEnabled: true, ...withTags(...tags) }).prompts).toEqual([
-      { id: 'main', name: '', text: 'harbours', enabled: true, collects: true },
-      { id: 't_1', name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true },
-      { id: 't_2', name: 'Bread', text: 'Bread', enabled: true, collects: false },
-      { id: 't_3', name: 'Trams', text: 'Trams', enabled: false, collects: true }
+      { id: 'main', name: '', text: 'harbours', enabled: true, collects: true, colour: 0 },
+      { id: 't_1', name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true, colour: 1 },
+      { id: 't_2', name: 'Bread', text: 'Bread', enabled: true, collects: false, colour: 2 },
+      { id: 't_3', name: 'Trams', text: 'Trams', enabled: false, collects: true, colour: 3 }
     ]);
   });
 
@@ -64,7 +64,7 @@ describe('settings', () => {
   it('let a tag from before 0.11 only sort, as it did, and forget the topics the old version had invented', () => {
     const { isLens, collects, ...older } = tagV3('Sailing', { id: 't1782000000000' });
     const invented = { id: 'dt_1782000000001_ab1c', label: 'Lighthouses', isEnabled: true, isDynamic: true, isSticky: false };
-    expect(from(withTags(older, invented)).prompts).toEqual([{ id: 't1782000000000', name: 'Sailing', text: 'Sailing', enabled: true, collects: false }]);
+    expect(from(withTags(older, invented)).prompts).toEqual([{ id: 't1782000000000', name: 'Sailing', text: 'Sailing', enabled: true, collects: false, colour: 0 }]);
   });
 
   it('hide the topics that were switched off or taken out', () => {
@@ -78,7 +78,7 @@ describe('settings', () => {
 
   it('make a prompt that only sorts out of a topic the person described in other words', () => {
     const { prompts, hiddenTopics } = from(withTopic('Health', { prompt: 'sleep, and food for runners' }));
-    expect(prompts).toEqual([{ id: 't1', name: 'Health', text: 'sleep, and food for runners', enabled: true, collects: false }]);
+    expect(prompts).toEqual([{ id: 't1', name: 'Health', text: 'sleep, and food for runners', enabled: true, collects: false, colour: 0 }]);
     expect(hiddenTopics).toEqual([]);
     expect(from(withTopic('Health', { prompt: '' })).prompts).toEqual([]);
     // The person's own prompts come first.
@@ -180,7 +180,7 @@ describe('settings', () => {
     });
     expect(damaged).toEqual({
       ...defaultSettings(), hasStarted: true, hasNews: true,
-      prompts: [{ id: 't_2', name: 'Sailing', text: 'Sailing', enabled: true, collects: true }],
+      prompts: [{ id: 't_2', name: 'Sailing', text: 'Sailing', enabled: true, collects: true, colour: 0 }],
       sites: [...defaultSettings().sites, { host: 'harbour-news.example', enabled: true }],
       ignored: { authors: [], sites: [], topics: ['t17'], words: ['Raffle'], links: [] }
     });

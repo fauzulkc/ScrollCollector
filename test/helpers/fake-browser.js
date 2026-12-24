@@ -30,6 +30,8 @@ export function createFakeBrowser({ stored = {}, allowed = [], tabs = [] } = {})
       getPlatformInfo: async () => ({ os: 'linux' })
     },
     storage: { local: area(local), session: area(session) },
+    /** Chrome's guess at a language: a text about soup is German here, everything else English. */
+    i18n: { detectLanguage: async (text) => ({ isReliable: false, languages: [{ language: /suppe/i.test(text) ? 'de' : 'en', percentage: 100 }] }) },
     permissions: { contains: async ({ origins = [] }) => origins.every((origin) => allowed.includes(origin)) },
     scripting: {
       getRegisteredContentScripts: async () => structuredClone(scripts),

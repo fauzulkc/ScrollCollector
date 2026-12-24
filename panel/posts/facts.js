@@ -34,7 +34,7 @@ export function factsOf({ study, settings, choices }, { post, position, group })
   const chipOf = (/** @type {typeof all[number]} */ match) => ({
     id: match.prompt.id,
     name: promptName(match.prompt),
-    colour: promptColour(settings.prompts.findIndex(({ id }) => id === match.prompt.id)),
+    colour: promptColour(match.prompt.colour),
     strength: strengthLabel(match.strength),
     isChosen: isChosen(match),
     onlySorts: !match.prompt.collects

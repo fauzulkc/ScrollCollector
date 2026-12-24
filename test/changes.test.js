@@ -33,7 +33,7 @@ const idsOf = (/** @type {any} */ { prompts }) => prompts.map((/** @type {any} *
 describe('prompts', () => {
   it('are added at the end, or where they were before they were removed', () => {
     const added = changed({ type: 'add-prompt', prompt: { id: 'trains', text: '  Night\n trains ' } });
-    expect(added.prompts.at(-1)).toEqual({ id: 'trains', name: '', text: 'Night\n trains', enabled: true, collects: true });
+    expect(added.prompts.at(-1)).toEqual({ id: 'trains', name: '', text: 'Night\n trains', enabled: true, collects: true, colour: 3 });
     expect(idsOf(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains' }, at: 1 }))).toEqual(['robots', 'trains', 'gardens', 'music']);
     expect(changed({ type: 'add-prompt', prompt: { id: 'trains', name: ' Trains ', text: 'trains', collects: false } }).prompts.at(-1)).toMatchObject({ name: 'Trains', collects: false });
     expect(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains', enabled: false } }).prompts.at(-1)).toMatchObject({ enabled: false, collects: true });
@@ -52,6 +52,29 @@ describe('prompts', () => {
     expect(idsOf(changed({ type: 'move-prompt', id: 'robots', to: 99 }))).toEqual(['gardens', 'music', 'robots']);
     expect(idsOf(changed({ type: 'move-prompt', id: 'robots', to: -5 }))).toEqual(['robots', 'gardens', 'music']);
     expect(idsOf(changed({ type: 'remove-prompt', id: 'gardens' }))).toEqual(['robots', 'music']);
+  });
+
+  const coloursOf = (/** @type {any} */ { prompts }) => Object.fromEntries(prompts.map((/** @type {any} */ { id, colour }) => [id, colour]));
+  const three = { robots: 0, gardens: 1, music: 2 };
+
+  it('keep their colours whatever happens to the list, and a new one gets the lowest that is free', () => {
+    const edited = { type: 'edit-prompt', id: 'robots', name: 'Machines', text: 'old machines', enabled: false, collects: false, colour: 7 };
+    for (const change of [{ type: 'move-prompt', id: 'music', to: 0 }, edited]) expect(coloursOf(changed(change)), change.type).toEqual(three);
+    expect(coloursOf(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains' }, at: 0 }))).toEqual({ ...three, trains: 3 });
+    const without = frozen(changed({ type: 'remove-prompt', id: 'robots' }));
+    expect(coloursOf(without)).toEqual({ gardens: 1, music: 2 });
+    expect(coloursOf(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains' } }, without))).toEqual({ gardens: 1, music: 2, trains: 0 });
+  });
+
+  it('come back with the colour they had, unless another one has it by now', () => {
+    const settings = settingsWith();
+    const back = { type: 'add-prompt', prompt: settings.prompts[1], at: 1 };
+    const without = frozen(changed({ type: 'remove-prompt', id: 'gardens' }));
+    expect(changed(back, without)).toEqual(settings);
+    const taken = frozen(changed({ type: 'add-prompt', prompt: { id: 'trains', text: 'trains' } }, without));
+    // Also when it comes back to a place before the one that has it.
+    expect(coloursOf(changed({ ...back, at: 0 }, taken))).toEqual({ robots: 0, trains: 1, music: 2, gardens: 3 });
+    for (const colour of [-1, 0.5, '1', MAXIMUM_PROMPTS, null]) expect(coloursOf(changed({ ...back, prompt: { ...settings.prompts[1], colour } }, without)), String(colour)).toEqual(three);
   });
 
   it('are refused when they say nothing, say too much, or are there already', () => {

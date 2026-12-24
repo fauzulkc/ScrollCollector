@@ -127,7 +127,7 @@ function RestorePosts({ store }) {
   };
 
   /** @param {Prompt} prompt */
-  const add = ({ name, text, enabled, collects }) => store.change({ type: 'add-prompt', prompt: { id: crypto.randomUUID(), name, text, enabled, collects } });
+  const add = (prompt) => store.change({ type: 'add-prompt', prompt: { ...prompt, id: crypto.randomUUID() } });
 
   return (
     <section aria-labelledby="restore-title">

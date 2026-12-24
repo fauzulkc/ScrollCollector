@@ -4,6 +4,8 @@ import { startExtension } from './helpers/extension.js';
 import { manyPosts, seed } from './helpers/seed.js';
 
 const DESIGN = 'remote jobs for designers';
+/** A name of one word, as long as a name can be. */
+const LONG_WORD = 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60);
 const VISAS = 'news about visas and immigration rules for skilled workers, students and their families who want to move to Europe or Canada in the next two years, but not adverts of visa agencies';
 /** Posts that match a prompt, the strongest first. */
 const matches = (prompt, count) => Array.from({ length: count }, (_, i) => ({ text: `Match ${i} of “${prompt}”`, like: { prompt, cosine: 0.76 - i * 0.002 } }));
@@ -113,6 +115,43 @@ test('prompts are added, reworded, moved, switched, removed and brought back wit
   await expect(collects).not.toBeChecked();
 });
 
+test('people know a prompt by its colour: it stays the same on every page when the list changes', async ({ extension, open }) => {
+  const names = ['robots', 'gardens', 'trains'];
+  const panel = await open({ prompts: names.map((text) => ({ id: text, text })), posts: names.flatMap((text) => matches(text, 1)) });
+  /** The colour of the dot beside every prompt: in the list of prompts, above the posts, and on the cards. */
+  const colours = async () => {
+    const dots = {};
+    for (const [page, places] of [['Prompts', ['.prompt-title']], ['Posts', ['.pill', '.chip']]]) {
+      await panel.getByRole('tab', { name: page }).click();
+      for (const place of places) dots[place] = await panel.locator(`${place}:has(.prompt-dot)`).evaluateAll((all) => Object.fromEntries(all.map((element) => [element.textContent.replace(/\d+$/, ''), getComputedStyle(element.querySelector('.prompt-dot')).backgroundColor])));
+    }
+    await panel.getByRole('tab', { name: 'Prompts' }).click();
+    return dots;
+  };
+  const before = await colours();
+  expect(new Set(Object.values(before['.prompt-title'])).size).toBe(3);
+  for (const place of ['.pill', '.chip']) expect(before[place], place).toEqual(before['.prompt-title']);
+
+  await panel.getByRole('button', { name: 'Move “trains” up' }).click();
+  await expect(titles(panel)).toHaveText(['robots', 'trains', 'gardens']);
+  expect(await colours()).toEqual(before);
+
+  await panel.getByRole('button', { name: 'Remove “robots”' }).click();
+  await expect(titles(panel)).toHaveText(['trains', 'gardens']);
+  const { robots, ...others } = before['.prompt-title'];
+  expect(await colours()).toEqual({ '.prompt-title': others, '.pill': others, '.chip': others });
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(titles(panel)).toHaveText(['robots', 'trains', 'gardens']);
+  expect(await colours()).toEqual(before);
+
+  // A new prompt stands first and takes no colour away.
+  await extension.change(panel, { type: 'add-prompt', prompt: { id: 'bread', text: 'bread' }, at: 0 });
+  await expect(titles(panel)).toHaveText(['bread', 'robots', 'trains', 'gardens']);
+  const { bread, ...older } = (await colours())['.prompt-title'];
+  expect(older).toEqual(before['.prompt-title']);
+  expect(Object.values(older)).not.toContain(bread);
+});
+
 test('the numbers tell what words find before they are saved, and stay true after', async ({ open }) => {
   const panel = await open({ prompts: [{ id: 'visas', text: VISAS }], posts: [...manyPosts(60), ...matches(DESIGN, 14), ...possible(DESIGN, 9), ...matches(VISAS, 5)] });
   await expect(panel.getByRole('button', { name: /^5 posts match\. Open the posts of “news about visas/ })).toBeVisible();
@@ -157,6 +196,59 @@ test('half-written words are there again after another page and after the panel 
   await expect(titles(again)).toHaveText(['trains, but not model trains']);
 });
 
+// A tester wrote prompts in German, French and Hindi, found next to nothing, and was not told why.
+test('a prompt in another language says that the model reads English best, an English one with a foreign name does not', async ({ extension, open }) => {
+  const foreign = ['einfache Rezepte für die ganze Familie', 'offres d’emploi pour les ingénieurs logiciels', 'घर से काम', 'remote работа'];
+  const english = ['restaurants in München', 'Bundesliga results', 'jobs at Deutsche Bahn', 'remote jobs', 'news about Ursula von der Leyen', 'pierogi recipes', 'Champions League final'];
+  const panel = await open({ prompts: [...english, ...foreign].map((text) => ({ id: text, text })), posts: manyPosts(12) });
+  const noted = panel.locator('.prompts-list > li').filter({ hasText: 'The model reads English best. In other languages it finds few matches.' }).locator('h3');
+  await expect(noted).toHaveText(foreign);
+  await panel.waitForTimeout(300); // time in which another one would get it
+  await expect(noted).toHaveText(foreign);
+
+  const note = panel.getByText('The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.');
+  await newPrompt(panel).fill('Tipps für den Garten');
+  await expect(note).toBeVisible();
+  await newPrompt(panel).fill('gardens in München');
+  await expect(note).toHaveCount(0);
+  await expect(panel.getByText(/of your 12 posts match/)).toBeVisible();
+});
+
+test('words such as “but not” get a hint that leads to the ignore lists, and the draft is still there afterwards', async ({ open }) => {
+  const panel = await open();
+  await newPrompt(panel).fill('remote jobs but not in sales');
+  await expect(panel.getByText('The model also looks for what comes after “but not”. To keep something out, use the ignore lists in Settings.')).toBeVisible();
+  await panel.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'ignore lists in Settings' })).toBeFocused();
+  await panel.keyboard.press('Enter');
+  await expect(panel.getByRole('tab', { name: 'Settings', selected: true })).toBeFocused();
+  await expect(panel.getByRole('heading', { name: 'Ignored' })).toBeVisible();
+  await panel.getByRole('tab', { name: 'Prompts' }).click();
+  await expect(newPrompt(panel)).toHaveValue('remote jobs but not in sales');
+});
+
+test('the dot of a prompt stands beside the first line of its name, also when that is one long word', async ({ open }) => {
+  const panel = await open({ prompts: [{ id: 'name', name: LONG_WORD, text: 'lungs' }, { id: 'words', text: LONG_WORD.toLowerCase() }], posts: matches('lungs', 1) });
+  /** Dots that do not stand to the left of the first line of the words beside them, at its height. @param {string} place */
+  const apart = (place) => panel.locator(`${place}:has(.prompt-dot)`).evaluateAll((all) => all.map((element) => {
+    const dot = element.querySelector('.prompt-dot').getBoundingClientRect();
+    const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const [line] = range.getClientRects();
+    const middle = (dot.top + dot.bottom) / 2;
+    return dot.width === 6 && dot.right <= line.left && line.left - dot.right < 10 && middle > line.top && middle < line.bottom ? '' : `${words.textContent}: ${JSON.stringify([dot, line])}`;
+  }));
+  for (const width of [320, 360, 420, 900]) {
+    await panel.setViewportSize({ width, height: 700 });
+    for (const [page, place, count] of [['Prompts', '.prompt-title', 2], ['Posts', '.pill', 2], ['Posts', '.chip', 1]]) {
+      await panel.getByRole('tab', { name: page }).click();
+      await expect(panel.locator(`${place}:has(.prompt-dot)`)).toHaveCount(count);
+      expect(await apart(place), `${place}, ${width} px`).toEqual(Array(count).fill(''));
+    }
+  }
+});
+
 test('with 10,000 posts the numbers are there within 150 ms after the answer of the model', async ({ open }) => {
   const panel = await open({ prompts: ['gardening', 'open source databases', 'climate policy', 'marathon training', 'jazz concerts'].map((text) => ({ id: text, text })), posts: [...manyPosts(9_950), ...matches(DESIGN, 50)] });
   const times = [];
@@ -181,16 +273,17 @@ test('the first start and the Prompts page fit and can be read from 320 to 1400 
   await checkLooks(panel, 15);
 
   await extension.change(panel, { type: 'set', name: 'hasStarted', value: true },
-    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(2).slice(0, 60), text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }].map((prompt) => ({ type: 'add-prompt', prompt })),
+    ...[{ id: 'visas', text: VISAS }, { id: 'word', name: LONG_WORD, text: DESIGN }, { id: 'edited', name: 'Trains', text: 'night trains' }, { id: 'foreign', text: 'einfache Rezepte für die ganze Familie' }, { id: 'garden', text: 'Tipps für den Garten' }].map((prompt) => ({ type: 'add-prompt', prompt })),
     { type: 'edit-prompt', id: 'edited', enabled: false });
   await seed(panel, [...manyPosts(20), ...matches(DESIGN, 14), ...possible(DESIGN, 9)]);
   await panel.getByRole('tab', { name: 'Prompts' }).click();
   await newPrompt(panel).fill(DESIGN.toUpperCase());
   await panel.getByRole('button', { name: 'Add prompt' }).click();
   await expect(panel.locator('.prompt-refusal').first()).toHaveText('You already have a prompt with these words.');
-  await panel.getByRole('button', { name: /^Edit “Pneumono/ }).click();
+  for (const words of ['Pneumono', 'news about visas', 'Tipps']) await panel.getByRole('button', { name: new RegExp(`^Edit “${words}`) }).click();
   await expect(panel.getByText('14 of your 43 posts match, 9 more possibly')).toBeVisible();
-  await checkLooks(panel, 35);
+  for (const words of [/^The model also looks for what comes after “but not”/, /^The model on your computer reads English best/, /^The model reads English best/]) await expect(panel.getByText(words)).toBeVisible();
+  await checkLooks(panel, 50);
 });
 
 /**

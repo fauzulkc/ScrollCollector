@@ -60,8 +60,8 @@ export const promptName = ({ name, text }) => name || text.replace(/\s+/g, ' ');
 /** @param {string} host */
 export const siteName = (host) => DEFAULT_SITES.find((site) => site.host === host)?.name ?? host;
 
-/** Neighbours in a list get hues that are far apart. @param {number} place   in that list */
-const hueOf = (place) => Math.round(265 + place * 137.5) % 360;
+/** Numbers that follow each other get hues that are far apart. @param {number} number */
+const hueOf = (number) => Math.round(265 + number * 137.5) % 360;
 
 /** The ground of a site's mark: always the same for one host, and dark enough for a white letter. @param {string} host */
 export function siteColour(host) {
@@ -69,5 +69,5 @@ export function siteColour(host) {
   return `oklch(0.5 0.12 ${place < 0 ? parseInt(hashText(host), 36) % 360 : hueOf(place)})`;
 }
 
-/** The dot of a prompt, which can be seen on light and on dark cards. @param {number} place   in the person's list */
-export const promptColour = (place) => `oklch(0.61 0.17 ${hueOf(place)})`;
+/** The dot of a prompt, which can be seen on light and on dark cards. @param {number} colour   the number the prompt keeps (lib/settings/settings.js) */
+export const promptColour = (colour) => `oklch(0.61 0.17 ${hueOf(colour)})`;

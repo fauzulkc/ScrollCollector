@@ -73,7 +73,8 @@ everywhere. Stores: `posts`, `previews` (row -> small picture), `removed` (names
 Chrome closes the database when the disk fails or is full; whoever needs it next opens it again (`Database`).
 
 **Settings**: one object in `chrome.storage.local`, `lib/settings/settings.js`. Only choices are stored;
-`readSettings()` completes and repairs whatever it is given. Every change is one of `lib/settings/changes.js`.
+`readSettings()` completes and repairs whatever it is given. Every change is one of `lib/settings/changes.js`. A prompt
+keeps the number of its colour for as long as it is there, wherever it stands in the list: people know it by that.
 
 **Keys** of cloud services: `lib/settings/secrets.js`. The panel learns only whether one is set and how it ends.
 
@@ -101,16 +102,17 @@ There is no model setting. `encoder.wasm` is a 6 KB BERT encoder with 8-bit weig
 this. It runs inside the service worker; the model file is streamed into its memory once. When Chrome stops the
 worker the memory is gone; starting again takes a fraction of a second. No offscreen document, no threads.
 
-The model reads English. `Reading.familiar` says whether it knows enough of a text's words; names are unknown words too, so
-half of them are enough when one is a common English one. For other languages "alike" often only means "the same
+The model reads English. `Reading.familiar` says whether it knows enough of a text's words; names are unknown words too,
+so half of them are enough when one is a common English one. For other languages "alike" often only means "the same
 language", so such a post is never more than a possible match. A prompt only has to be in Latin letters: it is short, and
-often a list of names.
+often a list of names. So a prompt in another language usually counts, and still finds little. The Prompts page says so by
+a rule of its own, which asks Chrome for the language and decides nothing (`panel/prompts/language.js`).
 
 A prompt is read without what only asks for it (`subject.js`): "Find me posts about X!" is read as X. Such words and marks
 make every post look more alike to the prompt than the match lines expect.
 
-`READING` in `engine.js` names the model and the way a text is read. Whoever changes either raises it: the stored posts are
-then read again in the background, and the evaluation reads its sets again.
+`READING` in `engine.js` names the model and the way a text is read. Whoever changes either raises it: the stored posts
+are then read again in the background, and the evaluation reads its sets again.
 
 ## 6. Matching: `lib/matching/matching.js`
 

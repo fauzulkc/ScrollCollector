@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MAXIMUM_PROMPTS } from '../lib/settings/settings.js';
 import { DEFAULT_SITES } from '../lib/sites.js';
 import { counted, dayOf, fullDate, listed, promptColour, promptName, siteColour, siteName, timeAgo } from '../panel/format.js';
 
@@ -50,10 +51,10 @@ describe('names and colours', () => {
     expect(siteName('garden.example.org')).toBe('garden.example.org');
   });
 
-  it('give every site its own colour, always the same, and neighbouring prompts different ones', () => {
+  it('give every site its own colour, always the same, and every number of a prompt another one', () => {
     const hosts = [...DEFAULT_SITES.map(({ host }) => host), 'garden.example.org'];
     expect(new Set(hosts.map(siteColour)).size).toBe(hosts.length);
     expect(hosts.map(siteColour)).toEqual(hosts.map(siteColour));
-    expect(new Set(Array.from({ length: 20 }, (_, i) => promptColour(i))).size).toBe(20);
+    expect(new Set(Array.from({ length: MAXIMUM_PROMPTS }, (_, i) => promptColour(i))).size).toBe(MAXIMUM_PROMPTS);
   });
 });

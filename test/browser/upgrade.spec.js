@@ -149,10 +149,10 @@ test('everything from 0.11.0 is there once', async () => {
 
   const { prompts, sites, ...settings } = stored.settings;
   expect(prompts).toEqual([
-    { id: 'main', name: '', text: 'harbours and ferries', enabled: true, collects: true },
-    { id: own.id, name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true },
-    { id: bread.id, name: 'Bread', text: 'Find posts related to Bread.', enabled: true, collects: false },
-    { id: 't1', name: 'Health', text: 'sleep, and food for runners', enabled: true, collects: false }
+    { id: 'main', name: '', text: 'harbours and ferries', enabled: true, collects: true, colour: 0 },
+    { id: own.id, name: 'Sailing', text: 'sailing boats and their repair', enabled: true, collects: true, colour: 1 },
+    { id: bread.id, name: 'Bread', text: 'Bread', enabled: true, collects: false, colour: 2 },
+    { id: 't1', name: 'Health', text: 'sleep, and food for runners', enabled: true, collects: false, colour: 3 }
   ]);
   expect(sites).toHaveLength(9);
   expect(sites.filter(({ host, enabled }) => !enabled || host === 'harbour-news.example')).toEqual([{ host: 'instagram.com', enabled: false }, { host: 'harbour-news.example', enabled: true }]);
@@ -225,6 +225,6 @@ test('every post is there once when the browser was killed again and again in th
   const { panel, stop } = await startNewer();
   const { posts, stored } = await collectionIn(panel);
   expect(posts.map(({ key }) => key).sort()).toEqual(stack.map(({ postKey }) => postKey).sort());
-  expect(stored.stackBackupV3 ?? stored.stack).toEqual(stack);
+  expect(stored.stack).toEqual(stack);
   await stop();
 });

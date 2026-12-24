@@ -160,13 +160,59 @@ describe('what the words would find', () => {
     await seen(() => expect(text('.prompt-found')).toBe(''));
   });
 
-  it('is told in words when there is nothing to count or the language is not read well', async () => {
-    await start({ changes: [prompt('a', 'robots')] });
+  it('is no number when there is nothing to count', async () => {
+    const { reads } = await start({ changes: [prompt('a', 'robots')] });
     expect(rowOf('robots').textContent).not.toMatch(/\d|No post/);
-    type(box(), 'foreign robots');
-    await seen(() => expect(text('.prompt-preview')).toContain('The model on your computer reads English best. In this language it can only suggest possible matches.'));
-    expect(text('.prompt-preview')).not.toMatch(/\d|None|number/);
+    type(box(), 'gardens');
+    await seen(() => expect(reads()).toEqual(['gardens']));
+    await drawn();
+    expect(text('.prompt-preview')).toBe('Short is fine; longer is not always better.');
     expect(text('.strictness')).not.toMatch(/\d/);
+  });
+});
+
+describe('words in another language', () => {
+  const LONG = 'The model on your computer reads English best. In other languages it finds few matches, often only possible ones. For English posts, write the prompt in English.';
+  const SHORT = 'The model reads English best. In other languages it finds few matches.';
+
+  it.each([['the model does not know', 'foreign robots'], ['Chrome takes for another language', 'gute rezepte für suppen']])('that %s have a note, while they are written and in the list', async (_, words) => {
+    await start({ changes: [prompt('a', 'gardens')], posts: repeated('gardens', 2) });
+    type(box(), words);
+    await seen(() => expect(text('.prompt-preview')).toContain(LONG));
+    press(box(), 'Enter');
+    await seen(() => expect(rowOf(words)?.textContent).toContain(SHORT));
+    expect(rowOf('gardens').textContent).not.toContain('English');
+    type(box(), 'robots');
+    await seen(() => expect(text('.prompt-found')).toBe('None of your 2 posts match'));
+    await seen(() => expect(text('.prompt-preview')).not.toContain('English'));
+  });
+
+  it('have no note where nothing is found for another reason', async () => {
+    const { store } = await start({ changes: [prompt('a', 'gute rezepte für suppen')] });
+    await seen(() => expect(rowOf('gute rezepte für suppen').textContent).toContain(SHORT));
+    await store.change({ type: 'edit-prompt', id: 'a', enabled: false });
+    await seen(() => expect(rowOf('gute rezepte für suppen').textContent).toContain('Switched off, so it finds nothing.'));
+    expect(rowOf('gute rezepte für suppen').textContent).not.toContain(SHORT);
+  });
+});
+
+describe('words that are meant to keep something out', () => {
+  it('have a hint that names them and leads to the ignore lists', async () => {
+    const { shown } = await start({ posts: repeated('robots', 2) });
+    type(box(), 'robots but not in hospitals');
+    await seen(() => expect(text('.prompt-preview')).toContain('The model also looks for what comes after “but not”. To keep something out, use the ignore lists in Settings.'));
+    button('ignore lists in Settings').click();
+    expect(shown).toEqual(['settings']);
+    expect(box().value).toBe('robots but not in hospitals');
+    type(box(), 'robots');
+    await seen(() => expect(text('.prompt-preview')).not.toContain('Settings'));
+  });
+
+  it('have none in another language, where they can mean something else', async () => {
+    await start();
+    type(box(), 'suppen no porto');
+    await seen(() => expect(text('.prompt-preview')).toContain('reads English best'));
+    expect(text('.prompt-preview')).not.toContain('Settings');
   });
 });
 

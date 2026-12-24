@@ -41,13 +41,13 @@ test('an example fills the box, Enter does not start, and the button starts with
   await expect(panel.getByRole('alert')).toHaveText('Write what you are looking for.');
   await expect(box).toBeFocused();
 
-  await panel.getByRole('button', { name: 'Travel tips' }).click();
-  await expect(box).toHaveValue('Travel tips');
+  await panel.getByRole('button', { name: 'Places to visit' }).click();
+  await expect(box).toHaveValue('Places to visit');
   await expect(box).toBeFocused();
   await expect(panel.getByRole('alert')).toBeEmpty();
-  await panel.keyboard.type(' for families');
+  await panel.keyboard.type(' in Spain');
   await panel.keyboard.press('Enter');
-  await expect(box).toHaveValue('Travel tips for families\n');
+  await expect(box).toHaveValue('Places to visit in Spain\n');
   expect(await settingsOf(panel)).toBeUndefined();
 
   await panel.keyboard.press('Tab');
@@ -55,10 +55,10 @@ test('an example fills the box, Enter does not start, and the button starts with
   await expect(panel.getByRole('button', { name: 'Start collecting' })).toHaveAccessibleDescription(/By pressing it you agree to the above/);
   await panel.keyboard.press('Enter');
   await expect(panel.getByRole('tab', { name: 'Posts' })).toBeFocused();
-  expect((await settingsOf(panel)).prompts).toMatchObject([{ text: 'Travel tips for families', enabled: true, collects: true }]);
+  expect((await settingsOf(panel)).prompts).toMatchObject([{ text: 'Places to visit in Spain', enabled: true, collects: true }]);
 
   await panel.getByRole('tab', { name: 'Prompts' }).click();
-  await expect(panel.getByText('Posts that match “Travel tips for families” are collected.')).toBeVisible();
+  await expect(panel.getByText('Posts that match “Places to visit in Spain” are collected.')).toBeVisible();
   await expect(box).toHaveValue('');
 });
 
