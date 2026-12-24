@@ -96,6 +96,7 @@ export function createPostCommands(app) {
       if (restored.some(({ collected }) => !collected)) await app.collection.setNote(NOTE.RESTORED, Date.now());
       const known = await app.collection.look(restored);
       const rows = await app.collection.save(restored, { evenRemoved: true });
+      app.status.noteStoring(true);
       app.tell({ type: MESSAGE.CHANGED, rows });
       app.inBackground(readAfter(part));
       return { added: new Set(rows.filter((_, i) => !known[i].stored)).size };

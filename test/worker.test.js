@@ -342,6 +342,10 @@ describe('collecting', () => {
     expect(await offer(app, seen)).toEqual([POST_STATUS.COLLECTED]);
     expect(app.status.current.storeError).toBe('');
     expect(await posts()).toHaveLength(1);
+
+    app.status.noteStoring(false);
+    expect(await send(app, { type: MESSAGE.RESTORE_POSTS, posts: [{ ...post('gardens'), site: 'x.com', at: 5 }] })).toEqual({ ok: true, added: 1 });
+    expect(app.status.current.storeError).toBe('');
   });
 
   it('gets the picture of a post that can be shown, from an https address only', async () => {
