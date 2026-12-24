@@ -52,7 +52,7 @@ the content security policy runs the packaged WebAssembly only. The optional clo
 | sidePanel | The collection is shown in Chrome's side panel, beside the page the user is scrolling. |
 | scripting | Starts the page reader on a site the user has added and allowed (`chrome.scripting.registerContentScripts`), and in tabs that were already open when the extension was installed or updated. |
 | Sites: LinkedIn, X, YouTube, Facebook, Instagram, Medium, GitHub, Hacker News | The posts are read on these pages. This is what the extension is for. Each site can be switched off in the panel. On LinkedIn a second small script runs in the page's own context, because LinkedIn keeps the address of a post only in the page's own data; it reads that address when asked, changes nothing and sends nothing. |
-| Sites: the picture servers of those eight sites | Fetches the picture of a post from the site's own server when the post is stored, as a match or a possible match: once, without cookies or referrer. The list is `images` in `lib/sites.js`. |
+| Sites: the picture servers of those eight sites | Fetches the picture of a post from the site's own server when the post is collected, or kept as a possible match: once, without cookies or referrer. The list is `images` in `lib/sites.js`. |
 | Optional: any site (`optional_host_permissions`) | Never granted at installation. When the user adds a site or chooses a cloud service, Chrome asks about exactly that address. When the user switches on "Every website", after a warning in the panel, Chrome asks about all websites. |
 
 Not requested any more since 0.12.0: access to all websites, `tabs`, `favicon`, `alarms`, `offscreen`, `idle`.
@@ -75,7 +75,7 @@ website while the user has switched that on.
 | Authentication information | **Yes** (to be safe) | Only if the user enters the key of a cloud service. Kept in the browser, sent only to that service, never shown again in full. |
 | Personal communications | **Yes** | On an added site, what looks like a post can be a message or a mail; private messages on the eight sites are not read. |
 | Location | No | Not asked for and not worked out. |
-| Web history | **Yes** (to be safe) | Each stored post keeps its address, or that of the page it was on, and when it was first seen. No other browsing is recorded. |
+| Web history | **Yes** (to be safe) | Each stored post keeps its address and when it was first seen. On an added site that can be the address of the page, with the words of a search in it. No other browsing is recorded. |
 | User activity | No | No click, scrolling or typing is recorded. The page reader notices which posts are on the screen, to take only those. |
 | Website content | **Yes** | Text, address, author and picture of posts that were on the user's screen on sites they switched on. Kept in the browser to build the collection. |
 

@@ -16,7 +16,7 @@ model inside the extension compares each post with your words, on your computer.
   days, so you see it without having to trust it. Changing a prompt changes the lists at once, also for posts collected
   earlier.
 - **Collect or only sort.** A prompt can collect posts, or only sort what is there. While no prompt collects, every post
-  you scroll past is kept.
+  you scroll past is kept, except promoted and ignored ones.
 - **Second opinions.** Where Chrome has its own built-in model, it is asked about possible matches by itself. A cloud
   service (OpenAI or Jev, with your own key) can do that instead; it is off until you switch it on.
 - **Finding things again.** Search in any word order, filter by site, author and topic, mark favourites, ignore authors,
@@ -55,7 +55,7 @@ there you can give the rest back.
 
 ## Privacy
 
-Your collection stays in your browser. The picture of a post that matches, or may match, is fetched from the site's own
+Your collection stays in your browser. When a post is collected or may match, its picture is fetched from the site's own
 servers. Nothing goes to an AI service unless you switch one on. The whole policy: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## How it works

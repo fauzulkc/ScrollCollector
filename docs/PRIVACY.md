@@ -28,14 +28,16 @@ incognito windows. It writes nothing into the pages and gives them no sign that 
 
 Chrome lets it read only those sites. When you add a site, Chrome asks you about exactly that site. There it takes what
 looks like a post, an article or a discussion, and that can be private: a message, your health, your money. So do not add
-sites that show such things. Reading every website is a separate switch with a warning of its own; it is off unless you
-turn it on.
+sites that show such things. A post without an address of its own gets that of the page, and on a search page this can
+contain the words you searched for. Reading every website is a separate switch with a warning of its own; it is off unless
+you turn it on.
 
 Version 0.11.0 and earlier had permission for every website, and Chrome keeps it after an update. All the same, only the
 sites that are switched on are read, and a button in the settings gives that permission back.
 
 ## What it keeps
-- Posts that match your prompts. While none of your prompts collects, every post you scroll past on those sites.
+- Posts that match your prompts. While none of your prompts collects, every post you scroll past on those sites, except
+  promoted and ignored ones.
 - Posts that may match, apart from the others, for 14 days. One that no longer may match, because you changed a prompt,
   goes within a day.
 - Posts that match nothing are not kept, unless you switch on "Remember posts that match nothing"; then for 14 days.
