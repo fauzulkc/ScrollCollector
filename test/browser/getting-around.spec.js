@@ -85,6 +85,32 @@ test('the chosen prompt is in view wherever it was chosen, and however wide the 
   await isSeen('All ', 0);
 });
 
+test('a post that matches dozens of prompts names a few of them, and the page stays small', async () => {
+  await open(FIFTY, some('Offer', 200, 0.85));
+  for (const width of [420, 900, 1400]) {
+    await panel.setViewportSize({ width, height: 900 });
+    for (const place of [0, 12_000]) {
+      await panel.locator('.posts').evaluate((scroller, top) => { scroller.scrollTop = top; }, place);
+      await settled();
+      const { nodes, most } = await panel.evaluate(() => ({ nodes: document.querySelectorAll('*').length, most: Math.max(...[...document.querySelectorAll('.card')].map((element) => element.querySelectorAll('.chip').length)) }));
+      console.log(`fifty prompts, ${width} px, ${place} px down: ${nodes} nodes`);
+      expect(nodes, `nodes at ${width} px`).toBeLessThan(3000);
+      expect(most).toBe(6);
+    }
+  }
+  await panel.setViewportSize({ width: 420, height: 800 });
+  await panel.locator('.posts').evaluate((scroller) => { scroller.scrollTop = 0; });
+  await settled();
+  // What can be seen and what the button counts is all there is.
+  const first = panel.locator('.card').first();
+  const seen = await first.locator('.chips').evaluate(({ children }) => [...children].filter((chip) => chip.offsetTop === children[0].offsetTop).length);
+  const more = Number((await first.locator('.more-chips').textContent()).slice(1));
+  await first.getByRole('button', { name: `${more} more prompts` }).click();
+  await expect(first.locator('.chip')).toHaveCount(seen + more);
+  expect(seen + more).toBeGreaterThan(20);
+  await expect(first.locator('.more-chips')).toHaveCount(0);
+});
+
 test('what waits below the list is one press away, and so is the top', async () => {
   await open([FIFTY[0]], [...some('Earlier', 47, 0), ...some('Perhaps', 4, 0.6, { collected: false }), ...some('Offer', 400, 0.72)]);
   const below = panel.getByRole('group', { name: 'Below the list' }).getByRole('button');

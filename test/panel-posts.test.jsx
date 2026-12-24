@@ -16,6 +16,7 @@ import { removePosts } from '../panel/posts/actions.js';
 import { Card } from '../panel/posts/Card.jsx';
 import { whyEmpty } from '../panel/posts/Empty.jsx';
 import { factsOf } from '../panel/posts/facts.js';
+import { headlineOf } from '../panel/posts/headline.js';
 import { itemsOf } from '../panel/posts/items.js';
 import { Lines } from '../panel/posts/lines.js';
 import { Store } from '../panel/store.js';
@@ -104,6 +105,17 @@ describe('the place of every card in a long list', () => {
     const above = (key) => lines.items[lines.beyond(lines.indexOf(key), -1)]?.key;
     expect([below(1), below(2), below(3), below(12), below(14), below(15)]).toEqual([3, 3, 11, 14, 15, undefined]);
     expect([above(15), above(14), above(12), above(3), above(1)]).toEqual([13, 12, 3, 1, undefined]);
+  });
+});
+
+describe('a headline', () => {
+  it('is a short first paragraph with another one after it, not the beginning of a sentence', () => {
+    expect(headlineOf('The old ferry is back\n\nAfter eleven years in a dry dock she sails again.')).toBe('The old ferry is back');
+    expect(headlineOf('The old ferry is back\n \nAfter eleven years.\n\nOn Sunday.')).toBe('The old ferry is back');
+    expect(headlineOf('After eleven years in a dry dock she sails again. The first trip is on Sunday.')).toBe('');
+    expect(headlineOf('After eleven years\nin a dry dock\nshe sails again')).toBe('');
+    expect(headlineOf('')).toBe('');
+    expect([120, 121].map((length) => headlineOf(`${'x'.repeat(length)}\n\nMore.`).length)).toEqual([120, 0]);
   });
 });
 
@@ -385,6 +397,36 @@ describe('the page', () => {
       await act(() => render(<Card store={store} item={item} facts={factsOf(store, item)} time="now" isOpen isStop onToggle={() => {}} />, root));
       expect(document.querySelector('.text-box').textContent.includes('Only the first 4,000 characters of a post are kept.')).toBe(!isWhole);
     }
+  });
+
+  it('shows a headline strongly, and the same words as before', async () => {
+    const { store, offer } = await open();
+    const text = 'robots are here\n\nThey came by train.\n\nMore tomorrow.';
+    await offer({ text }, { text: 'gardens and music' });
+    expect(listed().sort()).toEqual(['gardens and music', 'robots are here\nThey came by train.\nMore tomorrow.']);
+    expect([...document.querySelectorAll('.text .headline')].map(({ textContent }) => textContent)).toEqual(['robots are here']);
+    const item = { kind: 'post', key: 1, post: store.posts[0], position: 0, group: 'list', number: 1, of: 1 };
+    await act(() => render(<Card store={store} item={item} facts={factsOf(store, item)} time="now" isOpen isStop onToggle={() => {}} />, root));
+    expect(listed()).toEqual([text]);
+  });
+
+  it('names six prompts on a closed card and counts the others, and all of them on an open one', async () => {
+    const { store, offer } = await open();
+    for (let i = 1; i <= 9; i++) await act(() => store.change({ type: 'add-prompt', prompt: { id: `p${i}`, text: `robots ${i}` } }));
+    await offer({ text: 'robots' });
+    const names = () => [...card('robots').querySelectorAll('.chip-name')].map(({ textContent }) => textContent);
+    await until(() => expect(names()).toHaveLength(6));
+    expect(names()[5]).toBe('robots 6');
+    expect(nameOf(card('robots').querySelector('.more-chips'))).toBe('3 more prompts');
+    await press('Enter', card('robots'));
+    expect(names()).toHaveLength(9);
+    expect(card('robots').querySelector('.more-chips')).toBe(null);
+    expect(spoken()).toBe('Shown in full.');
+
+    await act(() => store.change({ type: 'remove-prompt', id: 'p1' }));
+    await act(() => store.change({ type: 'remove-prompt', id: 'p2' }));
+    await press('Enter', card('robots'));
+    expect(nameOf(card('robots').querySelector('.more-chips'))).toBe('1 more prompt');
   });
 
   it('has no button to remove posts when only favourites are listed', async () => {

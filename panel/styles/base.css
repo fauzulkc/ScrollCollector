@@ -58,6 +58,8 @@ body {
   background: var(--ground);
   color: var(--text);
   font: 13px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* a name or an address can be one long word */
+  overflow-wrap: break-word;
 }
 
 h1, h2, h3, p, ul, ol { margin: 0; }
@@ -88,7 +90,7 @@ a { color: var(--accent-text); }
 .reading-state[aria-disabled='true'] { border-color: transparent; background: none; color: var(--text-secondary); cursor: default; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
 .dot.is-on { background: var(--good); }
-.attention { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--caution-ground); color: var(--caution); }
+.attention { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 12px; background: var(--caution-ground); color: var(--caution); overflow-wrap: anywhere; }
 .attention.is-serious { background: var(--danger-ground); color: var(--danger); }
 .tabs { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
 .tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 8px 9px; border: 0; background: none; color: var(--text-secondary); }
@@ -143,6 +145,7 @@ textarea.field { resize: vertical; min-height: 60px; }
 
 .notices { position: fixed; inset: auto 8px 8px; z-index: 5; display: grid; gap: 6px; pointer-events: none; }
 .notice { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-inline: auto; padding: 5px 5px 5px 11px; border: 1px solid transparent; border-radius: var(--radius); background: var(--text); color: var(--ground); box-shadow: var(--shadow); pointer-events: auto; }
+.notice > span { min-width: 0; overflow-wrap: anywhere; }
 .notice .icon-button { color: inherit; }
 .notice .icon-button:hover { background: rgb(128 128 128 / 0.35); color: inherit; }
 .notice-action { padding: 2px 8px; border: 1px solid currentColor; border-radius: 6px; background: none; font-weight: 600; white-space: nowrap; }

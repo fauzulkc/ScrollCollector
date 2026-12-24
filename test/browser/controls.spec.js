@@ -28,10 +28,13 @@ async function open(changes, posts, size = { width: 420, height: 800 }) {
 /** Everything that was going to be drawn has been drawn. */
 const settled = () => panel.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))); }));
 
-/** What does not fit: sideways scrolling, text or controls that leave their card or the panel, controls on top of each other. */
-const misfits = () => panel.evaluate(() => {
+/**
+ * What does not fit: sideways scrolling, text or controls that leave their card or the panel, controls on top of each
+ * other. @param {string} [place] looked at, if not the page
+ */
+const misfits = (place = '.page:not([hidden])') => panel.evaluate((selector) => {
   const found = [];
-  const page = document.querySelector('.page:not([hidden])');
+  const page = document.querySelector(selector);
   for (const element of [document.documentElement, document.body, page, ...page.querySelectorAll('.posts')]) if (element.scrollWidth > element.clientWidth) found.push(`scrolls sideways: ${element.className || element.tagName}`);
   /** The part of a box that nothing cuts off. */
   const visible = (element, box) => {
@@ -43,7 +46,7 @@ const misfits = () => panel.evaluate(() => {
     }
     return { left, top, right, bottom, width: right - left, height: bottom - top };
   };
-  const frameOf = (element) => element.closest('.card')?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: -Infinity, bottom: Infinity };
+  const frameOf = (element) => element.closest('.card, .notice, .dialog, .menu')?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: -Infinity, bottom: Infinity };
   const leaves = (box, frame) => box.width > 1 && box.height > 1 && (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom);
   /** Whether a text ends with an ellipsis, or can be scrolled to its end. */
   const showsThatItGoesOn = (element) => {
@@ -66,7 +69,7 @@ const misfits = () => panel.evaluate(() => {
     }
   }
   const nameOf = (element) => element.getAttribute('aria-label') ?? element.textContent;
-  for (const place of document.querySelectorAll('.card, .filter-line')) {
+  for (const place of page.querySelectorAll('.card, .filter-line')) {
     const controls = [...place.querySelectorAll('button, a')].map((element) => ({ element, box: element.getBoundingClientRect() }));
     for (const { element, box } of controls) {
       if (leaves(box, frameOf(element))) found.push(`control leaves its place: ${nameOf(element)}`);
@@ -78,7 +81,7 @@ const misfits = () => panel.evaluate(() => {
     }
   }
   return [...new Set(found)];
-});
+}, place);
 
 /** Texts whose contrast is under 4.5:1 and pictures under 3:1, with everything that is drawn at the moment. */
 const faint = () => panel.evaluate(() => {
@@ -164,6 +167,54 @@ test.describe('awkward posts and twenty prompts', () => {
       }
       expect(extension.errors).toEqual([]);
     });
+  }
+});
+
+test('a word of sixty letters is broken, not cut off, wherever a name can stand', async () => {
+  const prompts = [{ id: 'long', name: LONG_WORD, text: TWENTY[0], collects: true }, { id: 'unnamed', text: `${LONG_WORD}${LONG_WORD}`, collects: true }];
+  await open(prompts.map((prompt) => ({ type: 'add-prompt', prompt })), [
+    { text: 'The post of somebody else.', author: 'Ada Kim', like: { prompt: TWENTY[0], cosine: 0.72 } },
+    { text: `A post by a long name. ${LONG_WORD} ${'And so on. '.repeat(40)}`, author: LONG_WORD, authorUrl: '', site: LONG_HOST, url: `https://${LONG_HOST}/1`, like: { prompt: TWENTY[0], cosine: 0.72 } }
+  ], { width: 320, height: 700 });
+  const card = panel.locator('.card').first();
+  try {
+    expect(await misfits(), 'a card').toEqual([]);
+    await card.getByRole('button', { name: 'More actions' }).click();
+    const ignore = panel.getByRole('menuitem', { name: /^Ignore everything by Unbreak/ });
+    await expect(ignore).toBeVisible();
+    expect(await misfits('.menu'), 'the menu of a card').toEqual([]);
+    await ignore.click();
+    await expect(panel.locator('.notice')).toContainText(LONG_WORD);
+    expect(await misfits('.notices'), 'a message').toEqual([]);
+    await panel.locator('.notice').getByRole('button', { name: 'Undo' }).click();
+
+    // An open card shows the names in full.
+    await expect(card.locator('.author')).toHaveText(LONG_WORD);
+    await card.focus();
+    await panel.keyboard.press('Enter');
+    await expect(card).toHaveClass(/is-open/);
+    expect(await misfits(), 'an open card').toEqual([]);
+    expect(await card.locator('.author, .site > span, .chip-name').evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth + 1).map(({ textContent }) => textContent))).toEqual([]);
+    expect(await card.locator('.chip b').evaluate((number) => number.offsetHeight), 'the strength stays in one line').toBeLessThan(24);
+
+    await panel.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Author' }).click();
+    expect(await misfits('.menu'), 'the menu of authors').toEqual([]);
+    await panel.keyboard.press('Escape');
+    // A site whose posts cannot be read is named above the pages.
+    const { status } = await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_STATUS' }));
+    await extension.worker.evaluate((given) => chrome.runtime.sendMessage({ type: 'STATUS', status: given }), { ...status, troubledSites: [LONG_HOST] });
+    await expect(panel.locator('.attention')).toContainText(LONG_HOST);
+    expect(await misfits('.attention'), 'the line above the pages').toEqual([]);
+
+    await extension.change(panel, { type: 'ignore', list: 'authors', value: LONG_WORD }, { type: 'ignore', list: 'links', value: `https://${LONG_HOST}/${LONG_WORD}` });
+    for (const name of ['Prompts', 'Export', 'Settings']) {
+      await panel.getByRole('tab', { name }).click();
+      await settled();
+      expect(await misfits(), name).toEqual([]);
+    }
+    expect(extension.errors).toEqual([]);
+  } finally {
+    await extension.stop();
   }
 });
 

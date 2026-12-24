@@ -7,10 +7,11 @@
 import { Component, createRef } from 'preact';
 import { TOPICS, topicName } from '../../lib/matching/topics.js';
 import { isShortened, MAXIMUM_TEXT } from '../../lib/text.js';
-import { count, fullDate, siteColour, siteName } from '../format.js';
+import { count, counted, fullDate, siteColour, siteName } from '../format.js';
 import { Icon, IconButton, Menu } from '../ui.jsx';
 import { authorToChoose } from '../view.js';
 import { copyLink, removePost, setTopic, switchFavourite, switchIgnored, switchKept } from './actions.js';
+import { headlineOf } from './headline.js';
 import { insideSentence } from './people.js';
 import { Picture } from './Picture.jsx';
 
@@ -27,7 +28,10 @@ import { Picture } from './Picture.jsx';
  * @property {boolean} isStop    Tab leads to it
  * @property {() => void} onToggle
  */
-/** `isCut`: the text goes on. `cutChips`: for every line of chips, how many are not shown. @typedef {{ isCut: boolean, cutChips: number[] }} CardState */
+/** `isCut`: the text goes on. `cutChips`: for every line of chips, how many of those that are drawn cannot be seen. @typedef {{ isCut: boolean, cutChips: number[] }} CardState */
+
+/** A closed card draws so many prompts at most: a post can match all fifty, and one line is all it shows. */
+const MOST_CHIPS = 6;
 
 /** @extends {Component<CardProps, CardState>} */
 export class Card extends Component {
@@ -76,7 +80,8 @@ export class Card extends Component {
 
   /** Whether there is more to show, or less. */
   get canToggle() {
-    return this.props.isOpen || this.state.isCut || this.state.cutChips.some(Boolean);
+    const { isOpen, facts: { possible, matches } } = this.props;
+    return isOpen || this.state.isCut || this.state.cutChips.some(Boolean) || Math.max(possible.length, matches.length) > MOST_CHIPS;
   }
 
   noteRing = () => {
@@ -124,6 +129,8 @@ export class Card extends Component {
     const tabIndex = isStop ? 0 : -1;
     const site = siteName(post.site);
     const topic = facts.topic === null ? 'No topic' : topicName(facts.topic);
+    const headline = headlineOf(post.text);
+    const text = isOpen ? post.text : post.text.replace(/\n{2,}/g, '\n');
     return (
       <article
         ref={this.card}
@@ -157,7 +164,7 @@ export class Card extends Component {
         </div>
         <div class="card-main">
           <div class="text-box">
-            <div id={`text-${post.row}`} class="text" dir="auto">{isOpen ? post.text : post.text.replace(/\n{2,}/g, '\n')}</div>
+            <div id={`text-${post.row}`} class="text" dir="auto">{headline !== '' && <b class="headline">{headline}</b>}{text.slice(headline.length)}</div>
             {isOpen && isShortened(post.text) && <p class="quiet">Only the first {count(MAXIMUM_TEXT)} characters of a post are kept.</p>}
             {(isCut || isOpen) && <button type="button" class="show-more" aria-expanded={isOpen} tabIndex={tabIndex} onClick={onToggle}>{isOpen ? 'Show less' : 'Show more'}</button>}
           </div>
@@ -165,13 +172,18 @@ export class Card extends Component {
         </div>
         <div class="card-foot">
           {facts.possible.length > 0 && <span>Possible match for</span>}
-          {[facts.possible, facts.matches].filter((chips) => chips.length).map((chips, line) => (
-            <div key={line} class="chip-line">
-              {line > 0 && <span>Matches</span>}
-              <div class="chips">{chips.map((chip) => <PromptChip key={chip.id} {...chip} />)}</div>
-              {!isOpen && cutChips[line] > 0 && <button type="button" class="more-chips" aria-label={`${cutChips[line]} more prompts`} title={`${cutChips[line]} more prompts`} tabIndex={tabIndex} onClick={onToggle}>+{cutChips[line]}</button>}
-            </div>
-          ))}
+          {[facts.possible, facts.matches].filter((chips) => chips.length).map((chips, line) => {
+            const drawn = isOpen ? chips : chips.slice(0, MOST_CHIPS);
+            const hidden = isOpen ? 0 : chips.length - drawn.length + (cutChips[line] ?? 0);
+            const more = counted(hidden, 'more prompt');
+            return (
+              <div key={line} class="chip-line">
+                {line > 0 && <span>Matches</span>}
+                <div class="chips">{drawn.map((chip) => <PromptChip key={chip.id} {...chip} />)}</div>
+                {hidden > 0 && <button type="button" class="more-chips" aria-label={more} title={more} tabIndex={tabIndex} onClick={onToggle}>+{hidden}</button>}
+              </div>
+            );
+          })}
           {facts.why !== '' && <span>{facts.why}</span>}
           <Menu class="topic" label={`Topic: ${topic}${post.topic ? ', chosen by you' : ''}`} tabIndex={tabIndex} items={topicItems(post, facts)} onPick={(picked) => setTopic(store, page, post, picked || null)}>
             <span>{topic}</span><Icon name="down" size={12} />
