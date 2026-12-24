@@ -39,7 +39,8 @@
 .author-list { min-height: 0; max-height: 320px; overflow-y: auto; }
 .author-list .menu-item { cursor: pointer; }
 .author-list .menu-item.is-marked { outline: 2px solid transparent; outline-offset: -2px; background: var(--surface-hover); box-shadow: inset 2px 0 var(--accent-text); }
-.author-list .quiet { flex: 0 1 auto; max-width: 40%; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.author-list .quiet, .author-site { color: var(--text-secondary); font-size: 12px; }
+.author-site { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the list: one to four columns, and lines across all of them */
 .cards { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); column-gap: 12px; align-items: start; outline-offset: 4px; }

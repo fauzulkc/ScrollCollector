@@ -8,7 +8,7 @@ import { MAXIMUM_RESTORED, MESSAGE } from '../lib/messages.js';
 import { ExportPage } from '../panel/pages/ExportPage.jsx';
 import { Store } from '../panel/store.js';
 import { useStore } from '../panel/ui.jsx';
-import { NO_TOPIC } from '../panel/view.js';
+import { authorToChoose, NO_TOPIC } from '../panel/view.js';
 import { createApp } from '../worker/app.js';
 import { createFakeBrowser, page, send } from './helpers/fake-browser.js';
 import { createFakeEngine } from './helpers/fake-engine.js';
@@ -131,14 +131,14 @@ describe('saving posts', () => {
     await store.change({ type: 'add-prompt', prompt: { id: 'robots', text: 'robots' } });
     await store.change({ type: 'ignore', list: 'words', value: 'music' });
     await store.last;
-    store.choose({ favourites: true, site: 'x.com', author: 'https://x.com/ada', topic: NO_TOPIC });
+    store.choose({ favourites: true, site: 'x.com', author: authorToChoose(store.study, 'https://x.com/ada'), topic: NO_TOPIC });
     await vi.waitFor(() => expect(choices()).toEqual([
       expect.stringMatching(/^The \d posts? listed nowMarked as favourites, without a topic, from X, by Ada Kim\.$/),
       'The whole collection (3 posts)With 1 post that no longer matches your prompts, 1 post hidden by an ignore list.'
     ]));
     await store.command(MESSAGE.REMOVE_POSTS, { rows: store.posts.map(({ row }) => row) });
     await store.last;
-    await vi.waitFor(() => expect(choices()[0]).toContain('The 0 posts listed now'));
+    await vi.waitFor(() => expect(choices()[0]).toMatch(/^The 0 posts listed now.* by Ada Kim\.$/));
   });
 
   it('is not possible while there are no posts', async () => {

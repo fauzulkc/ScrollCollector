@@ -288,6 +288,11 @@ describe('the page', () => {
   const until = (check) => vi.waitFor(check, { interval: 5 });
   /** @param {string} key @param {Element} element @param {object} [more] */
   const press = (key, element, more) => act(() => { element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...more })); });
+  /** Into the text box that has the focus. @param {string} text */
+  const type = (text) => act(() => {
+    document.activeElement.value = text;
+    document.activeElement.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
   /** What only screen readers are told. */
   const spoken = () => [...document.querySelectorAll('.visually-hidden[role="status"]')].at(-1).textContent;
 
@@ -429,7 +434,7 @@ describe('the page', () => {
     await offer({ text: 'robots', author: 'John Smith', authorUrl: 'https://x.com/john' }, { text: 'gardens', author: 'John Smith', authorUrl: 'https://x.com/smith' }, { text: 'music', author: 'John Smithson', authorUrl: 'https://x.com/johnson' });
     const options = () => [...document.querySelectorAll('[role="option"]')].map(({ textContent }) => textContent).sort();
     await click('Author');
-    expect(options()).toEqual(['Any author', 'John SmithX1', 'John SmithX1', 'John SmithsonX1']);
+    expect(options()).toEqual(['Any author', 'John Smith johnX1', 'John Smith smithX1', 'John SmithsonX1']);
     await click('Author');
 
     for (let first = 0; first < 500; first += 100) {
@@ -439,15 +444,64 @@ describe('the page', () => {
     await click('Author');
     expect(options()).toHaveLength(101);
     expect(document.querySelector('.author-menu').textContent).toMatch(/403 more authors\. Type a name to find them\.$/);
-    const field = document.activeElement;
-    await act(() => {
-      field.value = '437 PERSON';
-      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    });
+    await type('437 PERSON');
     expect(options()).toEqual(['Person 437example.org1']);
-    await act(() => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await press('Enter', document.activeElement);
     expect(listed()).toEqual(['Post 437']);
     expect(document.activeElement).toBe(button('Author: Person 437'));
+  });
+
+  it('says which of two people with one name is meant, and that for some posts nobody knows', async () => {
+    const { offer } = await open();
+    const ada = { author: 'Ada Kim' };
+    await offer({ ...ada, text: 'one' }, { ...ada, text: 'two', authorUrl: 'https://x.com/ada_kim' }, { ...ada, text: 'three', authorUrl: 'https://x.com/in/%E9%98%BF%E8%BE%BE-7f3a' }, { text: 'four', author: 'Mei Tanaka', authorUrl: 'https://x.com/mei' });
+    await click('Author');
+    const options = () => [...document.querySelectorAll('[role="option"]')].map(({ textContent }) => textContent).sort();
+    expect(options()).toEqual(['Ada Kim ada_kimX1', 'Ada Kim profile not knownX1', 'Ada Kim 阿达-7f3aX1', 'Any author', 'Mei TanakaX1']);
+    await type('7F3A');
+    expect(options()).toEqual(['Ada Kim 阿达-7f3aX1']);
+  });
+
+  it('finds an author however the name and the keyboard write an apostrophe', async () => {
+    const { offer } = await open();
+    await offer({ text: 'robots', author: 'Dara O’Brien' }, { text: 'gardens', author: 'Mei Tanaka' });
+    await click('Author');
+    await type("o'brien");
+    expect([...document.querySelectorAll('[role="option"]')].map(({ textContent }) => textContent)).toEqual(['Dara O’BrienX1']);
+  });
+
+  it('keeps the author somebody chose, with the name, when posts arrive and when all are gone', async () => {
+    const { store, offer } = await open();
+    await offer({ text: 'one', author: 'Ada Kim' }, { text: 'two', author: 'Ada Kim' }, { text: 'three', author: 'Mei Tanaka' });
+    await click('Ada Kim', card('one'));
+    expect(listed().sort()).toEqual(['one', 'two']);
+    const filter = () => button('Author');
+    expect(nameOf(filter())).toBe('Author: Ada Kim');
+
+    // One with her address: now that is what tells her from others.
+    await offer({ text: 'four', author: 'Ada Kim', authorUrl: 'https://x.com/ada' });
+    expect(listed().sort()).toEqual(['four', 'one', 'two']);
+    await act(() => store.command(MESSAGE.REMOVE_POSTS, { rows: store.posts.filter(({ author }) => author === 'Ada Kim').map(({ row }) => row) }));
+    await until(() => expect(listed()).toEqual([]));
+    expect(document.querySelector('.nothing').textContent).toMatch(/^No post fits these filters/);
+    expect([nameOf(filter()), filter().textContent]).toEqual(['Author: Ada Kim', 'Ada Kim']);
+    await act(() => filter().click());
+    expect([...document.querySelectorAll('[role="option"]')].map((option) => [option.textContent, option.getAttribute('aria-selected')])).toEqual([['Any author', 'false'], ['Ada Kim0', 'true'], ['Mei TanakaX1', 'false']]);
+  });
+
+  it('keeps the lines of the open menu in their order, and the mark on its author, when posts arrive', async () => {
+    const { offer } = await open();
+    await offer({ text: 'one', author: 'Ada Kim' }, { text: 'two', author: 'Ada Kim' }, { text: 'three', author: 'Ben Roe' });
+    await click('Author');
+    const field = document.activeElement;
+    const lines = () => [...document.querySelectorAll('[role="option"]')].map((line) => `${line.id === field.getAttribute('aria-activedescendant') ? '> ' : ''}${line.textContent}`);
+    await press('ArrowDown', field);
+    await press('ArrowDown', field);
+    expect(lines()).toEqual(['Any author', 'Ada KimX2', '> Ben RoeX1']);
+    await offer({ text: 'four', author: 'Cleo Fox' }, { text: 'five', author: 'Cleo Fox' }, { text: 'six', author: 'Cleo Fox' }, { text: 'seven', author: 'Ben Roe' });
+    expect(lines()).toEqual(['Any author', 'Ada KimX2', '> Ben RoeX2', 'Cleo FoxX3']);
+    await press('Enter', field);
+    expect(listed().sort()).toEqual(['seven', 'three']);
   });
 
   it('says where a post went when it moves to another list', async () => {

@@ -53,12 +53,9 @@ const PATHS = {
   heart: 'M12 20.2C6 15.8 3 12.6 3 9a4.8 4.8 0 0 1 9-2.3A4.8 4.8 0 0 1 21 9c0 3.6-3 6.8-9 11.2Z',
   kept: 'M6.5 4h11v16.5L12 16.2l-5.5 4.3Z',
   hidden: 'M4 4l16 16M9.9 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a18 18 0 0 1-2.6 3.3M6.6 6.7A17 17 0 0 0 2 12s4 7 10 7a10 10 0 0 0 5.3-1.6',
-  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01',
   moon: 'M19.6 14.6A8.2 8.2 0 1 1 9.4 4.4a7.6 7.6 0 0 0 10.2 10.2Z',
   more: 'M5 11.6a.4.4 0 1 0 0 .8.4.4 0 0 0 0-.8Zm7 0a.4.4 0 1 0 0 .8.4.4 0 0 0 0-.8Zm7 0a.4.4 0 1 0 0 .8.4.4 0 0 0 0-.8Z',
-  pause: 'M8 5v14M16 5v14',
   pencil: 'M4 20h4L19 9l-4-4L4 16v4Z',
-  play: 'M7 4v16l13-8L7 4Z',
   plus: 'M12 4.5v15M4.5 12h15',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-4-4',
   sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0-14v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
@@ -167,9 +164,28 @@ export function Popup({ beside, onClose, children, ...rest }) {
  * @property {string} label
  * @property {number} [count]
  * @property {boolean} [checked]    for menus that choose one of several
- * @property {boolean} [danger]
  * @property {boolean} [separated]  a line above it
  */
+
+/**
+ * Keeps the lines of an open menu where they are: what somebody is about to choose must not move away under the hand.
+ * Numbers change, new lines come last, and one with a number stays when nothing is left of it.
+ * @template {{ id: string, count?: number }} Line
+ * @param {Line[]} lines
+ * @returns {Line[]}
+ */
+export function useSteadyLines(lines) {
+  // A map keeps the order in which its entries came.
+  const steady = useRef(/** @type {Map<string, Line>} */ (new Map())).current;
+  const now = new Set(lines.map(({ id }) => id));
+  for (const [id, line] of steady) {
+    if (now.has(id)) continue;
+    if (line.count === undefined) steady.delete(id);
+    else steady.set(id, { ...line, count: 0 });
+  }
+  for (const line of lines) steady.set(line.id, line);
+  return [...steady.values()];
+}
 
 /**
  * A button that opens a list of choices. Arrow keys, Home, End and the first letters move, Enter chooses, Escape
@@ -180,16 +196,28 @@ export function Popup({ beside, onClose, children, ...rest }) {
 export function Menu({ label, items, onPick, children, class: className = 'icon-button', active = false, disabled = false, note, tabIndex }) {
   const [open, setOpen] = useState(false);
   const button = useRef(/** @type {HTMLButtonElement|null} */ (null));
-  const typed = useRef({ text: '', at: 0 });
   const id = useId();
-  const first = Math.max(0, items.findIndex((item) => item.checked));
-
   const pick = (/** @type {string} */ picked) => {
     setOpen(false);
     // Before anything happens: a question that opens now gives the focus back to where it is.
     button.current?.focus();
     onPick(picked);
   };
+  return (
+    <>
+      <button ref={button} type="button" class={`${className}${active ? ' is-active' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} disabled={disabled} tabIndex={tabIndex} onClick={() => setOpen(!open)}>
+        {children}
+      </button>
+      {open && <MenuLines id={id} label={label} note={note} items={items} beside={button} onPick={pick} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** What a menu shows while it is open. @param {{ id: string, label: string, note?: string, items: MenuItem[], beside: import('preact').RefObject<HTMLElement|null>, onPick: (id: string) => void, onClose: () => void }} props */
+function MenuLines({ id, label, note, items: given, beside, onPick, onClose }) {
+  const items = useSteadyLines(given);
+  const typed = useRef({ text: '', at: 0 });
+  const first = Math.max(0, items.findIndex((item) => item.checked));
 
   /** The line that starts with what was typed a moment ago; the same letter again finds the next one. @param {string} letter @param {number} at */
   const find = (letter, at) => {
@@ -212,30 +240,23 @@ export function Menu({ label, items, onPick, children, class: className = 'icon-
     else if (event.key === 'ArrowUp') go(at - 1);
     else if (event.key === 'Home') go(0);
     else if (event.key === 'End') go(lines.length - 1);
-    else if (event.key === 'Tab') return setOpen(false);
+    else if (event.key === 'Tab') return onClose();
     else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) go(find(event.key.toLowerCase(), at));
     else return;
     event.preventDefault();
   };
 
   return (
-    <>
-      <button ref={button} type="button" class={`${className}${active ? ' is-active' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={label} title={label} disabled={disabled} tabIndex={tabIndex} onClick={() => setOpen(!open)}>
-        {children}
-      </button>
-      {open && (
-        <Popup beside={button} onClose={() => setOpen(false)} id={id} class="menu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
-          {note && <p class="menu-note">{note}</p>}
-          {items.map((item, i) => (
-            <button key={item.id} type="button" tabIndex={-1} autofocus={i === first} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} class={`menu-item${item.danger ? ' is-danger' : ''}${item.separated ? ' is-separated' : ''}`} onClick={() => pick(item.id)}>
-              <span class="menu-label">{item.label}</span>
-              {item.count !== undefined && <span class="menu-count">{count(item.count)}</span>}
-              {item.checked && <Icon name="check" size={14} />}
-            </button>
-          ))}
-        </Popup>
-      )}
-    </>
+    <Popup beside={beside} onClose={onClose} id={id} class="menu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
+      {note && <p class="menu-note">{note}</p>}
+      {items.map((item, i) => (
+        <button key={item.id} type="button" tabIndex={-1} autofocus={i === first} role={item.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.checked} class={`menu-item${item.separated ? ' is-separated' : ''}`} onClick={() => onPick(item.id)}>
+          <span class="menu-label">{item.label}</span>
+          {item.count !== undefined && <span class="menu-count">{count(item.count)}</span>}
+          {item.checked && <Icon name="check" size={14} />}
+        </button>
+      ))}
+    </Popup>
   );
 }
 

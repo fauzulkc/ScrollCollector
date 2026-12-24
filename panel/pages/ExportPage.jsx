@@ -11,6 +11,7 @@ import { MAXIMUM_RESTORED, MESSAGE } from '../../lib/messages.js';
 import { foldText, MAXIMUM_TEXT } from '../../lib/text.js';
 import { MAXIMUM_COLLECTED } from '../../lib/collection/limits.js';
 import { count, counted, promptName, siteName } from '../format.js';
+import { insideSentence } from '../posts/people.js';
 import { Button, Guard } from '../ui.jsx';
 import { IGNORED, matchesOf, NO_TOPIC } from '../view.js';
 
@@ -219,14 +220,14 @@ function hiddenInWords(whole, { places }) {
 const isStrongestFirst = ({ prompt, order }) => prompt !== null && order === 'strongest';
 
 /** What narrows the list down, to follow the word "posts"; '' when nothing does. @param {Choices} choices @param {Study} study */
-function filtersInWords(choices, { posts, prompts, authors }) {
+function filtersInWords(choices, { prompts }) {
   const prompt = prompts.find(({ id }) => id === choices.prompt);
   return [
     prompt && `matching “${promptName(prompt)}”`,
     choices.favourites && 'marked as favourites',
     choices.topic && (choices.topic === NO_TOPIC ? 'without a topic' : `with the topic ${topicName(choices.topic)}`),
     choices.site && `from ${siteName(choices.site)}`,
-    choices.author && `by ${posts[authors.indexOf(choices.author)]?.author ?? 'an author whose posts were removed'}`,
+    choices.author && `by ${insideSentence(choices.author.name)}`,
     choices.words.trim() && `with the words “${choices.words.trim()}”`,
     prompt && (isStrongestFirst(choices) ? 'strongest match first' : 'newest first')
   ].filter(Boolean).join(', ');

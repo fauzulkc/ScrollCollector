@@ -105,7 +105,6 @@ a { color: var(--accent-text); }
 .button-danger { border-color: var(--danger); color: var(--danger); }
 .icon-button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); }
 .icon-button:hover:not(:disabled), .icon-button[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
-.icon-button.is-active { color: var(--accent-text); }
 
 .switch { display: inline-flex; align-items: center; gap: 8px; padding: 2px; border: 0; background: none; border-radius: 99px; }
 .switch-track { flex: none; width: 32px; height: 18px; padding: 1px; border: 1px solid transparent; border-radius: 99px; background: var(--line-strong); transition: background 0.15s; }
@@ -131,7 +130,6 @@ textarea.field { resize: vertical; min-height: 60px; }
 }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: none; text-align: start; }
 .menu-item:hover, .menu-item:focus { background: var(--surface-hover); outline-offset: -2px; }
-.menu-item.is-danger { color: var(--danger); }
 .menu-item.is-separated { margin-top: 5px; box-shadow: 0 -3px 0 -2px var(--line); }
 .menu-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .menu-count { font-variant-numeric: tabular-nums; color: var(--text-secondary); }

@@ -9,7 +9,9 @@ import { TOPICS, topicName } from '../../lib/matching/topics.js';
 import { isShortened, MAXIMUM_TEXT } from '../../lib/text.js';
 import { count, fullDate, siteColour, siteName } from '../format.js';
 import { Icon, IconButton, Menu } from '../ui.jsx';
+import { authorToChoose } from '../view.js';
 import { copyLink, removePost, setTopic, switchFavourite, switchIgnored, switchKept } from './actions.js';
+import { insideSentence } from './people.js';
 import { Picture } from './Picture.jsx';
 
 /** @typedef {import('./facts.js').Chip} Chip */
@@ -127,7 +129,7 @@ export class Card extends Component {
         ref={this.card}
         class={`card${isOpen ? ' is-open' : ''}`}
         tabIndex={tabIndex}
-        aria-label={post.author ? `Post by ${post.author} on ${site}` : `Post on ${site}`}
+        aria-label={post.author ? `Post by ${insideSentence(post.author)} on ${site}` : `Post on ${site}`}
         aria-describedby={`text-${post.row}`}
         aria-posinset={isStop ? number : undefined}
         aria-setsize={isStop ? of : undefined}
@@ -137,7 +139,7 @@ export class Card extends Component {
         <div class="card-head">
           <span class="mark" style={{ background: siteColour(post.site) }} aria-hidden="true">{site[0].toUpperCase()}</span>
           <div class="byline">
-            {post.author !== '' && <button type="button" class="author" dir="auto" title={`Only posts by ${post.author}`} tabIndex={tabIndex} onClick={() => store.choose({ author: facts.author })}>{post.author}</button>}
+            {post.author !== '' && <button type="button" class="author" dir="auto" title={`Only posts by ${insideSentence(post.author)}`} tabIndex={tabIndex} onClick={() => store.choose({ author: authorToChoose(store.study, facts.author) })}>{post.author}</button>}
             <div class="source">
               {post.url
                 ? <a ref={this.link} class="site" href={post.url} target="_blank" rel="noreferrer" title={`Open the post on ${post.site} (Ctrl+Enter)`} tabIndex={tabIndex}><span>{site}</span><Icon name="external" size={11} /></a>

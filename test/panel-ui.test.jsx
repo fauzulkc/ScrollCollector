@@ -73,6 +73,28 @@ describe('a menu', () => {
   });
 });
 
+describe('an open menu', () => {
+  const line = (id, count, checked = false) => ({ id, label: id, count, checked });
+  const lines = () => [...document.querySelectorAll('[role^="menuitem"]')].map(({ textContent }) => textContent);
+
+  it('keeps its lines where they are while the numbers change, and its focus', async () => {
+    const onPick = vi.fn();
+    const menu = (...items) => show(<Menu label="Site" items={items} onPick={onPick}>Site</Menu>);
+    await menu(line('X', 5), line('LinkedIn', 3), line('Medium', 1));
+    await act(() => button('Site').click());
+    await press('ArrowDown');
+    await menu(line('LinkedIn', 6), line('GitHub', 6), line('X', 5));
+    expect(lines()).toEqual(['X5', 'LinkedIn6', 'Medium0', 'GitHub6']);
+    expect(focused()).toBe('LinkedIn6');
+    await act(() => document.activeElement.click());
+    expect(onPick).toHaveBeenCalledWith('LinkedIn');
+
+    // The next time it opens in the order of that moment.
+    await act(() => button('Site').click());
+    expect(lines()).toEqual(['LinkedIn6', 'GitHub6', 'X5']);
+  });
+});
+
 describe('a row of buttons', () => {
   it('is walked through with the arrow keys, without those that are switched off', async () => {
     await show(<div onKeyDown={stepInRow}><button>one</button><button disabled>two</button><button>three</button></div>);
