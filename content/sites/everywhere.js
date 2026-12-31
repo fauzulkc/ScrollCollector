@@ -113,7 +113,7 @@ const OTHER_PAGES = [
 /** What asks the same page for other entries, or for another order of them. */
 const PAGING = /[?&](?:page|paged|skip|start|offset|show|limit|per_page|sort|order)=/i;
 
-/** Characters of running text that make an article: when something else says that it is one, and when nothing does. */
+/** Letters of running text that make an article: when something else says that it is one, and when nothing does. */
 const SHORT_ARTICLE = 120;
 const LONG_ARTICLE = 1500;
 /** Shorter pieces of text are labels. */
@@ -121,6 +121,10 @@ const LABEL = 20;
 /** Fewer words than these are no headline of their own, and no sentence. */
 const HEADLINE = 4;
 const SENTENCE = 6;
+/** A character of these scripts says about as much as three letters. */
+const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+/** Korean writes small words together with the others, so a sentence there has fewer of them. */
+const KOREAN_SENTENCE = /(?:\p{Script=Hangul}\P{L}*){10}/u;
 /** Pieces of a line that are looked at, on each side of a link. */
 const LONGEST_LINE = 20;
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -626,9 +630,9 @@ function isDiscussion(title) {
   if (replies.length < 2) return false;
   if (saysItIsDiscussion(factsOfPage())) return true;
   const isAbove = (/** @type {Node} */ node) => (!title || isBefore(title, node)) && isBefore(node, replies[0]);
-  const above = lengthOf(Array.from(textsIn(document.body, LABEL, isNotOwn)).filter(isAbove));
+  const above = lengthOfAll(Array.from(textsIn(document.body, LABEL, isNotOwn)).filter(isAbove));
   const isSignedAbove = above > 0 && within(document.body, AUTHOR).some((author) => isAbove(author) && !postAround(author));
-  return !isSignedAbove && above < LONG_ARTICLE && above < lengthOf(replies.flatMap((reply) => Array.from(textsIn(reply, 1, isNotOwn))));
+  return !isSignedAbove && above < LONG_ARTICLE && above < lengthOfAll(replies.flatMap((reply) => Array.from(textsIn(reply, 1, isNotOwn))));
 }
 
 /** @param {Element} part */
@@ -730,7 +734,7 @@ function firstSentenceOf(body, isLeftOut) {
   for (const text of textsIn(body, LABEL, (part) => isLeftOut(part) || isBesideText(part))) {
     texts.push(text);
     const first = texts.find(({ data }) => isSentence(data));
-    if (first && lengthOf(texts) >= SHORT_ARTICLE) return first;
+    if (first && lengthOfAll(texts) >= SHORT_ARTICLE) return first;
   }
   return null;
 }
@@ -975,7 +979,8 @@ function hasWords(text, count) {
 
 /** @param {string} line */
 function isSentence(line) {
-  return hasWords(line, SENTENCE) && !isByline(line) && !(POSTED_AGO.test(line) && line.length < 100);
+  const isLong = hasWords(line, KOREAN_SENTENCE.test(line) ? HEADLINE : SENTENCE);
+  return isLong && !isByline(line) && !(POSTED_AGO.test(line) && line.length < 100);
 }
 
 /** Whether a line names an author. "By the end of the year" does not. @param {string} line */
@@ -1003,13 +1008,18 @@ function* textsIn(root, shortest, isLeftOut) {
     node instanceof Element && (isNoText(node) || isLeftOut(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node instanceof Text && !isClosed(node) && node.data.trim().length >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
+    if (node instanceof Text && !isClosed(node) && lengthOf(node.data) >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
   }
 }
 
+/** How much a text says, in letters. @param {string} text */
+function lengthOf(text) {
+  return text.trim().length + 2 * (text.match(DENSE)?.length ?? 0);
+}
+
 /** @param {Text[]} texts */
-function lengthOf(texts) {
-  return texts.reduce((sum, { data }) => sum + data.trim().length, 0);
+function lengthOfAll(texts) {
+  return texts.reduce((sum, { data }) => sum + lengthOf(data), 0);
 }
 
 /** Whether a part has text that is no label. @param {Element} part */
@@ -1028,12 +1038,12 @@ function hasOwnWords(part) {
   return false;
 }
 
-/** How many characters of running text the parts of a page hold. @param {Element} root @param {(part: Element) => boolean} isLeftOut @returns {Map<Element, number>} */
+/** How much running text the parts of a page hold, in letters. @param {Element} root @param {(part: Element) => boolean} isLeftOut @returns {Map<Element, number>} */
 function weigh(root, isLeftOut) {
   /** @type {Map<Element, number>} */
   const weights = new Map();
   for (const { data, parentElement } of textsIn(root, LABEL, isLeftOut)) {
-    for (let around = parentElement; around; around = around === root ? null : around.parentElement) weights.set(around, (weights.get(around) ?? 0) + data.trim().length);
+    for (let around = parentElement; around; around = around === root ? null : around.parentElement) weights.set(around, (weights.get(around) ?? 0) + lengthOf(data));
   }
   return weights;
 }

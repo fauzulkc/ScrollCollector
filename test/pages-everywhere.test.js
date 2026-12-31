@@ -627,6 +627,37 @@ describe('the beginning of an article', () => {
   });
 });
 
+describe('languages in which one character says as much as a syllable or a word', () => {
+  const LANGUAGES = {
+    English: { name: 'Ada Quill', title: 'I went to a lighthouse in the north', lines: ['Yesterday I went to the lighthouse in the snow.', 'The sea was very rough and grey all day long.', 'The keeper told me about the night of the great storm.', 'Three ships never came back from the sea that night.'], answers: ['I like this very much, thank you.', 'Where can one buy it?', 'Too expensive for me.'], stories: ['A new bridge opens in the harbour today', 'The oldest bakery of the town closes', 'Snow is expected on the coast tonight'] },
+    Japanese: { name: '佐藤花子', title: '北海道の灯台へ行ってきました', lines: ['昨日は雪の中、灯台へ行きました。', '海は一日中とても荒れていて灰色でした。', '灯台守のおじいさんに嵐の夜の話を聞きました。', 'その夜、船が三隻、海から帰らなかったそうです。'], answers: ['とても好きです、ありがとう。', 'どこで買えますか？', '私には高すぎます。'], stories: ['港に新しい橋が今日開通', '町で一番古いパン屋が閉店', '今夜は海岸で雪の予報'] },
+    Chinese: { name: '王小明', title: '我去了北方的一座灯塔', lines: ['昨天我冒着大雪去了灯塔。', '海上整天风浪很大，天色灰暗。', '守灯塔的老爷爷给我讲了暴风雨之夜的故事。', '那天夜里有三艘船再也没有从海上回来。'], answers: ['我非常喜欢，谢谢你。', '在哪里可以买到？', '对我来说太贵了。'], stories: ['港口新桥今天正式开通', '全城最老的面包店关门', '今晚沿海地区预计有雪'] },
+    Korean: { name: '김하나', title: '북쪽에 있는 등대에 다녀왔어요', lines: ['어제 눈 속에 등대에 갔습니다.', '바다는 하루 종일 거칠고 잿빛이었습니다.', '등대지기 할아버지가 폭풍우 치던 밤 이야기를 해 주셨습니다.', '그날 밤 배 세 척이 바다에서 돌아오지 못했답니다.'], answers: ['정말 마음에 들어요, 감사합니다.', '어디서 살 수 있나요?', '저한테는 너무 비싸요.'], stories: ['항구에 새 다리 오늘 개통', '마을의 가장 오래된 빵집 폐업', '오늘 밤 해안에 눈 예보'] }
+  };
+  const all = Object.entries(LANGUAGES);
+
+  test.each(all.flatMap(([language, words]) => [[language, 'says that it is one', words, PUBLISHED], [language, 'only names its author', words, '']]))('a short article in %s that %s', (_, __, { name, title, lines }, head) => {
+    open('https://north.example/2026/12/lighthouse.html', `<head><title>${title}</title>${head}</head><main><article><h1>${title}</h1><p class="byline"><a rel="author" href="/u/1">${name}</a></p>${lines.map((line) => `<p>${line}</p>`).join('')}</article></main>`);
+    expect(postsIn()).toMatchObject([{ author: name, text: [title, ...lines].join('\n\n') }]);
+  });
+
+  test.each(all)('a story in %s, with its summary', (_, { stories, lines }) => {
+    open('https://north.example/', `<main>${stories.map((title, i) => `<article class="entry"><h2><a href="/stories/${i}">${title}</a></h2><p>${lines[i]}</p></article>`).join('')}</main>`);
+    expect(postsIn().map(({ text }) => text)).toEqual(stories.map((title, i) => `${title}\n\n${lines[i]}`));
+  });
+
+  test.each(all)('a list of links in %s', (_, { stories }) => {
+    open('https://north.example/', `<main><ul>${stories.map((title, i) => `<li><a href="/stories/${i}">${title}</a></li>`).join('')}</ul></main>`);
+    expect(postsIn().map(({ text }) => text)).toEqual(stories);
+  });
+
+  test.each(all)('short answers in %s, each of them one post', (_, { name, title, answers }) => {
+    const answer = (/** @type {string} */ text, /** @type {number} */ i) => `<li class="answer"><a class="author" href="/u/${i}">${name} ${i}</a> <a href="#c${i}"><time>${i + 1} h</time></a><div class="text">${text}</div></li>`;
+    open('https://north.example/thread', `<head><title>${title}</title></head><main><h1>${title}</h1><ul>${answers.map(answer).join('')}</ul></main>`);
+    expect(postsIn().map(({ author, text }) => ({ author, text }))).toEqual(answers.map((text, i) => ({ author: `${name} ${i}`, text })));
+  });
+});
+
 describe('the address of a post', () => {
   const article = `<main><article><h1>The gate opens again</h1>${TEXT}</article></main>`;
   const canonical = (/** @type {string} */ address) => `<head><link rel="canonical" href="${address}"></head>${article}`;
