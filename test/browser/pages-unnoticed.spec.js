@@ -15,7 +15,7 @@ const NAMES = [...new Set(['main.js', 'watcher.js', 'linkedin-bridge.js', 'linke
   .map((file) => `${import.meta.dirname}/../../content/${file}`).filter((file) => fs.existsSync(file))
   .flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/'([^'\n]+)'/g)].map(([, text]) => text)))]
   .concat(['which-post', 'this-post', 'new-copy', 'ping', 'stop'].map((name) => `scrollcollector:${name}`))
-  .filter((name) => !/^(?:beforeinput|blur|click|contenteditable|focus|focusin|input|pointerover|visibilitychange)$/.test(name));
+  .filter((name) => !/^(?:beforeinput|blur|click|contenteditable|focus|focusin|input|pageshow|currententrychange|pointerover|visibilitychange)$/.test(name));
 
 /** Runs first of all scripts of the page, and says in `heard` what it has noticed. @param {string[]} names */
 function listen(names) {
