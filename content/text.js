@@ -3,7 +3,7 @@ import { MAXIMUM_TEXT, shorten } from '../lib/text.js';
 import { isClosed, isEditable, isInSlotOfField, isTyped, TYPED } from './closed.js';
 
 /** Parts of a page that are not words of an author. A link within a paragraph is, and a card with a headline, whatever the page calls it. */
-export const NOT_TEXT = `${TYPED}, form:not(:has(h1, main, article)), button, [role="button"]:not(p a[href]:not([href^="#"]), :has(h2, h3, h4)), [role="toolbar"], [role="menu"], [role="dialog"], script, style, noscript, template, svg, canvas, iframe, video, audio, object, [hidden], details:not([open]) > :not(summary:first-of-type)`;
+export const NOT_TEXT = `${TYPED}, form:not(:has(h1, main, article)), button, [role="button"]:not(p a[href]:not([href^="#"]), :has(h2, h3, h4)), [role="toolbar"], [role="menu"], [role="dialog"], script, style, noscript, template, svg, canvas, iframe, video, audio, object, rt, rp, [hidden], details:not([open]) > :not(summary:first-of-type)`;
 const SEE_MORE = /^\s*(?:(?:…|\.{3}|\()\s*(?:more|less)|(?:…|\.{3})?\s*(?:(?:see|show|read|view)\s+(?:more|less)|continue reading))\W*$/i;
 /** Sites show emoji as small pictures; the character is their alternative text. */
 const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3|\p{Emoji_Modifier}|\u200D|\uFE0F)+$/u;
@@ -147,7 +147,10 @@ export function isUnseen(element, style = getComputedStyle(element)) {
   if ((overflow === 'hidden' || overflow === 'clip') && [style.width, style.height].some((size) => parseFloat(size) <= 1)) return true;
   if (clipPath !== 'none' && clipPath !== '' && leavesNothing(clipPath)) return true;
   if (position === 'static' || position === '') return false;
-  return /^rect\((-?[\d.]+px), \1, \1, \1\)$/.test(style.clip) || [style.left, style.top].some((place) => parseFloat(place) < -900);
+  if (/^rect\((-?[\d.]+px), \1, \1, \1\)$/.test(style.clip)) return true;
+  // The browser also works out the sides that a page says nothing about: a large box reaches far beyond a small one around it.
+  const isPlacedBy = (/** @type {string} */ side) => String(element.computedStyleMap?.().get(side)) !== 'auto';
+  return /** @type {const} */ (['left', 'right', 'top']).some((side) => parseFloat(style[side]) < -900 && isPlacedBy(side));
 }
 
 /** Whether a shape that is cut out of an element holds nothing of it. @param {string} shape */

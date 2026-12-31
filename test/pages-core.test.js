@@ -217,7 +217,8 @@ describe('when a post is sent', () => {
 
     /** @param {Element} element */
     report(element) {
-      if (this.observed.has(element)) this.callback([{ target: element, isIntersecting: true, intersectionRatio: 1, intersectionRect: { height: 100 } }]);
+      const isIntersecting = inWindow.has(element);
+      if (this.observed.has(element)) this.callback([{ target: element, isIntersecting, intersectionRatio: Number(isIntersecting) }]);
     }
   }
 
@@ -285,8 +286,9 @@ describe('when a post is sent', () => {
 
   /** What is in the window after scrolling. @param {...Element} posts */
   function scrollTo(...posts) {
+    const all = new Set([...inWindow, ...posts]);
     inWindow = new Set(posts);
-    for (const observer of observers) for (const post of posts) observer.report(post);
+    for (const observer of observers) for (const post of all) observer.report(post);
   }
 
   /** @param {object} state */

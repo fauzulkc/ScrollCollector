@@ -3,10 +3,9 @@
  * are in fixtures/pages, with the posts a person finds on them; their words are invented.
  */
 import { expect, test } from '@playwright/test';
-import { EVERY_PAGE } from '../../lib/sites.js';
 import { abridged, EVERYWHERE, GITHUB, HACKER_NEWS, MEDIUM } from '../fixtures/pages/expected.js';
-import { startExtension } from './helpers/extension.js';
-import { recordMessages, servePages, startCollecting, storedPosts } from './helpers/pages.js';
+import { feedOf, postOf, withPages } from './helpers/feed.js';
+import { storedPosts } from './helpers/pages.js';
 
 const FEED = 'https://feed.example/';
 const ALL = [...EVERYWHERE, ...HACKER_NEWS, ...MEDIUM, ...GITHUB];
@@ -16,45 +15,6 @@ const PARTS = Array.from({ length: 6 }, () => []);
 for (const pages of Object.values(Object.groupBy(ALL, ({ address }) => new URL(address).host)).sort((a, b) => b.length - a.length)) {
   PARTS.reduce((shortest, part) => (part.length < shortest.length ? part : shortest)).push(...pages);
 }
-
-/** @typedef {{ extension: Awaited<ReturnType<typeof startExtension>>, panel: import('@playwright/test').Page, recorded: Awaited<ReturnType<typeof recordMessages>>, open: (address: string) => Promise<import('@playwright/test').Page> }} Started */
-
-/**
- * Starts the extension, serves pages under real addresses, and closes everything.
- * @param {Record<string, string>} pages
- * @param {(started: Started) => Promise<void>} use
- * @param {{ everySite?: boolean }} [settings]
- */
-async function withPages(pages, use, { everySite = true } = {}) {
-  const extension = await startExtension({ allow: [...EVERY_PAGE], viewport: { width: 1000, height: 800 } });
-  try {
-    await servePages(extension.context, pages);
-    const panel = await startCollecting(extension);
-    await extension.change(panel, { type: 'set', name: 'everySite', value: everySite });
-    const recorded = await recordMessages(extension.worker);
-    await use({
-      extension,
-      panel,
-      recorded,
-      async open(address) {
-        const page = await extension.context.newPage();
-        await page.goto(address);
-        return page;
-      }
-    });
-    expect(extension.errors).toEqual([]);
-  } finally {
-    await extension.stop();
-  }
-}
-
-/** One post of a feed as sites nobody has described build it. @param {string} name @param {string} text */
-const postOf = (name, text) => `<article class="post"><a class="author" href="/@ada">Ada Quill</a> <a href="/posts/${name}"><time>3 Nov</time></a><div class="text">${text}</div></article>`;
-
-/** @param {string} posts @param {string} [script] */
-const feedOf = (posts, script = '') => `<!doctype html><html lang="en"><head><title>A feed</title>
-<style>body { margin: 0 } .post { height: 160px; margin-bottom: 20px } .is-short .rest { display: none }</style></head>
-<body><main><p id="clock"></p><div class="feed">${posts}</div></main><script>${script}</script></body></html>`;
 
 /** Scrolls to the end as a person does. @param {import('@playwright/test').Page} page */
 async function readThrough(page) {
