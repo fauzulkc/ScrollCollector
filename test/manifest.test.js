@@ -21,7 +21,7 @@ describe('permissions', () => {
 });
 
 describe('the page reader', () => {
-  const [reader, bridge] = manifest.content_scripts;
+  const [reader, ...others] = manifest.content_scripts;
 
   it('runs on every known site, and those are the ones that are switched on at first', () => {
     expect(reader).toEqual({ matches: pages, js: ['content.js'], run_at: 'document_idle' });
@@ -31,10 +31,13 @@ describe('the page reader', () => {
     }
   });
 
-  it('gets help from inside the page on LinkedIn only', () => {
-    expect(manifest.content_scripts).toHaveLength(2);
-    expect(bridge).toEqual({ matches: DEFAULT_SITES[0].pages, js: ['linkedin-bridge.js'], run_at: 'document_start', world: 'MAIN' });
-    expect(bridge.matches).toEqual(['https://*.linkedin.com/*']);
+  it('gets help from inside the page on LinkedIn only, before the page begins, and tells the helper its name right after it has started', () => {
+    const pagesOfLinkedIn = ['https://*.linkedin.com/*'];
+    expect(others).toEqual([
+      { matches: pagesOfLinkedIn, js: ['linkedin-page.js'], run_at: 'document_start', world: 'MAIN' },
+      { matches: pagesOfLinkedIn, js: ['linkedin-name.js'], run_at: 'document_start' }
+    ]);
+    expect(DEFAULT_SITES[0].pages).toEqual(pagesOfLinkedIn);
   });
 });
 

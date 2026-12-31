@@ -1,9 +1,15 @@
 /** What the readers of several sites have in common. */
 import { identityOfUrl } from '../../lib/identity.js';
+import { isTyped } from '../closed.js';
 
-/** The parts of a post, without those that belong to others: a quoted post, the comments. @param {Element} post @param {string} selector @param {string} others */
-export function partsOf(post, selector, others) {
-  return Array.from(post.querySelectorAll(selector)).filter((part) => !part.closest(others));
+/**
+ * The parts of a post, without what somebody is typing in it, and without those that belong to others.
+ * @param {Element} post
+ * @param {string} selector
+ * @param {string} [others]   a quoted post, the comments
+ */
+export function partsOf(post, selector, others = '') {
+  return Array.from(post.querySelectorAll(selector)).filter((part) => !(others && part.closest(others)) && !isTyped(part));
 }
 
 /**

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { siteFor } from '../content/sites/index.js';
 import { textOf } from '../content/text.js';
-import { watch } from '../content/watcher.js';
+import { watch as watchPage } from '../content/watcher.js';
 import { identityOfUrl } from '../lib/identity.js';
 import { MESSAGE } from '../lib/messages.js';
 import { GITHUB, HACKER_NEWS, MEDIUM } from './fixtures/pages/expected.js';
@@ -38,6 +38,11 @@ describe('the words of a post are those a person sees', () => {
     ['an emoji that is a picture is a character, a photo is not', 'Soup <img alt="🍲"> today<img alt="A bowl of soup">', 'Soup 🍲 today'],
     ['words for screen readers are not doubled', '<span aria-hidden="true">#soup</span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden">hashtag soup</span>', '#soup'],
     ['nor are those that are hidden', 'Soup<span style="display: none"> salad</span><span hidden> bread</span>', 'Soup'],
+    ['of a box that is folded up there is only its headline', 'Soup<details><summary>How?</summary>With salt<p>and pepper</p><summary>and time</summary></details>', 'Soup\nHow?'],
+    ['and everything when it is open', 'Soup<details open><summary>How?</summary>With salt<p>and pepper</p></details>', 'Soup\nHow?\nWith salt\n\nand pepper'],
+    ['nothing is read that is transparent', 'Soup<p style="opacity: 0">salad <b>and bread</b></p>', 'Soup'],
+    ['or cut out of the page', `Soup${['inset(50%)', 'inset(0px 100% 0px 0px)', 'inset(60% 0px 40%)', 'circle(0px)', 'polygon(0px 0px, 0px 0px, 0px 0px)'].map((shape) => `<p style="clip-path: ${shape}">salad</p>`).join('')}<p style="position: absolute; clip: rect(1px, 1px, 1px, 1px)">bread</p>`, 'Soup'],
+    ['but what only has another shape is', '<p style="clip-path: inset(10% 20px round 4px)">Soup</p><p style="clip-path: polygon(0px 0px, 100% 0px, 50% 100%)">salad</p><p style="clip: rect(1px, 1px, 1px, 1px); left: -9999px">bread</p>', 'Soup\n\nsalad\n\nbread'],
     ['buttons and counters are not text', 'Soup<button>Like</button><div role="button">12 replies</div><svg><title>Share</title></svg>', 'Soup'],
     ['but a card with a headline is, although it can be pressed', '<div role="button"><h3>Soup</h3><p>With rye bread</p></div>', 'Soup\n\nWith rye bread'],
     ['nor is "see more"', 'Soup<span>…see more</span><a>Show less</a><a>(more)</a><p>Read more recipes</p>', 'Soup\n\nRead more recipes']
@@ -65,10 +70,10 @@ describe('Hacker News, Medium and GitHub', () => {
     return siteFor(location.hostname);
   }
 
-  /** @param {string} name */
-  function openFixture(name) {
+  /** @param {string} name @param {(html: string) => string} [change]   how the page differs for this visitor */
+  function openFixture(name, change = (html) => html) {
     const { file, address, posts } = PAGES.find((page) => page.file === `${name}.html`);
-    return { site: open(address, fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8')), posts };
+    return { site: open(address, change(fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8'))), posts };
   }
 
   /** @param {import('../content/site.js').PageSite} site */
@@ -89,6 +94,71 @@ describe('Hacker News, Medium and GitHub', () => {
     expect(siteFor('github.com').hosts).toEqual(['github.com']);
     expect(siteFor('github.blog').hosts).toEqual([]);
     expect(siteFor('blog.github.com').hosts).toEqual([]);
+  });
+
+  describe('GitHub: only what everybody can read, and only in the words of its author', () => {
+    const OF_A_REPOSITORY = ['github-repository', 'github-issues', 'github-issue', 'github-pull', 'github-discussion', 'github-release', 'github-releases'];
+    const label = (/** @type {string} */ words) => `<span class="Label Label--secondary v-align-middle mr-1">${words}</span>`;
+    const isPublic = (/** @type {boolean} */ isIt) => (/** @type {string} */ html) => html.replace('<head>', `<head><meta name="octolytics-dimension-repository_nwo" content="moonpull/tide-tables"><meta name="octolytics-dimension-repository_public" content="${isIt}">`);
+    const isLabelled = (/** @type {string} */ words) => (/** @type {string} */ html) => html.replace('<main', `<header><a href="/moonpull/tide-tables">tide-tables</a>${label(words)}</header><main`);
+    const isSignedIn = (/** @type {string} */ html) => html.replace('<head>', '<head><meta name="user-login" content="larkspur-dev">').replace('<body', '<body class="logged-in"');
+
+    test.each(OF_A_REPOSITORY)('%s: nothing of a private repository', (name) => {
+      for (const change of [isPublic(false), isLabelled('Private'), isLabelled('Internal'), isLabelled('Private archive')]) expect(read(openFixture(name, change).site)).toEqual([]);
+      for (const change of [isPublic(true), isLabelled('Public'), isLabelled('Public archive')]) expect(read(openFixture(name, change).site)).toMatchObject(openFixture(name).posts);
+    });
+
+    test.each(OF_A_REPOSITORY.slice(1))('%s: with an account, only when the page says that everybody can read it', (name) => {
+      const { site, posts } = openFixture(name, (html) => isSignedIn(isPublic(true)(html)));
+      expect(read(site)).toMatchObject(posts);
+      expect(read(openFixture(name, isSignedIn).site)).toEqual([]);
+      const isOfAnother = (/** @type {string} */ html) => isPublic(true)(html).replace('content="moonpull/tide-tables"', 'content="moonpull/moon-tables"');
+      expect(read(openFixture(name, (html) => isSignedIn(isOfAnother(html))).site)).toEqual([]);
+    });
+
+    test('a list of many repositories: not the private ones, and with an account no issues, because nothing says whose they are', () => {
+      const [repository] = GITHUB.find(({ file }) => file === 'github-search.html').posts;
+      expect(read(openFixture('github-search', isSignedIn).site)).toMatchObject([repository]);
+      const mark = (/** @type {string} */ sign) => (/** @type {string} */ html) => html.replace('</div></h3>\n  <div class="Content__h"><span class="search-match">Predicts', `${sign}$&`);
+      for (const sign of [label('Private'), '<span class="label__v prc-Label-Label-qG">Private</span>', '<svg class="octicon octicon-lock"></svg>']) {
+        expect(read(openFixture('github-search', (html) => isSignedIn(mark(sign)(html))).site), sign).toEqual([]);
+      }
+      expect(read(openFixture('github-search', (html) => isSignedIn(mark(label('Public archive'))(html))).site)).toMatchObject([repository]);
+    });
+
+    test('no release that is still a draft, in the list or on its own page', () => {
+      const draft = `<section id="release-draft" aria-labelledby="hd-0"><h2 class="sr-only" id="hd-0">3.0.0</h2><div class="Box"><div class="Box-body"><div class="d-flex"><span class="f1 text-bold d-inline"><a href="/moonpull/tide-tables/releases/tag/untagged-9c0ffee0a1b2c3d4e5f6" class="Link--primary Link">3.0.0: DRAFT</a></span><span class="Label Label--warning Label--large">Draft</span></div>
+        <div class="markdown-body my-3"><p>DRAFT We are selling the project.</p></div></div></div></section>`;
+      const { site, posts } = openFixture('github-releases', (html) => html.replace('<section id="release-v2.1.0"', `${draft}$&`));
+      expect(read(site)).toMatchObject(posts);
+      const { origin } = new URL(posts[0].url);
+      const own = document.querySelector('#release-draft').innerHTML.replace(/<a [^>]*>(.*?)<\/a>/, '<h1 class="d-inline">$1</h1>');
+      for (const address of ['untagged-9c0ffee0a1b2c3d4e5f6', 'v3.0.0']) expect(read(open(`${origin}/moonpull/tide-tables/releases/tag/${address}`, `<main>${own}</main>`)), address).toEqual([]);
+    });
+
+    test.each([
+      ['github-issue', '[data-testid="issue-body-viewer"]'],
+      ['github-pull', '[id^="pullrequest-"] .edit-comment-hide'],
+      ['github-discussion', '[id^="discussion-"] .edit-comment-hide:has(.markdown-body)']
+    ])('%s: while somebody changes it there is no post, whoever has answered it', (name, own) => {
+      const PREVIEW = '<div class="comment-body markdown-body js-preview-body"><p>DRAFT that nobody may see</p></div>';
+      for (const editor of ['<fieldset><textarea>DRAFT</textarea></fieldset>', `<form><textarea>DRAFT</textarea>${PREVIEW}</form>`]) {
+        const { site, posts } = openFixture(name);
+        expect(read(site)).toMatchObject(posts);
+        const body = document.querySelector(own);
+        body.insertAdjacentHTML('afterend', editor);
+        body.style.display = 'none';
+        expect(read(site)).toEqual([]);
+        body.remove();
+        expect(read(site)).toEqual([]);
+      }
+    });
+
+    test('a headline in the words of a post is not its title', () => {
+      const { site } = openFixture('github-issue', (html) => html.replace('<p dir="auto">Since', '<h1>Not the title</h1><p dir="auto">Since'));
+      document.querySelector('[data-testid="issue-header"]').innerHTML = '<input value="High tide is two hours late">';
+      expect(read(site)).toEqual([]);
+    });
   });
 
   test('pictures: the one of a repository and the one of a story, not those of their authors', () => {
@@ -185,9 +255,14 @@ describe('when a post is sent', () => {
     document.documentElement.innerHTML = '<main></main>';
   });
 
+  /** Ends the copies of the reader that are still there. @type {(() => void)[]} */
+  const ends = [];
+  const watch = (/** @type {import('../content/site.js').PageSite} */ site) => ends.push(watchPage(site));
+
   afterEach(() => {
     hide(false);
-    document.dispatchEvent(new Event('scrollcollector:new-copy'));
+    for (const end of ends.splice(0)) end();
+    globalThis[Symbol.for('stops the page reader')]?.();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -225,6 +300,57 @@ describe('when a post is sent', () => {
     expect(sent()).toEqual(['one']);
     scrollTo(second);
     await wait(1000);
+    expect(sent()).toEqual(['one', 'two']);
+  });
+
+  test('once it can be seen, when the page lets it appear slowly', async () => {
+    const [whole, half] = [add('one'), add('two <i style="opacity: 0">and all that follows a moment later</i>')];
+    whole.style.opacity = '0';
+    watch(site);
+    scrollTo(whole, half);
+    await wait(3000);
+    expect(sent()).toEqual(['two']);
+    whole.style.opacity = '0.2';
+    half.querySelector('i').style.opacity = '0.2';
+    await wait(5000);
+    expect(sent()).toEqual(['two', 'one', 'two and all that follows a moment later']);
+    await wait(60_000);
+    expect(sent()).toHaveLength(3);
+  });
+
+  test('one that stays transparent is looked at every eight seconds, and not at all when it is out of the window', async () => {
+    const post = add('one <i style="opacity: 0">and more</i>');
+    const read = vi.fn(site.read);
+    watch({ ...site, read });
+    scrollTo(post);
+    await wait(15_000);
+    read.mockClear();
+    await wait(80_000);
+    expect(read).toHaveBeenCalledTimes(10);
+    inWindow.clear();
+    await wait(10_000);
+    read.mockClear();
+    await wait(80_000);
+    expect(read).not.toHaveBeenCalled();
+    scrollTo(post);
+    await wait(1000);
+    expect(read).toHaveBeenCalled();
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('and when its words can be seen only while the mouse is over it, or a key has moved there', async () => {
+    const posts = [add('one'), add('two'), add('three')];
+    const words = posts.map((post) => post.querySelector('p'));
+    for (const part of words) part.style.opacity = '0';
+    watch(site);
+    scrollTo(...posts);
+    await wait(61_000);
+    for (const [i, type] of ['pointerover', 'focusin'].entries()) {
+      words[i].style.opacity = '1';
+      words[i].dispatchEvent(new Event(type, { bubbles: true }));
+      await wait(1000);
+      words[i].style.opacity = '0';
+    }
     expect(sent()).toEqual(['one', 'two']);
   });
 
@@ -461,31 +587,54 @@ describe('when a post is sent', () => {
     });
   });
 
-  test('by the newest copy of the reader alone', async () => {
-    watch(site);
-    await wait(100);
-    watch(site);
-    await wait(100);
-    scrollTo(add('one'));
-    const post = add('two');
-    await wait(1000);
-    scrollTo(post);
-    await wait(1000);
-    expect(sent()).toEqual(['one', 'two']);
+  test('by the newest copy of the reader alone, when Chrome starts it again in an open page', async () => {
+    window.happyDOM.setURL('https://x.com/ada');
+    const tweet = (/** @type {number} */ number) => {
+      document.querySelector('main').insertAdjacentHTML('beforeend', `<article data-testid="tweet"><div data-testid="User-Name"><a href="/ada"><span>Ada Quill</span></a><a href="/ada/status/${number}"><time datetime="2026-11-03T09:14:00Z">3 Nov</time></a></div><div data-testid="tweetText">Letter ${number}</div></article>`);
+      return document.querySelector('main').lastElementChild;
+    };
+    for (const number of [1, 2, 3]) {
+      vi.resetModules();
+      await import('../content/main.js');
+      await wait(100);
+      const post = tweet(number);
+      await wait(1000);
+      scrollTo(post);
+      await wait(1000);
+    }
+    const numbers = messages.flatMap(({ posts = [] }) => posts.map(({ text }) => text));
+    expect(numbers.filter((text) => text === 'Letter 3')).toEqual(['Letter 3']);
   });
 
-  test('never by a copy that has lost its extension', async () => {
+  test('whatever events a page sends, and whatever it calls its elements', async () => {
     watch(site);
     await wait(100);
+    for (const name of ['new-copy', 'stop', 'meeting']) for (const target of [window, document]) target.dispatchEvent(new CustomEvent(`scrollcollector:${name}`, { bubbles: true }));
+    scrollTo(add('one'));
+    await wait(1000);
+    expect(sent()).toEqual(['one']);
+  });
+
+  test('never by a copy that has lost its extension: it stops when something happens in the page', async () => {
+    const read = vi.fn(site.read);
+    watch({ ...site, read });
+    scrollTo(add('one'));
+    await wait(1000);
     chrome.runtime.id = undefined;
     chrome.runtime.sendMessage = vi.fn(async () => {
       throw new Error('Extension context invalidated.');
     });
-    scrollTo(add('one'));
-    await wait(1000);
+    read.mockClear();
     scrollTo(add('two'));
     await wait(1_000_000);
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    // Not even if it had the extension again.
+    chrome.runtime.id = 'scrollcollector';
+    scrollTo(add('three'));
+    hide(true);
+    hide(false);
+    await wait(1_000_000);
+    expect(read).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
   });
 
   test('a page full of posts that cannot be read says so once; one whose posts can be read never does', async () => {

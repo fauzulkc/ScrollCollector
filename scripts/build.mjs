@@ -36,7 +36,7 @@ export async function makeExtension() {
   const common = /** @type {const} */ ({ bundle: true, target: 'chrome120', outdir: ROOT, absWorkingDir: ROOT, legalComments: 'none', logLevel: 'warning', write: false, metafile: true });
   const bundles = await Promise.all([
     build({ ...common, format: 'esm', entryPoints: { [path.parse(manifest.background.service_worker).name]: 'worker/main.js', panel: 'panel/main.jsx' }, jsx: 'automatic', jsxImportSource: 'preact' }),
-    build({ ...common, format: 'iife', entryPoints: { content: 'content/main.js', 'linkedin-bridge': 'content/linkedin-bridge.js' } }),
+    build({ ...common, format: 'iife', entryPoints: { content: 'content/main.js', 'linkedin-page': 'content/linkedin-page.js', 'linkedin-name': 'content/linkedin-name.js' } }),
     build({ ...common, entryPoints: { panel: 'panel/panel.css' } })
   ]);
   /** @type {Files} */

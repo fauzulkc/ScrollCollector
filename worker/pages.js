@@ -2,13 +2,12 @@
  * Where the page reader (content.js) runs. The manifest puts it on the default sites. On a site the person added it
  * runs once they have allowed the extension to read that site; Chrome asks them, and they can take it back.
  */
+import { answerFor, sharedName } from '../content/linkedin-bridge.js';
 import { MESSAGE } from '../lib/messages.js';
 import { DEFAULT_SITES, EVERY_PAGE, isReadable, pagesOf, siteOf } from '../lib/sites.js';
 
 const ADDED_SITES = 'added-sites';
 const READER = 'content.js';
-/** Runs inside LinkedIn's own page and tells the reader which post a card shows. */
-const LINKEDIN_BRIDGE = 'linkedin-bridge.js';
 const DEFAULT_PAGES = DEFAULT_SITES.flatMap((site) => site.pages);
 /** In chrome.storage.session, which Chrome empties when the extension is updated or switched off. */
 const REACHED_KEY = 'hasReachedTabs';
@@ -67,8 +66,16 @@ export function createPages(app) {
   /** The reader stops an older copy of itself. @param {number} tabId @param {string} site */
   async function startReader(tabId, site) {
     const target = { tabId };
-    if (site === 'linkedin.com') await scripting.executeScript({ target, files: [LINKEDIN_BRIDGE], world: 'MAIN' });
+    if (site === 'linkedin.com') await startHelper(target);
     await scripting.executeScript({ target, files: [READER] });
+  }
+
+  /** On LinkedIn a helper in the page tells the reader which post a card shows. @param {{ tabId: number }} target */
+  async function startHelper(target) {
+    const proposed = crypto.randomUUID();
+    const [name] = await scripting.executeScript({ target, func: sharedName, args: [proposed] });
+    // A page that was loaded while the extension ran has its helper, and that one was there before any script of the page.
+    if (name.result === proposed) await scripting.executeScript({ target, func: answerFor, args: [proposed], world: 'MAIN' });
   }
 
   /** Tells every page whether it is read now, and whether posts it was refused are worth offering again. */

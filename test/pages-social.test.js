@@ -4,8 +4,8 @@
  * like the real ones; their names and words are invented.
  */
 import fs from 'node:fs';
-import { describe, expect, test } from 'vitest';
-import '../content/linkedin-bridge.js';
+import { describe, expect, test, vi } from 'vitest';
+import { answerFor, sharedName } from '../content/linkedin-bridge.js';
 import { facebook } from '../content/sites/facebook.js';
 import { instagram } from '../content/sites/instagram.js';
 import { linkedin } from '../content/sites/linkedin.js';
@@ -34,6 +34,9 @@ const PAGES = /** @type {[string, PageSite, string][]} */ ([
   ['youtube-shorts.html', youtube, 'https://www.youtube.com/shorts/Ab1Cd2Ef3Gh'],
   ['youtube-channel.html', youtube, 'https://www.youtube.com/@millnorth/videos']
 ]);
+
+/** As Chrome does it in an open tab: it takes the text of the function, and nothing else, into the page. */
+new Function('name', `(${answerFor})(name)`)(sharedName('a name that nobody can guess'));
 
 /** @param {string} file */
 const contentOf = (file) => fs.readFileSync(`${import.meta.dirname}/fixtures/pages/${file}`, 'utf8');
@@ -72,6 +75,39 @@ describe('LinkedIn', () => {
       by('', 'company/contoso-cloud', 'Contoso Cloud', 'Cut your cloud bill by a third. See the savings in one place.', { key: 'li:card:Tok6PqR', url: '', ad: true }),
       by('', 'in/ada-lindgren-8/', 'Ada Lindgren', 'Four hundred tulips are in the ground. Now we wait.', { key: 'li:card:Tok7StU', url: '' })
     ]);
+  });
+
+  test('the bridge says nothing that is not asked, runs no function of the page and keeps its mistakes to itself', () => {
+    open('linkedin.html');
+    const [card] = document.querySelectorAll('[role="listitem"]');
+    const number = 'urn:li:activity:7513000000000000001';
+    const answers = [];
+    card.addEventListener(sharedName(), ({ detail }) => detail && answers.push(detail));
+    const ask = () => {
+      answers.length = 0;
+      card.dispatchEvent(new CustomEvent(sharedName()));
+      return [...answers];
+    };
+    expect(ask()).toEqual([number]);
+    const looked = vi.fn(() => 'urn:li:activity:7513000000000000055');
+    card['__reactProps$trap'] = Object.defineProperty({}, 'updateUrn', { enumerable: true, get: looked });
+    expect(ask()).toEqual([number]);
+    expect(looked).not.toHaveBeenCalled();
+    card['__reactProps$trap'] = new Proxy({}, { ownKeys() { throw new Error('A mistake of the page'); } });
+    expect(ask()).toEqual([]);
+    for (const name of ['scrollcollector:which-post', 'scrollcollector:meeting', '']) card.dispatchEvent(new CustomEvent(name));
+    expect(answers).toEqual([]);
+  });
+
+  test('without the bridge a post has a name, but no address', () => {
+    const place = Symbol.for('name of the questions to the helper');
+    const name = globalThis[place];
+    try {
+      delete globalThis[place];
+      expect(postsOf('linkedin.html')[0]).toMatchObject({ key: 'li:card:Tok1AbC', url: '', author: 'Jane Kim' });
+    } finally {
+      globalThis[place] = name;
+    }
   });
 
   test('the page of one post, whose comments are not posts', () => {

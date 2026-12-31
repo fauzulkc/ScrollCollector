@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { answerFor, sharedName } from '../content/linkedin-bridge.js';
 import { MESSAGE, POST_STATUS } from '../lib/messages.js';
 import { DEFAULT_SITES, EVERY_PAGE, pagesOf } from '../lib/sites.js';
 import { createApp } from '../worker/app.js';
@@ -29,7 +30,12 @@ function strictBrowser({ isFirstStart = false, ...options }) {
     return filter.url ? found.filter(isShown) : found.map((/** @type {any} */ tab) => (isShown(tab) ? tab : { ...tab, url: undefined }));
   };
   const isRegistered = (/** @type {string} */ id) => fake.scripts().some((script) => script.id === id);
-  const { registerContentScripts, updateContentScripts, unregisterContentScripts } = scripting;
+  const { executeScript, registerContentScripts, updateContentScripts, unregisterContentScripts } = scripting;
+  // A page keeps the first name that it is given.
+  scripting.executeScript = async (/** @type {any} */ script) => {
+    await executeScript(script);
+    return [{ result: script.args?.[0] }];
+  };
   scripting.registerContentScripts = async (/** @type {any[]} */ scripts) => {
     for (const { id } of scripts) if (isRegistered(id)) throw new Error(`Duplicate script ID '${id}'`);
     await registerContentScripts(scripts);
@@ -89,11 +95,12 @@ describe('a site the person added', () => {
     await app.start();
     await app.pages.accessChanged(pagesOf('example.com'));
     expect(fake.started).toEqual([]);
-    // The helper for LinkedIn, then the reader.
+    const start = vi.spyOn(fake.browser.scripting, 'executeScript');
     for (const origin of ['https://*.linkedin.com/*', 'https://www.linkedin.com/*', 'https://*/*', '<all_urls>']) {
-      fake.started.length = 0;
+      start.mockClear();
       await app.pages.accessChanged([origin]);
-      await vi.waitFor(() => expect(fake.started, origin).toEqual([LINKEDIN.id, LINKEDIN.id]));
+      await vi.waitFor(() => expect(start.mock.calls.map(([script]) => script), origin).toContainEqual({ target: { tabId: LINKEDIN.id }, files: ['content.js'] }));
+      expect(new Set(fake.started)).toEqual(new Set([LINKEDIN.id]));
     }
   });
 
@@ -146,15 +153,30 @@ describe('once the extension was installed, updated or switched on', () => {
     await vi.waitFor(() => expect(new Set(fake.started)).toEqual(new Set([BLOG.id, LINKEDIN.id])));
   });
 
-  it('an open LinkedIn page first gets the helper that knows which post a card shows, and each of them once', async () => {
+  it('an open LinkedIn page first gets the helper that knows which post a card shows, and a name that only it and the reader know', async () => {
+    const names = [];
+    for (const run of [1, 2]) {
+      const fake = strictBrowser({ stored: added(), isFirstStart: true });
+      const start = vi.spyOn(fake.browser.scripting, 'executeScript');
+      const app = wake(fake);
+      await Promise.all([app.start(), app.pages.reachOpenTabs()]);
+      const target = { tabId: LINKEDIN.id };
+      await vi.waitFor(() => expect(start.mock.calls.map(([script]) => script), `run ${run}`).toEqual([
+        { target, func: sharedName, args: [expect.stringMatching(/^[\da-f-]{36}$/)] },
+        { target, func: answerFor, args: [start.mock.calls[0][0].args[0]], world: 'MAIN' },
+        { target, files: ['content.js'] }
+      ]));
+      names.push(start.mock.calls[0][0].args[0]);
+    }
+    expect(names[0]).not.toBe(names[1]);
+  });
+
+  it('but no second one, when the page was loaded while the extension ran', async () => {
     const fake = strictBrowser({ stored: added(), isFirstStart: true });
-    const start = vi.spyOn(fake.browser.scripting, 'executeScript');
+    const start = vi.spyOn(fake.browser.scripting, 'executeScript').mockImplementation(async ({ args }) => [{ result: args && 'the name that is there already' }]);
     const app = wake(fake);
     await Promise.all([app.start(), app.pages.reachOpenTabs()]);
-    await vi.waitFor(() => expect(start.mock.calls.map(([script]) => script)).toEqual([
-      { target: { tabId: LINKEDIN.id }, files: ['linkedin-bridge.js'], world: 'MAIN' },
-      { target: { tabId: LINKEDIN.id }, files: ['content.js'] }
-    ]));
+    await vi.waitFor(() => expect(start.mock.calls.map(([{ func, files }]) => func ?? files)).toEqual([sharedName, ['content.js']]));
   });
 
   it('tabs that Chrome has put to sleep are left alone', async () => {

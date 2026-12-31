@@ -10,7 +10,9 @@
 import { cleanUrl, identityOfPage, identityOfText } from '../../lib/identity.js';
 import { isWithin, normalizeHost } from '../../lib/sites.js';
 import { foldText, shorten } from '../../lib/text.js';
-import { NOT_TEXT, isDraft, isInLine, isShown, isTyped, textOf } from '../text.js';
+import { fieldsInSight, hasEditor, holds, isClosed, isTyped, plainTextOf } from '../closed.js';
+import { isPrivateAddress, isPrivateCard, isPrivatePage } from '../private.js';
+import { NOT_TEXT, isInLine, isShown, textOf } from '../text.js';
 
 /** @typedef {import('../site.js').PostParts} PostParts */
 /** @typedef {Pick<PostParts, 'author'|'authorUrl'>} Author */
@@ -61,9 +63,8 @@ const SEPARATOR = /^[•·|–—]$/;
 /** What stands around the posts of a page, and what sites call it. */
 const LANDMARK = 'nav, aside:not(:has(h1)), dialog, [role="navigation"], [role="complementary"], [role="contentinfo"], [role="banner"], [role="search"], [role="dialog"], #secondary';
 const SURROUNDING = nameTest('ads?|advert\\w*|billboard|sponsor\\w*|banner|newsletter\\w*|subscribe|cookies?|consent|(?<!(?:has|with|no)-)sidebar|breadcrumbs?|pagination|sharing|social-\\w+|infobox|menu|nav|navbar|navigation|toolbar|modal|tooltip|(?:log|sign)-?(?:in|up)|site-footer|related|recommend\\w*|most-(?:read|popular|viewed|watched)');
-/** What a page calls the place where it shows a draft, and the fields for more than one line. */
+/** What a page calls the place where it shows a draft. */
 const PREVIEW = /preview/i;
-const EDITOR = 'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .CodeMirror, .ace_editor, .monaco-editor';
 /** Parts of a post that say something about it or its author. */
 const ABOUT = nameTest('byline|avatar|signature|(?:author|user|post)-?(?:bio|box|card|info|details|profile)');
 const COMMENT_BOX = nameTest('comments?|replies');
@@ -75,8 +76,8 @@ const LIST = 'html, body, main, ul, ol, dl, table, tbody, [role="main"], [role="
 const OTHER_PAGES = [
   /^\/?$/,
   PROFILE,
-  // pages for one person alone
-  /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:(?:log|sign)-?(?:in|up|out)|register|join|(?:my-?)?accounts?|settings|preferences|dashboard|inbox|checkout|cart|basket|orders|billing|subscribe|newsletters?|donate|search)(?:\/|$)/i,
+  // forms, and the results of a search
+  /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/(?:(?:log|sign)-?(?:in|up|out)|register|join|dashboard|subscribe|newsletters?|donate|search)(?:\/|$)/i,
   // lists: of a topic, of a board, of a day
   /^\/categor(?:y|ies)\//i,
   /\/(?:(?:hash)?tag(?:s|ged)?|categor(?:y|ies)|feeds?)\/[^/]+\/?$/i,
@@ -143,10 +144,12 @@ export const everywhere = {
 
   read(post) {
     look = newLook();
+    if (isPrivatePage() || isPrivateCard(post, (part) => belongsTo(part, post))) return null;
     const kind = kinds.get(post);
     if (kind === 'article') return post === page.article?.element ? readArticle(post) : null;
     if (!kind || (page.article && (page.article.title || kind === 'story'))) return null;
     const title = kind === 'story' ? titleOf(post) : null;
+    if (title && isOnThisSite(title.address) && isPrivateAddress(title.address)) return null;
     return title ? readStory(post, title) : readReply(post);
   }
 };
@@ -161,9 +164,7 @@ function newLook() {
     address: addressOfPage(),
     titles: /** @type {Map<Element, Title|null>} */ (new Map()),
     signed: /** @type {Map<Element, boolean>} */ (new Map()),
-    outside: /** @type {Map<Element, boolean>} */ (new Map()),
-    typed: /** @type {Map<Element, boolean>} */ (new Map()),
-    editors: /** @type {Element[]|null} */ (null)
+    outside: /** @type {Map<Element, boolean>} */ (new Map())
   };
 }
 
@@ -264,18 +265,19 @@ function titleAt(element) {
   const isMarked = isHeading || element.matches(MARKED_TITLE);
   if (!isMarked && !(saysWhatItIs(element) && standsAlone(element, 1))) return null;
   const address = cleanUrl((isHeading ? linkOf(element) : /** @type {HTMLAnchorElement} */ (element))?.href ?? '');
-  return isStoryAddress(address) ? { element, address, isMarked } : null;
+  // The title of a draft shows where the story beside it ends.
+  return isStoryAddress(address) || (isMarked && address && isPrivateAddress(address)) ? { element, address, isMarked } : null;
 }
 
 /** Whether the text of a link is more than a name, a date, an address or "Read the full article". @param {Element} link */
 function saysWhatItIs(link) {
   const isSomethingElse = link.matches(MARKED_AUTHOR) || ADDRESS.test(link.textContent) || READ_MORE.test(link.textContent);
-  return !isSomethingElse && hasWords(textOf(link, { without: MOMENT }), HEADLINE);
+  return !isSomethingElse && hasWords(textOf(link, { without: MOMENT, evenTransparent: true }), HEADLINE);
 }
 
 /** The link of a heading: around it, in it, laid over its card, "Read more" below it, or in the line above an entry. @param {Element} heading @returns {HTMLAnchorElement|null} */
 function linkOf(heading) {
-  const title = foldText(heading.textContent);
+  const title = foldText(plainTextOf(heading));
   const isMost = (/** @type {string} */ text) => foldText(text).length > title.length / 2;
   const own = /** @type {HTMLAnchorElement|null} */ (heading.closest('a[href]')) ?? linksOf(heading).find((link) => isMost(link.textContent));
   if (own) return own;
@@ -298,7 +300,7 @@ function linkOf(heading) {
 function standsAlone(link, tooMany) {
   // Some sites put a link into several boxes of its own.
   let piece = link;
-  for (let around = link.parentElement; around?.textContent === link.textContent; around = around.parentElement) if (isInLine(around)) piece = around;
+  for (let around = link.parentElement; around && plainTextOf(around) === link.textContent; around = around.parentElement) if (isInLine(around)) piece = around;
   // A bold one may be followed by a summary.
   return !hasWordsBeside(piece, 'previousSibling', tooMany) && (piece.closest('b, strong') !== null || !hasWordsBeside(piece, 'nextSibling', 8));
 }
@@ -315,7 +317,7 @@ function hasWordsBeside(piece, side, count) {
     place = /** @type {Node} */ (place[side]);
     if (place instanceof Element && (place.tagName === 'BR' || !isInLine(place))) return false;
     if (place instanceof Text) text += ` ${place.data}`;
-    else if (place instanceof Element && place.tagName !== 'A') text += ` ${textOf(place)}`;
+    else if (place instanceof Element && place.tagName !== 'A') text += ` ${textOf(place, { evenTransparent: true })}`;
     if (hasWords(text, count)) return true;
   }
   return false;
@@ -331,7 +333,7 @@ function isStoryAddress(address) {
 /** @param {string} address of this site */
 function isOtherPage(address) {
   const { pathname } = new URL(address);
-  return OTHER_PAGES.some((pattern) => pattern.test(pathname));
+  return isPrivateAddress(address) || OTHER_PAGES.some((pattern) => pattern.test(pathname));
 }
 
 /** The headline of a card. A link that follows an author is what this person wrote. @param {Element} card */
@@ -455,7 +457,7 @@ function articleIn(root) {
   const heading = titleOfPage(root);
   // Posts may have headings of their own.
   const title = heading && !postAround(heading) ? heading : null;
-  if (weight < LABEL || !(title || isPublished) || isPrivate()) return null;
+  if (weight < LABEL || !(title || isPublished) || isNoArticle()) return null;
   const body = bodyOf(root, weights);
   // The title stands above the text, or else the author does.
   let element = /** @type {Element|null} */ (body);
@@ -494,21 +496,22 @@ function paragraphsOf(body, weights) {
   return Array.from(body.children).reduce((sum, part) => sum + (part.matches('p') ? weights.get(part) ?? 0 : 0), 0);
 }
 
-/** Whether a page is for one person alone: it is their account, or it asks for a password. */
-function isPrivate() {
-  const isAccount = location.pathname !== '/' && isOtherPage(location.href);
-  return isAccount || Array.from(document.querySelectorAll('input[type="password"]')).some((field) => field.checkVisibility());
+/** Whether a page is something else than an article, whatever it holds: a list, a search, or one that asks for a password. */
+function isNoArticle() {
+  const isOther = location.pathname !== '/' && isOtherPage(location.href);
+  return isOther || Array.from(document.querySelectorAll('input[type="password"]')).some((field) => field.checkVisibility());
 }
 
 /** @param {Element} root */
 function titleOfPage(root) {
   const names = foldText(`${document.title} ${metaOf('og:title')}`);
+  const wordsOf = (/** @type {Element} */ heading) => textOf(heading, { evenTransparent: true });
   const titles = Array.from(root.querySelectorAll('h1')).filter((heading) => {
     const link = /** @type {HTMLAnchorElement|null} */ (heading.closest('a[href]') ?? heading.querySelector('a[href]'));
     const isLogo = link?.pathname === '/' && location.pathname !== '/';
-    return !isLogo && textOf(heading) !== '';
+    return !isLogo && wordsOf(heading) !== '';
   });
-  return titles.find((heading) => names.includes(foldText(textOf(heading)))) ?? titles[0] ?? null;
+  return titles.find((heading) => names.includes(foldText(wordsOf(heading)))) ?? titles[0] ?? null;
 }
 
 /** @param {Element} element @returns {PostParts|null} */
@@ -519,6 +522,7 @@ function readArticle(element) {
   const { title, body, isCertain } = article;
   const address = cleanUrl(location.href);
   const lines = linesOf(body, address, (part) => part === title || isBesideArticle(part, isCertain));
+  if (!lines.some(Boolean)) return null;
   // Above its first sentence stand the author, the date and buttons.
   const start = Math.max(0, lines.findIndex(isSentence));
   const above = linesOf(element, address, (part) => part === title || !isBefore(part, body) || isNotOwn(part));
@@ -571,7 +575,7 @@ function authorOfSite() {
  * @returns {Author}
  */
 function authorOfArticle(element, guess) {
-  const isShown = (/** @type {string} */ name) => name !== '' && element.textContent.includes(name);
+  const isShown = (/** @type {string} */ name) => name !== '' && plainTextOf(element).includes(name);
   const fact = factsOfPage().filter(isArticle).flatMap(({ author }) => author ?? []).find(({ name }) => name);
   const told = String(fact?.name ?? '');
   if (guess && !(fact?.['@type'] === 'Person' && told !== guess.author && isShown(told))) return guess;
@@ -602,12 +606,7 @@ function isOnThisSite(address) {
 /** The part itself, if it matches, and what is in it, but nothing that somebody is typing. @param {Element} part @param {string} selector */
 function within(part, selector) {
   const inside = Array.from(part.querySelectorAll(selector));
-  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !remembered(look.typed, element, () => isTyped(element)));
-}
-
-/** @param {Element} part @param {string} selector */
-function holds(part, selector) {
-  return part.matches(selector) || part.querySelector(selector) !== null;
+  return (part.matches(selector) ? [part, ...inside] : inside).filter((element) => !isTyped(element));
 }
 
 /** The links of a part that lead somewhere. @param {Element} part @param {string} [condition] */
@@ -694,11 +693,14 @@ function isSurrounding(part) {
   return isPaidFor || part.matches(LANDMARK) || SURROUNDING(part) || isPreview(part) || (part.matches('header, footer') && !part.closest('article, main, [role="main"], li'));
 }
 
-/** Whether a part shows a draft: lists of stories may be full of "previews", but nobody writes there. @param {Element} part */
+/** Whether a part shows a draft. Lists of stories may be full of "previews", but nobody writes there, or there is one of its kind only. @param {Element} part */
 function isPreview(part) {
   if (!PREVIEW.test(`${part.getAttribute('class') ?? ''} ${part.id}`) || part.matches('html, body')) return false;
-  look.editors ??= Array.from(document.querySelectorAll(EDITOR)).filter((field) => field.checkVisibility());
-  return look.editors.length > 0 && !look.editors.some((field) => part.contains(field));
+  const fields = fieldsInSight();
+  if (fields.length > 0) return !fields.some((field) => part.contains(field));
+  const name = Array.from(part.classList).find((one) => PREVIEW.test(one));
+  const isOneOfMany = name !== undefined && document.querySelectorAll(`${part.localName}.${CSS.escape(name)}`).length > 2;
+  return !isOneOfMany && hasEditor();
 }
 
 /** @param {Element} part */
@@ -713,7 +715,7 @@ function isNotOwn(part) {
 
 /** Whether an element is in none of the boxes around the posts, and in no form. @param {Element} element @returns {boolean} */
 function isOutside(element) {
-  return remembered(look.outside, element, () => !element.matches(NOT_TEXT) && !isDraft(element) && !isSurrounding(element) && (!element.parentElement || isOutside(element.parentElement)));
+  return remembered(look.outside, element, () => (!element.parentElement || isOutside(element.parentElement)) && !element.matches(NOT_TEXT) && !isClosed(element) && !isSurrounding(element));
 }
 
 // ---------------------------------------------------------------- words
@@ -749,13 +751,13 @@ function joined(lines) {
  * @returns {Generator<Text>}
  */
 function* textsIn(root, shortest, isLeftOut) {
-  const isNoText = (/** @type {Element} */ part) => part.matches(`a, ${MOMENT}, ${NOT_TEXT}`) || isDraft(part);
+  const isNoText = (/** @type {Element} */ part) => part.matches(`a, ${MOMENT}, ${NOT_TEXT}`) || isClosed(part);
   if (isNoText(root)) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
     node instanceof Element && (isNoText(node) || isLeftOut(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node instanceof Text && !isDraft(node) && node.data.trim().length >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
+    if (node instanceof Text && !isClosed(node) && node.data.trim().length >= shortest && /\p{L}/u.test(node.data) && isShown(/** @type {Element} */ (node.parentElement))) yield node;
   }
 }
 

@@ -31,7 +31,7 @@ export const x = {
       authorUrl: profile?.href ?? '',
       text,
       ad: Boolean(own('[id$="-promoted"]') ?? post.closest('[data-testid="placementTracking"]')),
-      image: pictureAt(own(PICTURE) ?? post.querySelector(PICTURE))
+      image: pictureAt(own(PICTURE) ?? partsOf(post, PICTURE)[0])
     };
   },
 

@@ -7,36 +7,39 @@
 import { hasGrown } from '../lib/collection/collection.js';
 import { isSameText, isWeakKey } from '../lib/identity.js';
 import { MAXIMUM_POSTS, MESSAGE, POST_STATUS } from '../lib/messages.js';
-import { isDraft, noteDraft } from './text.js';
+import { isTyped } from './closed.js';
+import { watchEditors } from './editors.js';
+import { noticeTransparent } from './text.js';
 
 /** @typedef {import('./site.js').PageSite} PageSite */
 /** @typedef {import('./site.js').PostParts} PostParts */
-/** @typedef {{ parts: PostParts|null, isSeen: boolean }} Mark   what an element of the page shows at the moment */
+/**
+ * @typedef {object} Mark   what an element of the page shows at the moment
+ * @property {PostParts|null} parts
+ * @property {boolean} isSeen
+ * @property {boolean} hasTransparent   something in it cannot be seen yet
+ * @property {number} looks             how often it was looked at again because of that
+ * @property {number} nextLook          the timer
+ */
 /** @typedef {{ parts: PostParts, element: WeakRef<Element>, status: string }} Sent   '' until the answer is there */
 
-/** A copy that starts says so on the document, and an older one in the same page stops. They share nothing else. */
-const NEW_COPY = 'scrollcollector:new-copy';
 /** Milliseconds from the first change of a page until it is handled, together with those that followed. */
 const CHANGES_WAIT = 80;
 /** Milliseconds from a post that was seen until it is sent, together with those that followed. */
 const SENDING_WAIT = 200;
-/** Milliseconds after a key in which a page may still be drawing what was typed somewhere else. */
-const DRAWING_WAIT = 2_000;
-/** What a page shows after a key in one of these is what it has found, and no copy of a draft. */
-const FINDS = 'select, [role="search"] *, input:is([type="search"], [role="searchbox"], [role="combobox"], [aria-autocomplete], [name="q"], [name*="search" i], [id*="search" i], [class*="search" i], [placeholder*="search" i], [name*="filter" i], [placeholder*="filter" i])';
-/** The date of a post that leads to its own page. */
-const DATED_LINK = 'a[href] time, time a[href]';
 /** Milliseconds of looking and of reading, after which the page gets a turn. */
 const LONGEST_WORK = 4;
 /** Milliseconds until posts are offered again that could not be taken; the last wait repeats. */
 const RETRY_WAITS = [5_000, 30_000, 120_000];
 const MAXIMUM_RETRIES = 200;
+/** Milliseconds until a post on the screen is looked at again, while something in it is transparent. The wait doubles, up to the last one. */
+const APPEARING_WAIT = { first: 250, last: 8_000 };
 /** How often a page without a readable post is looked at, in milliseconds. Twice in a row is trouble. */
 const TROUBLE_WAIT = 10_000;
 /** Shares of a post at which the browser reports it. They are close enough to notice half a window of a very long one. */
 const SHARES = Array.from({ length: 30 }, (_, step) => 0.5 * 0.8 ** step);
 
-/** @param {PageSite} site */
+/** @param {PageSite} site @returns {() => void} ends it */
 export function watch(site) {
   const life = new AbortController();
   const sender = createSender(isShowing, stop);
@@ -55,61 +58,43 @@ export function watch(site) {
   let isReading = false;
   let hasRead = false;
   let looksTroubled = false;
-  let writtenAt = -Infinity;
   let handling = 0;
   let working = 0;
 
-  const mutations = new MutationObserver((records) => {
-    noteDrafts(records);
+  /**
+   * What is done when something happens in the page. After an update a copy of the old version is left over in it: it
+   * has lost its extension for good, and stops at the first thing that happens.
+   * @template {unknown[]} Values
+   * @param {(...values: Values) => void} handle
+   * @returns {(...values: Values) => void}
+   */
+  const unlessLeftOver = (handle) => (...values) => (chrome.runtime?.id ? handle(...values) : stop());
+
+  const editors = watchEditors(site.posts);
+  // Also while nothing is read: what was written then must be known when reading goes on.
+  const mutations = new MutationObserver(unlessLeftOver((records) => {
+    editors.noteChanges(records);
+    if (!isReading) return;
     for (const { target, addedNodes } of records) {
       noteChange(target);
       for (const node of addedNodes) if (node instanceof Element) added.add(node);
     }
-  });
-  const visibility = new IntersectionObserver((entries) => {
+  }));
+  const visibility = new IntersectionObserver(unlessLeftOver((entries) => {
     for (const { target, isIntersecting, intersectionRatio, intersectionRect } of entries) {
       const post = /** @type {Element} */ (posts.get(target));
       if (isIntersecting && (intersectionRatio >= 0.5 || intersectionRect.height >= innerHeight / 2)) onScreen.add(post);
       else onScreen.delete(post);
     }
     see();
-  }, { threshold: SHARES });
-  const troubleCheck = setInterval(checkForTrouble, TROUBLE_WAIT);
+  }), { threshold: SHARES });
+  const troubleCheck = setInterval(unlessLeftOver(checkForTrouble), TROUBLE_WAIT);
 
   /** @param {EventTarget|null} target */
   function noteChange(target) {
     const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
     if (element) changed.add(element);
     handling ||= setTimeout(handleChanges, CHANGES_WAIT);
-  }
-
-  /**
-   * What a page changes while somebody is writing shows what they write, as a preview does; and so does what it puts in
-   * the place of that later. A post that comes in at that time does not.
-   * @param {MutationRecord[]} records
-   */
-  function noteDrafts(records) {
-    const isWriting = performance.now() - writtenAt < DRAWING_WAIT;
-    const redrawn = new Set(records.filter(({ removedNodes }) => Array.from(removedNodes).some(isDraft)).map(({ target }) => target));
-    for (const { type, target, addedNodes } of records) {
-      if (!isWriting && !redrawn.has(target)) continue;
-      if (type === 'characterData') noteDraft(target);
-      for (const node of addedNodes) if (!isPost(node)) noteDraft(node);
-    }
-  }
-
-  /** @param {Node} node */
-  function isPost(node) {
-    const selector = site.posts || DATED_LINK;
-    return node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null);
-  }
-
-  /** Remembers when something was typed, and nothing of it. @param {Event} event */
-  function noteKey(event) {
-    const [field] = event.composedPath();
-    // A box that is ticked reports itself, too, but not as something typed.
-    const isTyped = event instanceof InputEvent || !(field instanceof HTMLInputElement);
-    if (isTyped && field instanceof Element && !field.matches(FINDS)) writtenAt = performance.now();
   }
 
   function handleChanges() {
@@ -147,14 +132,15 @@ export function watch(site) {
   /** Reads what an element shows now. @param {Element} post @returns {Mark} */
   function take(post) {
     const before = marks.get(post);
-    const now = readPost(post);
+    const { result: now, hasTransparent } = noticeTransparent(() => readPost(post));
     if (now) hasRead = true;
-    if (before?.parts && now && isSamePost(before.parts, now)) {
-      before.parts = completed(before.parts, now);
-      if (before.isSeen) sender.offer(before.parts, post);
+    if (before && (before.parts && now ? isSamePost(before.parts, now) : before.parts === now)) {
+      before.hasTransparent = hasTransparent;
+      if (before.parts && now) before.parts = completed(before.parts, now);
+      if (before.parts && before.isSeen) sender.offer(before.parts, post);
       return before;
     }
-    const mark = { parts: now, isSeen: false };
+    const mark = { parts: now, isSeen: false, hasTransparent, looks: 0, nextLook: 0 };
     marks.set(post, mark);
     // What cannot be read now is read once more when it is on the screen: only then does its page show it.
     if (now || !before) observe(post);
@@ -164,7 +150,7 @@ export function watch(site) {
   /** Pages hold anything, a broken address for example. It must not keep the other posts from being read. @param {Element} post */
   function readPost(post) {
     try {
-      return site.read(post, location);
+      return isTyped(post) ? null : site.read(post, location);
     } catch {
       return null;
     }
@@ -185,9 +171,27 @@ export function watch(site) {
       onScreen.delete(post);
       visibility.unobserve(boxOf(post));
       const mark = post.isConnected ? take(post) : marks.get(post);
+      if (mark?.hasTransparent) lookAgain(post, mark);
       if (!mark?.parts) continue;
       mark.isSeen = true;
       sender.offer(mark.parts, post);
+    }
+  }
+
+  /** Something transparent may be about to appear, and no page says when it can be seen. @param {Element} post @param {Mark} mark */
+  function lookAgain(post, mark) {
+    clearTimeout(mark.nextLook);
+    const wait = Math.min(APPEARING_WAIT.first * 2 ** mark.looks++, APPEARING_WAIT.last);
+    mark.nextLook = setTimeout(() => marks.get(post) === mark && observe(post), wait);
+  }
+
+  /** Some pages show words only while the mouse is over them, or a key has moved there. @param {PointerEvent|FocusEvent} event */
+  function lookThere({ target, relatedTarget }) {
+    for (let around = target instanceof Element ? target : null; around; around = around.parentElement) {
+      const mark = marks.get(around);
+      if (!mark?.hasTransparent || around.contains(/** @type {Element|null} */ (relatedTarget))) continue;
+      mark.looks = 0;
+      lookAgain(around, mark);
     }
   }
 
@@ -211,13 +215,11 @@ export function watch(site) {
     if (life.signal.aborted || isWanted === isReading) return;
     isReading = isWanted;
     if (!isReading) return pause();
-    mutations.observe(document, { childList: true, subtree: true, characterData: true });
     added.add(document.documentElement);
     handleChanges();
   }
 
   function pause() {
-    mutations.disconnect();
     visibility.disconnect();
     clearTimeout(handling);
     clearTimeout(working);
@@ -229,20 +231,32 @@ export function watch(site) {
 
   function stop() {
     life.abort();
+    isReading = false;
+    mutations.disconnect();
     clearInterval(troubleCheck);
     pause();
   }
 
-  document.dispatchEvent(new Event(NEW_COPY));
-  document.addEventListener(NEW_COPY, stop, { signal: life.signal });
+  /** @param {EventTarget} target @param {string[]} types @param {(event: any) => void} handle @param {{ capture?: boolean }} [how] */
+  function listen(target, types, handle, { capture = true } = {}) {
+    for (const type of types) target.addEventListener(type, unlessLeftOver(handle), { signal: life.signal, capture, passive: true });
+  }
+
+  editors.noteFields(document.documentElement);
+  mutations.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['contenteditable'] });
+  listen(document, ['click'], editors.noteClick);
   // "See more" may only uncover what is in the page already, which changes nothing in it.
-  document.addEventListener('click', ({ target }) => isReading && noteChange(target), { signal: life.signal, capture: true, passive: true });
-  document.addEventListener('input', noteKey, { signal: life.signal, capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => {
+  listen(document, ['click'], ({ target }) => isReading && noteChange(target));
+  listen(document, ['pointerover', 'focusin'], lookThere);
+  // Some kinds of fields send only the first of these.
+  listen(document, ['beforeinput', 'input'], editors.noteKey);
+  // Of the window itself, not of what is in it.
+  listen(window, ['blur', 'focus'], editors.noteFocus, { capture: false });
+  listen(document, ['visibilitychange'], () => {
     if (document.hidden) return sender.send();
     see();
     sender.retry();
-  }, { signal: life.signal });
+  });
   chrome.runtime.onMessage.addListener(({ type, enabled, offerAgain }) => {
     if (type !== MESSAGE.PAGE_STATE) return;
     setReading(enabled);
@@ -250,6 +264,7 @@ export function watch(site) {
   });
   // Without an answer the page is read: the worker refuses the posts of a page that is not wanted.
   ask({ type: MESSAGE.PAGE_READY }, stop).then((answer) => setReading(answer?.enabled ?? true));
+  return stop;
 }
 
 /**
