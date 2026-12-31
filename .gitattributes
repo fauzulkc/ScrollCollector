@@ -1,0 +1,3 @@
+# Git changes no line ends here, whatever it is told on a computer: the same commit is the same bytes everywhere, and so is
+# its package. A file whose line ends were changed counts as changed.
+* -text

@@ -7,7 +7,7 @@
   "author": "Fauzul Chowdhury",
   "type": "module",
   "engines": {
-    "node": ">=24.2"
+    "node": "^24.2.0 || >=26.0.0"
   },
   "scripts": {
     "model": "node scripts/pack-model.mjs",

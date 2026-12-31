@@ -2,7 +2,8 @@
 
 ## From a fresh clone to the extension in Chrome
 
-You need Node.js 24.2 or later. The commands are used on Linux and in WSL; on Windows, run them inside WSL.
+You need Node.js 24, from 24.2 on, or 26 and later; npm refuses every other version. The commands are used on Linux and in
+WSL; on Windows, run them inside WSL.
 
 ```bash
 git clone https://github.com/fauzulkc/ScrollCollector.git
@@ -99,8 +100,8 @@ measured on Linux and in WSL.
 ## A release
 
 1. `npm ci`, so that the packages are those of `package-lock.json`.
-2. `npm version <version> --no-git-tag-version` writes a new version into `package.json` and `package-lock.json`. The
-   manifest takes it from there.
+2. `npm version <version> --no-git-tag-version --allow-same-version` writes the version into `package.json` and
+   `package-lock.json`, unless it is there already. The manifest takes it from there.
 3. Everything in the table that checks something passes: `npm run typecheck`, `npm test`, `npm run build`,
    `npm run test:browser` with [a build of 0.11.0](#the-update-from-0110), `npm run check:pages` and `npm run perf`. When the
    panel looks different, `npm run pictures` makes its pictures again.
@@ -113,7 +114,7 @@ measured on Linux and in WSL.
 7. Make the release on GitHub with that file; the README sends people there. The notes say what is new and how to update.
 
    ```bash
-   gh release create v<version> releases/scrollcollector-<version>.zip --verify-tag --title <version> --notes-file <file>
+   gh release create v<version> releases/scrollcollector-<version>.zip --verify-tag --title "ScrollCollector <version>" --notes-file <file>
    ```
 
 8. When an older release has a fault that people must know about, its page on GitHub says so in the first line, and which

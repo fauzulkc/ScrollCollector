@@ -40,10 +40,11 @@ new version starts empty. Then bring your posts and prompts back from a JSON fil
 **Restore posts from a file**.
 
 **Coming from 0.11.0.** In the same folder your posts, prompts, sites and ignore lists all come over, and the panel says
-what has changed. The JSON file that 0.11.0 saves is no full copy: it holds only your first prompt, and no posts that this
-prompt or an ignore list hides. So press **Hidden by prompt** there before you save one. That version had access to every
-website, and Chrome keeps this permission. The new version reads only the sites that are switched on in its settings, and
-there you can give the rest back.
+what has changed. The JSON file that 0.11.0 saves is no full copy: it holds your first prompt, but no other prompts, no
+sites, no ignore lists, and no posts that the prompt or an ignore list hides. Before you save one there, press **Hidden by
+prompt**, and take out of the ignore lists whatever hides posts you want to keep. That version had access to every website,
+and Chrome keeps this permission. The new version reads only the sites that are switched on in its settings, and there you
+can give the rest back.
 
 ## What to expect
 

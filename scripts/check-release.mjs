@@ -54,8 +54,8 @@ const ADDRESS = /\b(?:https?|wss?|ftp):\/\/(?:\*\.)?(\*|\$\{[^}]*\}|[\w[][\w.@-]
 const CHOSEN_BY_THE_PERSON = /^(\*|\$\{\w+\})$/;
 
 const POLICY = 'docs/PRIVACY.md';
-/** The day may be written in any way that names the year. */
-const POLICY_DATE = /^_Last updated: .*\d{4}.*_$/m;
+/** What stands behind “Last updated:”, whether the line is in italics, in bold or plain. */
+const POLICY_DAY = /^[\s*_]*Last updated:(.*)$/m;
 
 /** What this checkout builds, which version its files name, and its privacy policy. */
 export async function readCheckout() {
@@ -142,8 +142,14 @@ function noticeProblems({ files, parts }) {
 
 /** The owner reads the privacy policy before a release and dates it then. @param {Checkout} checkout @returns {string[]} */
 export function dateProblems({ policy }) {
-  return POLICY_DATE.test(policy) ? [] : [`${POLICY} has no date. When its words are approved, write the day into its line “Last updated”, like 28 December 2026.`];
+  const written = (POLICY_DAY.exec(policy)?.[1] ?? '').replace(/[*_]/g, '').trim();
+  const day = new Date(`${written} 12:00`);
+  if (!Number.isNaN(day.getTime()) && waysToWrite(day).includes(written)) return [];
+  return [`${POLICY} needs a date: when its words are approved, its line “Last updated” must read like this: _Last updated: 28 December 2026_`];
 }
+
+/** A day the way everybody reads it: 28 December 2026, December 28, 2026 or 2026-12-28. Who reads 03/04/2026 may think of April or of March. @param {Date} day */
+const waysToWrite = (day) => [day.toLocaleDateString('en-GB', { dateStyle: 'long' }), day.toLocaleDateString('en-US', { dateStyle: 'long' }), day.toLocaleDateString('sv-SE')];
 
 /** Asks npm for known weaknesses of the packages that are shipped. Needs the internet. */
 async function audit() {

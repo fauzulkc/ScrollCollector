@@ -70,18 +70,23 @@ website while the user has switched that on.
 | Data type | Tick? | What and why |
 |---|---|---|
 | Personally identifiable information | **Yes** (to be safe) | Names and profile addresses of the people who wrote the stored posts. The user is asked for nothing about themselves. |
-| Health information | **Yes** | A post can speak of somebody's health, and on an added site the page can be a letter from a clinic. |
-| Financial and payment information | **Yes** | A post can speak of somebody's money, and on an added site the page can be that of a bank. |
+| Health information | **Yes** | A post or the user's own prompt can speak of somebody's health, and on an added site the page can be a letter from a clinic. |
+| Financial and payment information | **Yes** | A post or the user's own prompt can speak of somebody's money, and on an added site the page can be that of a bank. |
 | Authentication information | **Yes** (to be safe) | Only if the user enters the key of a cloud service. Kept in the browser, sent only to that service, never shown again in full. |
 | Personal communications | **Yes** | On an added site, what looks like a post can be a message or a mail; private messages on the eight sites are not read. |
 | Location | No | Not asked for and not worked out. |
 | Web history | **Yes** (to be safe) | Each stored post keeps its address and when it was first seen. On an added site that can be the address of the page, with the words of a search in it. No other browsing is recorded. |
 | User activity | No | No click, scrolling or typing is recorded. The page reader notices which posts are on the screen, to take only those. |
-| Website content | **Yes** | Text, address, author and picture of posts that were on the user's screen on sites they switched on. Kept in the browser to build the collection. |
+| Website content | **Yes** | Text, address, author and picture of posts that were on the user's screen on sites they switched on. Kept in the browser to build the collection; a cloud service the user switches on gets the text of posts that may match. |
+| Other user data | **Yes**, once the form has it | The user's prompts: no other box is for what somebody writes into the extension. |
 
-From January 2027 the form has two more boxes ([announcement][news]): "I do not collect any user data", which is not true
-here, and "Other user data", for what is sent from the device and fits no other box, which is nothing here. A public address
-of the privacy policy is needed from then on in any case.
+"Other user data" comes in January 2027 ([announcement][news]). It is for what is sent from the device and fits no other box,
+and it asks what that is and why:
+> The user's prompts: what they are looking for, in their own words. The extension compares posts with them on the device. Only
+> if the user switches on a cloud service for a second opinion, that service gets the prompt with the text of each post it is
+> asked about.
+
+"I do not collect any user data", which comes at the same time, stays empty.
 
 [faq]: https://developer.chrome.com/docs/webstore/program-policies/user-data-faq
 [boxes]: https://developer.chrome.com/docs/webstore/troubleshooting
@@ -97,11 +102,13 @@ says what has changed.
 
 **What leaves the device:** pictures are fetched from the site's own servers, as above. Beyond that nothing, unless the user
 switches on one cloud service and enters its key. Then the user's prompt and the text of posts that may match go to that one
-service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets): only posts collected from then on, and at most a
-number per day the user sets. E-mail addresses and phone numbers are taken out of the text where they are recognised. The
-author's name goes along only if the user says so; names in the words of a post stay there. Services are never chained,
-posts that were stored before are never sent, and there are no reports to anyone (DEC-5).
+service (`api.openai.com`, `api.typesafe.ai`, or the address the user sets): only posts the user scrolls past from then on, and
+at most a number per day the user sets. E-mail addresses and phone numbers are taken out of the text where they are
+recognised; the prompt goes as the user wrote it. The author's name goes along only if the user says so; names in the words
+of a post stay there. Services are never chained, posts that were stored before are never sent, and there are no reports to
+anyone (DEC-5).
 
-**Privacy policy address:** the owner hosts `docs/PRIVACY.md` publicly and pastes the address.
+**Privacy policy address:** needed, because the extension handles user data (FAQ, question 6). The owner hosts
+`docs/PRIVACY.md` publicly and pastes the address.
 
 **Contact (developer and support):** hi@fauzul.com.

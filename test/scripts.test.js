@@ -6,7 +6,7 @@ import path from 'node:path';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MODEL } from '../lib/engine/model.js';
-import { zip } from '../scripts/build.mjs';
+import { ROOT, zip } from '../scripts/build.mjs';
 import { auditProblems, dateProblems, problemsOf, readCheckout } from '../scripts/check-release.mjs';
 import { commitOf, packageOf } from '../scripts/package.mjs';
 
@@ -29,8 +29,10 @@ beforeAll(async () => {
   checkout.policy = dated('28 December 2026');
 });
 
-/** The privacy policy after somebody wrote this into its line "Last updated". @param {string} day */
-const dated = (day) => policy.replace(/(?<=^_Last updated: ).*(?=_$)/m, day);
+/** The privacy policy after somebody wrote its line "Last updated" anew. @param {string} line */
+const withLine = (line) => policy.replace(/^_Last updated: .*_$/m, line);
+/** @param {string} day */
+const dated = (day) => withLine(`_Last updated: ${day}_`);
 
 /** The built files after a change. @param {(files: Files) => unknown} change @returns {Files} */
 function changed(change) {
@@ -110,8 +112,18 @@ describe('the release check', () => {
     expect(dateProblems({ ...checkout, policy: dated(day) })).toEqual([]);
   });
 
-  it.each(['[date of publishing]', '', 'soon'])('refuses a privacy policy with “%s” for its date', (day) => {
-    expect(dateProblems({ ...checkout, policy: dated(day) })).toEqual([expect.stringMatching(/^docs\/PRIVACY\.md has no date\. .*“Last updated”/)]);
+  it.each([
+    'Last updated: 28 December 2026', '**Last updated:** 28 December 2026', '*Last updated: 28 December 2026*', ' _Last updated: 28 December 2026_  ', '_Last updated: 28 December 2026_\r'
+  ])('accepts the line %j too', (line) => {
+    expect(dateProblems({ ...checkout, policy: withLine(line) })).toEqual([]);
+  });
+
+  it.each([
+    '[date of publishing]', '', 'soon', '[date of publishing, 2026]', '[DD Month 2026]', '2026', '99999', 'TODO before 0.12.0 (issue 1234)', '31 February 2026', '03/04/2026', 'Invalid Date'
+  ])('refuses a privacy policy with “%s” for its date, and shows how to write one', (day) => {
+    const problem = expect.stringMatching(/^docs\/PRIVACY\.md needs a date: .* _Last updated: 28 December 2026_$/);
+    expect(dateProblems({ ...checkout, policy: dated(day) })).toEqual([problem]);
+    expect(dateProblems({ ...checkout, policy: withLine('') }), 'the line is gone').toEqual([problem]);
   });
 
   it('knows the limits of the store', async () => {
@@ -145,7 +157,7 @@ describe('the packager', () => {
   });
 
   it('wants a privacy policy with a date', async () => {
-    await expect(packageOf(checkout.files, { ...checkout, policy: dated('[date of publishing]') })).rejects.toThrow('docs/PRIVACY.md has no date');
+    await expect(packageOf(checkout.files, { ...checkout, policy: dated('[date of publishing]') })).rejects.toThrow('docs/PRIVACY.md needs a date');
   });
 
   describe('names the commit it packs', () => {
@@ -182,6 +194,20 @@ describe('the packager', () => {
     ]))('and refuses %s', async (_, change, name) => {
       change();
       await expect(commitOf(folder)).rejects.toThrow(new RegExp(`^Nothing was packaged\\. .*in no commit[^]*${name}`));
+    });
+
+    it('and has the files of that commit, also where git writes the line ends of Windows', async () => {
+      fs.copyFileSync(path.join(ROOT, '.gitattributes'), path.join(folder, '.gitattributes'));
+      write('LICENSE', 'one\ntwo\n');
+      git('add', '.');
+      git('commit', '--quiet', '--message', 'second');
+      git('config', 'core.autocrlf', 'true');
+      fs.rmSync(path.join(folder, 'LICENSE'));
+      git('checkout', '--', 'LICENSE');
+      expect(fs.readFileSync(path.join(folder, 'LICENSE'), 'utf8')).toBe('one\ntwo\n');
+      write('LICENSE', 'one\r\ntwo\r\n');
+      git('add', '.');
+      await expect(commitOf(folder), 'other line ends are a change').rejects.toThrow(/in no commit[^]*LICENSE/);
     });
 
     it('and refuses a folder whose commit nobody can know', async () => {

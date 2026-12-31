@@ -39,7 +39,7 @@ sites that are switched on are read, and a button in the settings gives that per
 - Posts that match your prompts. While none of your prompts collects, every post you scroll past on those sites, except
   promoted and ignored ones.
 - Posts that may match, apart from the others, for 14 days. One that no longer may match, because you changed a prompt,
-  goes within a day.
+  goes within a day, unless a second opinion was asked about it.
 - Posts that match nothing are not kept, unless you switch on "Remember posts that match nothing"; then for 14 days.
 - With each post the time you saw it, a small picture if it has one, your marks and the second opinions about it.
 - Your prompts and settings, and the key of a cloud service if you enter one.
@@ -58,12 +58,12 @@ built-in model.
   picture from your computer, as it does when the page itself shows it. Nothing is fetched from a server whose permission
   you took back in Chrome, and nothing for sites you added.
 - **A cloud service, only if you switch one on.** For a second opinion on posts that may match you can choose OpenAI or
-  Jev (by TypeSafe). Then your prompt and the text of such a post are sent to the one service you chose, under your own
-  key. Only posts you scroll past after switching it on are sent, never those that were stored before, and at most as many a
-  day as you allow. E-mail addresses and phone numbers are taken out of the text first, where they are recognised. The
-  author's name is sent only if you say so; names in the words of a post stay there. What the service does with it is in
-  that service's own privacy policy. Your key is kept in your browser and sent only to that service, at the address in the
-  settings.
+  Jev (by TypeSafe). Then your prompt, as you wrote it, and the text of such a post are sent to the one service you chose,
+  under your own key. Only posts you scroll past after switching it on are sent, never those that were stored before, and at
+  most as many a day as you allow. E-mail addresses and phone numbers are taken out of the post first, where they are
+  recognised. The author's name is sent only if you say so; names in the words of a post stay there. What the service does
+  with it is in that service's own privacy policy. Your key is kept in your browser and sent only to that service, at the
+  address in the settings.
 - **Chrome's built-in model, only if you press Download.** Chrome then downloads the model from Google. Your posts are not
   part of that.
 
