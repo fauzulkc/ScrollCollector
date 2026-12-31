@@ -66,8 +66,7 @@ export function watch(site) {
   const editors = watchEditors(site.posts);
   // Also while nothing is read: what was written then must be known when reading goes on.
   const mutations = new MutationObserver((records) => {
-    // Where a link leads says nothing about the fields of a page.
-    editors.noteChanges(records.filter(({ attributeName }) => attributeName !== 'href'));
+    editors.noteChanges(records);
     if (!isReading) return;
     for (const { target, addedNodes } of records) {
       const element = target instanceof Element ? target : target.parentElement;
@@ -126,7 +125,8 @@ export function watch(site) {
   /** Looks at the page as if it had just been opened. What was known of it belongs to the address it had. */
   function lookAtPage() {
     address = cleanUrl(location.href);
-    restOfReading.end();
+    // A new article is read at once. The next new address waits for that instead: some pages have one all the time.
+    restOfLooking.add(restOfReading.end());
     added.add(document.documentElement);
   }
 
@@ -156,9 +156,13 @@ export function watch(site) {
     return part.matches(site.posts) ? [part, ...inside] : inside;
   }
 
+  /** While it is unclear which post an element shows, a long one is not read again for each change. @param {Element} post */
+  const waitsForSecondLook = (post) => costs.get(post)?.isLong === true && sightings.of(post)?.doubt?.isOver === false;
+
   /** @param {Element} post */
   function read(post) {
     if (!post.isConnected) return sightings.keep(post);
+    if (waitsForSecondLook(post)) return;
     const before = sightings.of(post);
     const sighting = take(post);
     const { time, isLong } = /** @type {Cost} */ (costs.get(post));
@@ -205,7 +209,7 @@ export function watch(site) {
   function see(post) {
     visibility.unobserve(boxOf(post));
     const isResting = costs.get(post)?.isLong && restOfReading.left() > 0;
-    if (post.isConnected && !isResting) take(post);
+    if (post.isConnected && !isResting && !waitsForSecondLook(post)) take(post);
     sightings.see(post);
   }
 

@@ -18,16 +18,23 @@ export const isNoticed = (post, time) => time > UNNOTICED && post.getElementsByT
 /** The rest after work that is done again and again. */
 export function createRest() {
   let end = -Infinity;
+  /** @returns {number} milliseconds until the work may go on, 0 = now */
+  const left = () => Math.max(0, end - performance.now());
+  /** @param {number} milliseconds */
+  const add = (milliseconds) => {
+    end = performance.now() + left() + milliseconds;
+  };
   return {
+    left,
+    add,
     /** @param {number} duration   of the work, in milliseconds */
-    after(duration) {
-      end = Math.max(end, performance.now()) + duration * REST;
-    },
+    after: (duration) => add(duration * REST),
+    /** @returns {number} the milliseconds that were left of it */
     end() {
+      const rest = left();
       end = -Infinity;
-    },
-    /** @returns {number} milliseconds until the work may go on, 0 = now */
-    left: () => Math.max(0, end - performance.now())
+      return rest;
+    }
   };
 }
 

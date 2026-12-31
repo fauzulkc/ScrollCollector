@@ -92,6 +92,32 @@ async function scroll(from, to) {
   await wait(1000);
 }
 
+/** What was sent: the address, and the words under it. */
+const sentTo = () => sentPosts().map(({ url, text }) => `${url.split('/').at(-1)}: ${text}`);
+
+/** The article of a page, under the address of the page. @type {import('../content/site.js').PageSite} */
+const news = {
+  hosts: ['news.example'],
+  posts: 'article',
+  read(post, { href }) {
+    return { key: `u:${href}`, url: href, author: '', authorUrl: '', text: textOf(post), ad: false, image: '' };
+  }
+};
+const letter = '<h1>The letter from the harbour</h1><p>The keeper of the lighthouse wrote about the winter and the storms.</p>';
+const bread = '<h1>How to bake bread at home</h1><p>Flour and water, some salt, and a lot of patience.</p>';
+const [letterText, breadText] = [letter, bread].map((html) => html.replace('</h1><p>', '\n\n').replace(/<[^>]+>/g, ''));
+
+/** @param {string} name */
+const goToNews = (name) => window.happyDOM.setURL(`https://news.example/${name}`);
+
+/** @param {string} html */
+function showNews(html) {
+  document.body.innerHTML = `<article>${html}</article>`;
+  const article = /** @type {HTMLElement} */ (document.querySelector('article'));
+  screen.place(article, {});
+  return article;
+}
+
 describe('a post counts as seen', () => {
   test('when half of it is in the window, and not before', async () => {
     add('one', { box: { top: 1000, height: 400 } });
@@ -215,6 +241,47 @@ describe('a post is sent', () => {
     expect(sentPosts()).toMatchObject([{ key: 't:one', url: '' }, { key: 'u:https://feed.example/one', url: 'https://feed.example/one' }]);
   });
 
+  test('again with its address, when the page names it by a number and says only later where it stands', async () => {
+    const post = add('one', { address: '' });
+    watch({
+      ...site,
+      read(element, page) {
+        const parts = site.read(element, page);
+        return parts && { ...parts, key: 'x:7' };
+      }
+    });
+    await wait(1000);
+    post.querySelector('b')?.insertAdjacentHTML('afterend', '<a href="https://feed.example/one">3 h</a>');
+    await wait(1000);
+    expect(sentPosts()).toMatchObject([{ key: 'x:7', url: '' }, { key: 'x:7', url: 'https://feed.example/one' }]);
+  });
+
+  test('from a hidden tab only when the person is there again', async () => {
+    const post = add('one');
+    watch(site);
+    await wait(1000);
+    hide(true);
+    /** @type {Element} */ (post.querySelector('p')).append(', and all the rest of the letter');
+    await wait(10_000);
+    expect(sent()).toEqual(['one']);
+    hide(false);
+    await wait(1000);
+    expect(sent()).toEqual(['one', 'one, and all the rest of the letter']);
+  });
+
+  test('not when it has come and gone in a hidden tab', async () => {
+    watch(site);
+    await wait(1000);
+    hide(true);
+    add('one');
+    await wait(1000);
+    screen.scrollTo(5000);
+    await wait(1000);
+    hide(false);
+    await wait(1000);
+    expect(sent()).toEqual([]);
+  });
+
   test('at once when the person leaves the tab, also what was only just on the screen', async () => {
     let spent = 0;
     vi.stubGlobal('performance', { now: () => Date.now() + spent });
@@ -269,32 +336,6 @@ describe('a post is sent', () => {
 });
 
 describe('a page that changes while somebody looks at it', () => {
-  /** What was sent: the address, and the words under it. */
-  const sentTo = () => sentPosts().map(({ url, text }) => `${url.split('/').at(-1)}: ${text}`);
-
-  /** The article of a page, under the address of the page. @type {import('../content/site.js').PageSite} */
-  const news = {
-    hosts: ['news.example'],
-    posts: 'article',
-    read(post, { href }) {
-      return { key: `u:${href}`, url: href, author: '', authorUrl: '', text: textOf(post), ad: false, image: '' };
-    }
-  };
-  const letter = '<h1>The letter from the harbour</h1><p>The keeper of the lighthouse wrote about the winter and the storms.</p>';
-  const bread = '<h1>How to bake bread at home</h1><p>Flour and water, some salt, and a lot of patience.</p>';
-  const [letterText, breadText] = [letter, bread].map((html) => html.replace('</h1><p>', '\n\n').replace(/<[^>]+>/g, ''));
-
-  /** @param {string} name */
-  const goTo = (name) => window.happyDOM.setURL(`https://news.example/${name}`);
-
-  /** @param {string} html */
-  function show(html) {
-    document.body.innerHTML = `<article>${html}</article>`;
-    const article = /** @type {HTMLElement} */ (document.querySelector('article'));
-    screen.place(article, {});
-    return article;
-  }
-
   test('a card that is used again: the new words have the old link for a moment', async () => {
     const card = add('one about the lighthouse and the winter');
     watch(site);
@@ -318,11 +359,11 @@ describe('a page that changes while somebody looks at it', () => {
   });
 
   test('the next article: its title comes before its text', async () => {
-    goTo('letter');
-    const article = show(letter);
+    goToNews('letter');
+    const article = showNews(letter);
     watch(news);
     await wait(1000);
-    goTo('bread');
+    goToNews('bread');
     article.querySelector('h1')?.replaceWith(Object.assign(document.createElement('h1'), { textContent: 'How to bake bread at home' }));
     await wait(150);
     article.innerHTML = bread;
@@ -331,11 +372,11 @@ describe('a page that changes while somebody looks at it', () => {
   });
 
   test.each([['after it was sent', 1000], ['before it could be sent', 200]])('the next article: its address comes before its words, %s', async (_, milliseconds) => {
-    goTo('letter');
-    const article = show(letter);
+    goToNews('letter');
+    const article = showNews(letter);
     watch(news);
     await wait(milliseconds);
-    goTo('bread');
+    goToNews('bread');
     article.append(document.createElement('footer'));
     await wait(300);
     article.innerHTML = bread;
@@ -344,13 +385,13 @@ describe('a page that changes while somebody looks at it', () => {
   });
 
   test('the next article: it is there before its address, in a place of its own', async () => {
-    goTo('letter');
-    show(letter);
+    goToNews('letter');
+    showNews(letter);
     watch(news);
     await wait(1000);
-    show(bread);
+    showNews(bread);
     await wait(500);
-    goTo('bread');
+    goToNews('bread');
     await wait(2000);
     expect(sentTo()).toEqual([`letter: ${letterText}`, `bread: ${breadText}`]);
   });
@@ -387,6 +428,17 @@ describe('a page that changes while somebody looks at it', () => {
     screen.scrollTo(5000);
     await wait(1000);
     expect(sentTo().at(-1)).toBe('two: two about bread, and how to bake it at home with patience');
+  });
+
+  test('what was seen before that is sent when the person leaves meanwhile', async () => {
+    const card = add('one about the lighthouse and the winter');
+    watch(site);
+    await wait(50);
+    /** @type {Element} */ (card.querySelector('p')).textContent = 'two about bread, and how to bake it at home with patience';
+    await wait(200);
+    expect(sentTo()).toEqual([]);
+    hide(true);
+    expect(sentTo()).toEqual(['one: one about the lighthouse and the winter']);
   });
 
   test('a post that waits to be sent is what the page shows now', async () => {
@@ -649,6 +701,61 @@ describe('the time of a page is its own', () => {
     await wait(100);
     hide(true);
     expect(sent()).toEqual(['one long story', 'one long story and then the end of it all']);
+  });
+
+  describe('an article that is a whole page', () => {
+    /** @type {HTMLElement} */
+    let article;
+    beforeEach(async () => {
+      document.dispatchEvent(new Event('scrollcollector:new-copy'));
+      messages.length = 0;
+      goToNews('letter');
+      article = showNews(letter + '<i></i>'.repeat(500));
+      watch({
+        ...news,
+        read(element, page) {
+          readings++;
+          spent += cost;
+          return news.read(element, page);
+        }
+      });
+      await wait(1000);
+      article.append(' And that was all.');
+      await wait(200);
+      readings = 0;
+    });
+
+    test('the next one does not wait for its rest, although its title comes first', async () => {
+      goToNews('bread');
+      article.querySelector('h1')?.replaceWith(Object.assign(document.createElement('h1'), { textContent: 'How to bake bread at home' }));
+      await wait(150);
+      article.innerHTML = bread + '<i></i>'.repeat(500);
+      await wait(1500);
+      expect(sentTo().at(-1)).toBe(`bread: ${breadText}`);
+      expect(sentTo().filter((post) => post.startsWith('bread'))).toHaveLength(1);
+    });
+
+    test('however often the page has a new address, reading it again takes at most twice that share', async () => {
+      for (let turn = 0; turn < 600; turn++) {
+        goToNews(`letter?place=${turn}`);
+        article.append(` ${turn}`);
+        await wait(100);
+      }
+      expect(readings).toBeGreaterThan(5);
+      expect((readings * cost) / (60_000 + readings * cost)).toBeLessThan(2 / 30);
+    });
+
+    test('while it is unclear which one it is, the second look is enough', async () => {
+      goToNews('bread');
+      article.querySelector('h1')?.replaceWith(Object.assign(document.createElement('h1'), { textContent: 'How to bake bread at home' }));
+      for (let turn = 0; turn < 9; turn++) {
+        await wait(100);
+        article.append(` ${turn}`);
+      }
+      expect(readings).toBe(1);
+      await wait(1000);
+      expect(readings).toBe(2);
+    });
   });
 
   test('other posts do not wait for a long one', async () => {
