@@ -20,8 +20,12 @@ export function storedPosts(count) {
   });
 }
 
-const WORDS = 'the small house by our river has good bread and warm soup for every guest who comes in from cold rain this winter while music plays near open doors'.split(' ');
 let written = 0;
+
+/** A text nobody has seen that matches the prompt of the first subject. */
+export const newMatch = () => `${SUBJECTS[0].newest} Note ${++written}.`;
+
+const WORDS = 'the small house by our river has good bread and warm soup for every guest who comes in from cold rain this winter while music plays near open doors'.split(' ');
 
 /** A text nobody has seen, of about so many tokens: common words are one token each. @param {number} tokens */
 export function newText(tokens) {

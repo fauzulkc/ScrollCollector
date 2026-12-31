@@ -1,7 +1,7 @@
 /** How to use version 0.12.0 and later for measuring. */
 import { seed } from '../../test/browser/helpers/seed.js';
 import { MESSAGE, POST_STATUS } from '../../lib/messages.js';
-import { OTHER_PROMPTS, storedPosts, SUBJECTS } from './posts.mjs';
+import { newMatch, OTHER_PROMPTS, storedPosts, SUBJECTS } from './posts.mjs';
 import { Running } from './running.mjs';
 
 /** Clearly a match, whatever the words say (test/browser/helpers/seed.js). */
@@ -30,6 +30,17 @@ export class Current extends Running {
 
   /** @param {string[]} texts   of new posts @returns {Promise<number>} milliseconds until all are decided and stored */
   async decide(texts) {
+    return (await this.offer(texts)).milliseconds;
+  }
+
+  /** A post comes into the list. One that does not match is not even told to the panel. */
+  async arrive() {
+    const { results } = await this.offer([newMatch()]);
+    if (results[0] !== POST_STATUS.COLLECTED) throw new Error(`The new post was not collected: ${results[0]}`);
+  }
+
+  /** @param {string[]} texts   of new posts @returns {Promise<{ milliseconds: number, results: string[] }>} when all are decided and stored */
+  async offer(texts) {
     const posts = texts.map((text) => {
       const number = ++this.offered;
       return { key: `x:${number}`, url: `https://x.com/ada/status/${number}`, author: 'Ada Kim', authorUrl: 'https://x.com/ada', text, ad: false, image: '' };
@@ -40,7 +51,7 @@ export class Current extends Running {
       return { milliseconds: performance.now() - from, answer };
     }, { type: MESSAGE.POSTS, posts });
     if (!answer.ok || answer.results.some((/** @type {string} */ result) => result === POST_STATUS.IGNORED || result === POST_STATUS.RETRY)) throw new Error(`The worker did not decide: ${JSON.stringify(answer)}`);
-    return milliseconds;
+    return { milliseconds, results: answer.results };
   }
 
   /** The same for posts the model does not have to read: there are no words in them. @param {number} count */

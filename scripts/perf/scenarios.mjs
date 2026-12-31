@@ -119,7 +119,7 @@ export const SCENARIOS = Object.freeze({
         await using running = await version.start(folder, size);
         await running.openPanel();
         await running.decide([newText(40)]); // loads the model
-        yield { what: `A post arrives, ${wordsFor(size)}`, unit: 'ms', budget: size.budget, values: await repeat(() => running.computing(() => running.decide([newText(40)])), TIMES_IF_SHORT) };
+        yield { what: `A post arrives, ${wordsFor(size)}`, unit: 'ms', budget: size.budget, values: await repeat(() => running.computing(() => running.arrive()), TIMES_IF_SHORT) };
         let number = 100;
         yield { what: `A new favourite, ${wordsFor(size)}`, unit: 'ms', budget: size.budget, values: await repeat(() => running.computing(() => running.mark(++number)), TIMES_IF_SHORT) };
       }

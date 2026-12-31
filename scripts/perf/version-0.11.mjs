@@ -2,7 +2,7 @@
  * How to use version 0.11.0 for measuring, the last one that was built differently: a list in chrome.storage.local, the
  * model in a page of its own, one message per post. It can go when 0.12.0 is the version to compare with.
  */
-import { newText, storedPosts, SUBJECTS } from './posts.mjs';
+import { newMatch, newText, storedPosts, SUBJECTS } from './posts.mjs';
 import { Running, until } from './running.mjs';
 
 export class Version011 extends Running {
@@ -56,6 +56,11 @@ export class Version011 extends Running {
       const number = ++this.offered;
       return { postKey: `x:${number}`, postUrl: `https://x.com/ada/status/${number}`, sourcePlatform: 'x.com', authorName: 'Ada Kim', authorUrl: 'https://x.com/ada', text, isAd: false };
     }));
+  }
+
+  /** A post comes into the list. */
+  arrive() {
+    return this.decide([newMatch()]);
   }
 
   /** The same for posts the model does not have to read: other posts with the words of the last ones. @param {number} count */
